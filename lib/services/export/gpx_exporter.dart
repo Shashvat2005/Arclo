@@ -1,0 +1,50 @@
+import '../../models/location_point.dart';
+import 'trip_exporter.dart';
+
+class GPXExporter implements TripExporter {
+  @override
+  Future<String> export({
+    required String tripName,
+    required List<LocationPoint> points,
+  }) async {
+    final buffer = StringBuffer();
+
+    buffer.writeln('<?xml version="1.0" encoding="UTF-8"?>');
+
+    buffer.writeln(
+      '<gpx version="1.1" creator="Car Tracker" '
+      'xmlns="http://www.topografix.com/GPX/1/1">',
+    );
+
+    buffer.writeln('<metadata>');
+    buffer.writeln('<name>$tripName</name>');
+    buffer.writeln(
+      '<time>${DateTime.now().toUtc().toIso8601String()}</time>',
+    );
+    buffer.writeln('</metadata>');
+
+    buffer.writeln('<trk>');
+    buffer.writeln('<name>$tripName</name>');
+    buffer.writeln('<trkseg>');
+
+    for (final point in points) {
+      buffer.writeln(
+        '<trkpt lat="${point.latitude}" lon="${point.longitude}">',
+      );
+
+      buffer.writeln('<ele>${point.altitude}</ele>');
+
+      buffer.writeln(
+        '<time>${point.timestamp.toUtc().toIso8601String()}</time>',
+      );
+
+      buffer.writeln('</trkpt>');
+    }
+
+    buffer.writeln('</trkseg>');
+    buffer.writeln('</trk>');
+    buffer.writeln('</gpx>');
+
+    return buffer.toString();
+  }
+}
