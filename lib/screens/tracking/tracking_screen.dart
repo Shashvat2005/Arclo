@@ -162,29 +162,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
                 // Raw Route
                 //----------------------------------------------------------------
 
-                // PolylineLayer(
-                //   polylines: [
-                //     Polyline(
-                //       points: _rawPolyline,
-                //       strokeWidth: 4,
-                //       color: Colors.red,
-                //     ),
-                //   ],
-                // ),
-
-                // //----------------------------------------------------------------
-                // // Filtered Route
-                // //----------------------------------------------------------------
-
-                // PolylineLayer(
-                //   polylines: [
-                //     Polyline(
-                //       points: _filteredPolyline,
-                //       strokeWidth: 5,
-                //       color: Colors.blue,
-                //     ),
-                //   ],
-                // ),
                 PolylineLayer(
                   polylines: [
                     if (_rawPolyline.length >= 2)

@@ -1,22 +1,11 @@
-import 'dart:io';
-
 import 'package:car_tracker/database/database_helper.dart';
-import 'package:car_tracker/screens/tracking/tracking_screen.dart';
+import 'package:car_tracker/screens/landing/landing.dart';
 import 'package:flutter/material.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  print("Running on: ${Platform.operatingSystem}");
-
-  try {
-    final db = await DatabaseHelper.instance.database;
-    print("Database opened successfully: ${db.path}");
-  } catch (e, st) {
-    print("Database initialization failed:");
-    print(e);
-    print(st);
-  }
+  await DatabaseHelper.instance.database;
 
   runApp(const MyApp());
 }
@@ -32,7 +21,7 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       ),
-      home: const TrackingScreen(),
+      home: const SplashScreen(),
     );
   }
 }

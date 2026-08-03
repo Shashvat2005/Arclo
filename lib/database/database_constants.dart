@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 1;
+  static const int databaseVersion = 2;
 
   // ===========================
   // Table Names
@@ -12,6 +12,7 @@ class DatabaseConstants {
   static const String tripsTable = "Trips";
   static const String vehiclesTable = "Vehicles";
   static const String locationPointsTable = "LocationPoints";
+  static const String appSettingsTable = "AppSettings";
 
   // ===========================
   // Trips Columns

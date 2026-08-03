@@ -45,20 +45,11 @@ class _LocationTestScreenState extends State<LocationTestScreen> {
 
     _subscription = _locationService.stream.listen((point) {
       final result = _locationFilter.process(point);
-
-      print("Filter Result: ${result.type}");
-
-      // if (!result.accepted) {
-      //   return;
-      // }
-
-      // final filteredPoint = result.point!;
-      final filteredPoint = point;
-
-      print(filteredPoint.toMap());
+      final filteredPoint = result.point ?? point;
 
       setState(() {
-        _status = '''
+        _status =
+            '''
     Lat: ${filteredPoint.latitude}
     Lon: ${filteredPoint.longitude}
 
@@ -81,9 +72,7 @@ class _LocationTestScreenState extends State<LocationTestScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("Location Test"),
-      ),
+      appBar: AppBar(title: const Text("Location Test")),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(

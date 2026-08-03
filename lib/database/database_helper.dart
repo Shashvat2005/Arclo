@@ -2,9 +2,11 @@ import 'package:car_tracker/database/database_constants.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
+import 'migrations.dart';
 import 'tables/location_points_table.dart';
 import 'tables/trips_table.dart';
 import 'tables/vehicles_table.dart';
+import 'tables/app_settings_table.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
@@ -28,18 +30,9 @@ class DatabaseHelper {
   /// Creates or opens the SQLite database.
 
   Future<Database> _initializeDatabase() async {
-    print("Getting database path...");
-
     final databasePath = await getDatabasesPath();
 
-    print("Database path: $databasePath");
-
-    final path = join(
-      databasePath,
-      DatabaseConstants.databaseName,
-    );
-
-    print("Opening database: $path");
+    final path = join(databasePath, DatabaseConstants.databaseName);
 
     return await openDatabase(
       path,
@@ -62,22 +55,15 @@ class DatabaseHelper {
     await db.execute(VehiclesTable.createTable);
     await db.execute(TripsTable.createTable);
     await db.execute(LocationPointsTable.createTable);
+    await db.execute(AppSettingsTable.createTable);
 
     // Create indexes
     await _createIndexes(db);
   }
 
   /// Called whenever the database version increases.
-  Future<void> _onUpgrade(
-    Database db,
-    int oldVersion,
-    int newVersion,
-  ) async {
-    // await DatabaseMigrations.run(
-    //   db,
-    //   oldVersion,
-    //   newVersion,
-    // );
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    await DatabaseMigrations.run(db, oldVersion, newVersion);
   }
 
   /// Creates indexes for faster queries.
@@ -109,10 +95,7 @@ class DatabaseHelper {
   Future<void> deleteDatabaseFile() async {
     final databasePath = await getDatabasesPath();
 
-    final path = join(
-      databasePath,
-      DatabaseConstants.databaseName,
-    );
+    final path = join(databasePath, DatabaseConstants.databaseName);
 
     await deleteDatabase(path);
 

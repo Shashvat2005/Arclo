@@ -1,14 +1,11 @@
 import 'package:sqflite/sqflite.dart';
 
+import 'tables/app_settings_table.dart';
+
 class DatabaseMigrations {
   DatabaseMigrations._();
 
-  static Future<void> run(
-    Database db,
-    int oldVersion,
-    int newVersion,
-  ) async {
-
+  static Future<void> run(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _migrationV2(db);
     }
@@ -23,8 +20,7 @@ class DatabaseMigrations {
   }
 
   static Future<void> _migrationV2(Database db) async {
-    // Example:
-    // await db.execute('ALTER TABLE Trips ADD COLUMN weather TEXT;');
+    await db.execute(AppSettingsTable.createTable);
   }
 
   static Future<void> _migrationV3(Database db) async {

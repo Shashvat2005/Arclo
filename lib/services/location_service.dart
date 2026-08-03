@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:car_tracker/services/permission_service.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/location_point.dart';
@@ -16,19 +17,9 @@ class LocationService {
 
   /// Starts listening to GPS updates.
   Future<void> startTracking() async {
-    print("1");
-
     if (_positionSubscription != null) {
-      print("Already tracking");
       return;
     }
-
-    print("2");
-
-    // const settings = LocationSettings(
-    //   accuracy: LocationAccuracy.bestForNavigation,
-    //   distanceFilter: 5,
-    // );
 
     LocationSettings settings;
 
@@ -56,26 +47,14 @@ class LocationService {
       );
     }
 
-    print("3");
-
-    final stream = Geolocator.getPositionStream(
-      locationSettings: settings,
-    );
-
-    print("4");
+    final stream = Geolocator.getPositionStream(locationSettings: settings);
 
     _positionSubscription = stream.listen(
-      (position) {
-        print("Received position");
-        _onPositionReceived(position);
-      },
-      onError: (e, st) {
-        print("Stream error: $e");
-        print(st);
+      _onPositionReceived,
+      onError: (Object error, StackTrace stackTrace) {
+        _controller.addError(error, stackTrace);
       },
     );
-
-    print("5");
   }
 
   /// Stops listening to GPS updates.
@@ -107,4 +86,27 @@ class LocationService {
     _controller.add(point);
   }
 
+  Future<LocationPoint?> getCurrentLocation() async {
+    final ready = await PermissionService().prepareForTracking();
+
+    if (!ready) {
+      return null;
+    }
+
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.best),
+    );
+
+    return LocationPoint(
+      latitude: position.latitude,
+      longitude: position.longitude,
+      altitude: position.altitude,
+      speed: position.speed,
+      bearing: position.heading,
+      accuracy: position.accuracy,
+      verticalAccuracy: position.altitudeAccuracy,
+      speedAccuracy: position.speedAccuracy,
+      timestamp: position.timestamp,
+    );
+  }
 }

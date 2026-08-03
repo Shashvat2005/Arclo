@@ -21,7 +21,7 @@ class ExportService {
   ///
   /// Documents/
   /// └── Trips/
-  ///     └── <Trip Name>/
+  ///     └── `Trip Name`/
   ///         ├── trip.json
   ///         └── trip.gpx
   Future<ExportResult> exportTrip({
@@ -39,10 +39,7 @@ class ExportService {
     // -------------------------------------------------------------------------
 
     final tripsDirectory = Directory(
-      path.join(
-        documentsDirectory.path,
-        'Trips',
-      ),
+      path.join(documentsDirectory.path, 'Trips'),
     );
 
     if (!await tripsDirectory.exists()) {
@@ -56,10 +53,7 @@ class ExportService {
     final safeTripName = _sanitizeFileName(tripName);
 
     final tripDirectory = Directory(
-      path.join(
-        tripsDirectory.path,
-        safeTripName,
-      ),
+      path.join(tripsDirectory.path, safeTripName),
     );
 
     if (!await tripDirectory.exists()) {
@@ -84,19 +78,9 @@ class ExportService {
     // File Paths
     // -------------------------------------------------------------------------
 
-    final jsonFile = File(
-      path.join(
-        tripDirectory.path,
-        'trip.json',
-      ),
-    );
+    final jsonFile = File(path.join(tripDirectory.path, 'trip.json'));
 
-    final gpxFile = File(
-      path.join(
-        tripDirectory.path,
-        'trip.gpx',
-      ),
-    );
+    final gpxFile = File(path.join(tripDirectory.path, 'trip.gpx'));
 
     // -------------------------------------------------------------------------
     // Write Files
@@ -115,10 +99,7 @@ class ExportService {
 
   /// Removes invalid filename characters.
   String _sanitizeFileName(String input) {
-    return input.replaceAll(
-      RegExp(r'[<>:"/\\|?*]'),
-      '_',
-    );
+    return input.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
   }
 }
 
