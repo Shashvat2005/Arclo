@@ -1,11 +1,21 @@
 import 'dart:ui';
 
+import 'package:car_tracker/enums/navigation_page.dart';
+import 'package:car_tracker/screens/home/home_screen.dart';
+import 'package:car_tracker/screens/settings/settings_screen.dart';
+import 'package:car_tracker/screens/trip_history/trip_history_screen.dart';
 import 'package:flutter/material.dart';
 
-class HomeNavigation extends StatelessWidget {
-  const HomeNavigation({super.key, required this.isDark});
+class Navigation extends StatelessWidget {
+  const Navigation({
+    super.key, 
+    required this.isDark, 
+    required this.currentPage
+  });
 
   final bool isDark;
+  final NavigationPage currentPage;
+  
 
   @override
   Widget build(BuildContext context) {
@@ -54,18 +64,23 @@ class HomeNavigation extends StatelessWidget {
               _NavigationItem(
                 icon: Icons.home_filled,
                 label: 'Home',
-                isSelected: true,
+                isSelected: currentPage == NavigationPage.home,
                 isDark: isDark,
+                builder: (_) => const HomeScreen(),
               ),
               _NavigationItem(
                 icon: Icons.map_outlined,
                 label: 'Trips',
+                isSelected: currentPage == NavigationPage.trips,
                 isDark: isDark,
+                builder: (_) => const TripHistoryScreen(),
               ),
               _NavigationItem(
                 icon: Icons.settings_outlined,
                 label: 'Settings',
+                isSelected: currentPage == NavigationPage.settings,
                 isDark: isDark,
+                builder: (_) => const Settings(),
               ),
             ],
           ),
@@ -80,6 +95,7 @@ class _NavigationItem extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.isDark,
+    required this.builder,
     this.isSelected = false,
   });
 
@@ -87,6 +103,11 @@ class _NavigationItem extends StatelessWidget {
   final String label;
   final bool isSelected;
   final bool isDark;
+  final WidgetBuilder builder;
+
+  void moveToPage(BuildContext context) {
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: builder));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -96,35 +117,38 @@ class _NavigationItem extends StatelessWidget {
         ? Colors.grey[500]
         : const Color(0xFF94A3B8);
 
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (isSelected)
-          Container(
-            width: 24,
-            height: 3,
-            decoration: const BoxDecoration(
-              color: Color(0xFF2563EB),
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(3),
-                bottomRight: Radius.circular(3),
+    return GestureDetector(
+      onTap: () => moveToPage(context),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (isSelected)
+            Container(
+              width: 24,
+              height: 3,
+              decoration: const BoxDecoration(
+                color: Color(0xFF2563EB),
+                borderRadius: BorderRadius.only(
+                  bottomLeft: Radius.circular(3),
+                  bottomRight: Radius.circular(3),
+                ),
               ),
-            ),
-          )
-        else
+            )
+          else
+            const SizedBox(height: 3),
+          const SizedBox(height: 5),
+          Icon(icon, size: 22, color: color),
           const SizedBox(height: 3),
-        const SizedBox(height: 5),
-        Icon(icon, size: 22, color: color),
-        const SizedBox(height: 3),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: color,
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -103,7 +103,7 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
                       ),
                       _InfoItem(
                         label: 'Duration',
-                        value: '00:00:00',
+                        value: '00:00',
                         isDark: widget.isDark,
                       ),
                       _InfoItem(

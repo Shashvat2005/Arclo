@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
-import 'package:car_tracker/screens/home/widgets/home_header.dart';
+// import 'package:car_tracker/screens/home/widgets/home_header.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
-import 'package:car_tracker/screens/home/widgets/home_navigation.dart';
+import 'package:car_tracker/screens/Navigation/Navigation.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
 import 'package:car_tracker/services/export/export_service.dart';
 import 'package:car_tracker/services/location_service.dart';
@@ -15,31 +16,56 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.userName = 'Driver', this.initialLocation});
-
-  final String userName;
-  final LatLng? initialLocation;
-
+  const HomeScreen({super.key});
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+
   final MapController _mapController = MapController();
+
   final LocationService _locationService = LocationService();
   final PermissionService _permissionService = PermissionService();
   final LocationFilter _locationFilter = LocationFilter();
 
   StreamSubscription<LocationPoint>? _subscription;
+
+  LocationPoint? _currentLocation;
+  LocationPoint? _currentPoint;
+
   final List<LocationPoint> _rawPoints = [];
   final List<LocationPoint> _filteredPoints = [];
 
-  LocationPoint? _currentPoint;
   bool _tracking = false;
   bool _starting = false;
   bool _paused = false;
   bool _stopping = false;
+
   String _statusMessage = 'Ready';
+
+  @override
+  void initState() {
+    super.initState();
+
+    _loadCurrentLocation();
+  }
+
+  Future<void> _loadCurrentLocation() async {
+    final point = await _locationService.getCurrentLocation();
+
+    if (!mounted || point == null) return;
+
+    setState(() {
+      _currentLocation = point;
+      _currentPoint = point;
+    });
+
+    _mapController.move(
+      point.latLng,
+      16,
+    );
+  }
 
   Future<void> _startTracking() async {
     if (_tracking || _starting || _stopping) return;
@@ -140,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     _mapController.move(
-      LatLng(point.latitude, point.longitude),
+      point.latLng,
       _mapController.camera.zoom,
     );
   }
@@ -195,14 +221,9 @@ class _HomeScreenState extends State<HomeScreen> {
       .map((point) => LatLng(point.latitude, point.longitude))
       .toList();
 
-  LatLng? get _currentLatLng => _currentPoint == null
-      ? null
-      : LatLng(_currentPoint!.latitude, _currentPoint!.longitude);
-
   @override
   void dispose() {
     _subscription?.cancel();
-    _locationService.stopTracking();
     _locationService.dispose();
     super.dispose();
   }
@@ -221,17 +242,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 mapController: _mapController,
                 rawPolyline: _rawPolyline,
                 filteredPolyline: _filteredPolyline,
-                currentPoint: _currentLatLng,
-                initialLocation: widget.initialLocation,
+                currentPoint: _currentPoint,
+                initialLocation: _currentLocation,
               ),
             ),
           ),
-          // Positioned(
-          //   top: 0,
-          //   left: 0,
-          //   right: 0,
-          //   child: HomeHeader(userName: widget.userName, isDark: isDark),
-          // ),
           if (!_tracking && !_starting)
             Positioned(
               bottom: 180,
@@ -287,7 +302,10 @@ class _HomeScreenState extends State<HomeScreen> {
             bottom: 0,
             left: 12,
             right: 12,
-            child: HomeNavigation(isDark: isDark),
+            child: Navigation(
+              isDark: isDark,
+              currentPage: NavigationPage.home,
+            ),
           ),
         ],
       ),

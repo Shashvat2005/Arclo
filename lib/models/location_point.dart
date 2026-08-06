@@ -1,4 +1,5 @@
 import 'package:car_tracker/database/database_constants.dart';
+import 'package:latlong2/latlong.dart';
 
 class LocationPoint {
   /// Unique database ID (null until stored in SQLite)
@@ -114,4 +115,6 @@ class LocationPoint {
       isFiltered: isFiltered,
     );
   }
+
+  LatLng get latLng => LatLng(latitude, longitude);
 }

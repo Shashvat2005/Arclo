@@ -29,7 +29,7 @@ class _NameScreenState extends State<NameScreen> {
       context,
       MaterialPageRoute(
         builder: (_) =>
-            HomeScreen(userName: name, initialLocation: widget.initialLocation),
+            HomeScreen(),
       ),
     );
   }

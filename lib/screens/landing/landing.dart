@@ -100,7 +100,7 @@ class _SplashScreenState extends State<SplashScreen>
       context,
       MaterialPageRoute(
         builder: (_) =>
-            HomeScreen(userName: userName, initialLocation: _initialLocation),
+            HomeScreen(),
       ),
     );
   }
