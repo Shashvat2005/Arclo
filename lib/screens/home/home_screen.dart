@@ -7,9 +7,9 @@ import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/Navigation/Navigation.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
-import 'package:car_tracker/services/export/export_service.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
+import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -75,15 +75,41 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _onLocationReceived(LocationPoint point) {
+  Future<void> _onLocationReceived(LocationPoint point) async {
     final result = _locationFilter.process(point);
+
     if (!mounted) return;
+
+    //----------------------------------------------------------
+    // Update UI with raw point
+    //----------------------------------------------------------
 
     setState(() {
       _currentPoint = point;
       _rawPoints.add(point);
-      if (result.accepted) _filteredPoints.add(result.point!);
     });
+
+    //----------------------------------------------------------
+    // Save accepted point
+    //----------------------------------------------------------
+
+    if (result.accepted) {
+      try {
+        final savedPoint = await TripService.instance.savePoint(result.point!);
+
+        if (!mounted) return;
+
+        setState(() {
+          _filteredPoints.add(savedPoint);
+        });
+      } catch (e) {
+        debugPrint('Failed to save point: $e');
+      }
+    }
+
+    //----------------------------------------------------------
+    // Follow current location
+    //----------------------------------------------------------
 
     _mapController.move(
       point.latLng,
@@ -97,13 +123,20 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _starting = true;
       _statusMessage = 'Preparing GPS';
+
       _rawPoints.clear();
       _filteredPoints.clear();
+
       _locationFilter.reset();
       _paused = false;
     });
 
+    //----------------------------------------------------------
+    // Check permissions
+    //----------------------------------------------------------
+
     final granted = await _permissionService.prepareForTracking();
+
     if (!mounted) return;
 
     if (!granted) {
@@ -114,26 +147,79 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    //----------------------------------------------------------
+    // Get current location
+    //----------------------------------------------------------
 
-    _listenForLocationUpdates();
-    try {
-      await _locationService.startTracking();
-    } catch (_) {
-      await _subscription?.cancel();
-      _subscription = null;
-      if (!mounted) return;
+    final startPoint = await _locationService.getCurrentLocation();
+
+    if (!mounted || startPoint == null) {
       setState(() {
         _starting = false;
-        _statusMessage = 'Unable to start GPS';
+        _statusMessage = 'Unable to get current location';
       });
       return;
     }
 
+    //----------------------------------------------------------
+    // Create trip
+    //----------------------------------------------------------
+
+    try {
+      await TripService.instance.startTrip(
+        name: 'Drive ${DateTime.now()}',
+        startPoint: startPoint,
+      );
+    } catch (e) {
+      debugPrint('Failed to create trip: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        _starting = false;
+        _statusMessage = 'Unable to create trip';
+      });
+
+      return;
+    }
+
+    //----------------------------------------------------------
+    // Listen for GPS updates
+    //----------------------------------------------------------
+
+    _listenForLocationUpdates();
+
+    try {
+      await _locationService.startTracking();
+    } catch (e) {
+      debugPrint('Failed to start tracking: $e');
+
+      await _subscription?.cancel();
+      _subscription = null;
+
+      if (!mounted) return;
+
+      setState(() {
+        _starting = false;
+        _statusMessage = 'Unable to start GPS';
+      });
+
+      return;
+    }
+
+    //----------------------------------------------------------
+    // Update UI
+    //----------------------------------------------------------
+
     if (!mounted) return;
+
     setState(() {
       _tracking = true;
       _starting = false;
       _statusMessage = 'Tracking';
+
+      _currentPoint = startPoint;
+      _currentLocation = startPoint;
     });
   }
 
@@ -186,10 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
     var saved = false;
     try {
       if (_rawPoints.isNotEmpty) {
-        await ExportService.instance.exportTrip(
-          tripName: 'Drive ${DateTime.now().toIso8601String()}',
-          points: List.unmodifiable(_rawPoints),
-        );
+        await TripService.instance.finishTrip(endPoint: _currentPoint!,);
         saved = true;
       }
     } catch (_) {
