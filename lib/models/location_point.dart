@@ -6,7 +6,7 @@ class LocationPoint {
   final int? id;
 
   /// ID of the trip this point belongs to
-  // final int? tripId;
+  final int? tripId;
 
   /// GPS coordinates
   final double latitude;
@@ -38,7 +38,7 @@ class LocationPoint {
 
   const LocationPoint({
     this.id,
-    // this.tripId,
+    this.tripId,
     required this.latitude,
     required this.longitude,
     required this.altitude,
@@ -54,7 +54,7 @@ class LocationPoint {
   Map<String, dynamic> toMap() {
     return {
       DatabaseConstants.pointId: id,
-      // DatabaseConstants.pointTripId: tripId,
+      DatabaseConstants.pointTripId: tripId,
       DatabaseConstants.pointLatitude: latitude,
       DatabaseConstants.pointLongitude: longitude,
       DatabaseConstants.pointAltitude: altitude,
@@ -71,7 +71,7 @@ class LocationPoint {
   factory LocationPoint.fromMap(Map<String, dynamic> map) {
     return LocationPoint(
       id: map[DatabaseConstants.pointId],
-      // tripId: map[DatabaseConstants.pointTripId],
+      tripId: map[DatabaseConstants.pointTripId],
       latitude: map[DatabaseConstants.pointLatitude],
       longitude: map[DatabaseConstants.pointLongitude],
       altitude: map[DatabaseConstants.pointAltitude],
@@ -89,7 +89,7 @@ class LocationPoint {
 
   LocationPoint copyWith({
     int? id,
-    // int? tripId,
+    int? tripId,
     double? latitude,
     double? longitude,
     double? altitude,
@@ -102,7 +102,7 @@ class LocationPoint {
   }) {
     return LocationPoint(
       id: id ?? this.id,
-      // tripId: tripId ?? this.tripId,
+      tripId: tripId ?? this.tripId,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       altitude: altitude ?? this.altitude,

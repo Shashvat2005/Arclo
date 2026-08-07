@@ -4,7 +4,6 @@ import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
-// import 'package:car_tracker/screens/home/widgets/home_header.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/Navigation/Navigation.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
@@ -67,6 +66,31 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _listenForLocationUpdates() {
+    _subscription = _locationService.stream.listen(
+      _onLocationReceived,
+      onError: (_) {
+        if (mounted) setState(() => _statusMessage = 'GPS connection lost');
+      },
+    );
+  }
+
+  void _onLocationReceived(LocationPoint point) {
+    final result = _locationFilter.process(point);
+    if (!mounted) return;
+
+    setState(() {
+      _currentPoint = point;
+      _rawPoints.add(point);
+      if (result.accepted) _filteredPoints.add(result.point!);
+    });
+
+    _mapController.move(
+      point.latLng,
+      _mapController.camera.zoom,
+    );
+  }
+
   Future<void> _startTracking() async {
     if (_tracking || _starting || _stopping) return;
 
@@ -90,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+
     _listenForLocationUpdates();
     try {
       await _locationService.startTracking();
@@ -110,15 +135,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _starting = false;
       _statusMessage = 'Tracking';
     });
-  }
-
-  void _listenForLocationUpdates() {
-    _subscription = _locationService.stream.listen(
-      _onLocationReceived,
-      onError: (_) {
-        if (mounted) setState(() => _statusMessage = 'GPS connection lost');
-      },
-    );
   }
 
   Future<void> _pauseOrResumeTracking() async {
@@ -153,22 +169,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _paused = false;
       _statusMessage = 'Tracking';
     });
-  }
-
-  void _onLocationReceived(LocationPoint point) {
-    final result = _locationFilter.process(point);
-    if (!mounted) return;
-
-    setState(() {
-      _currentPoint = point;
-      _rawPoints.add(point);
-      if (result.accepted) _filteredPoints.add(result.point!);
-    });
-
-    _mapController.move(
-      point.latLng,
-      _mapController.camera.zoom,
-    );
   }
 
   Future<void> _stopAndSaveTracking() async {
@@ -249,10 +249,14 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           if (!_tracking && !_starting)
             Positioned(
-              bottom: 180,
-              left: 0,
-              right: 0,
-              child: Center(child: StartDriveButton(onTap: _startTracking)),
+              bottom: 165,
+              right: 18,
+              child: TrackingActionButton(
+                label: "Start drive tracking",
+                icon: Icons.play_arrow,
+                color: const Color(0xFF2563EB).withAlpha(200),
+                onTap: _startTracking,
+              ),
             ),
           if (_tracking)
             Positioned(
