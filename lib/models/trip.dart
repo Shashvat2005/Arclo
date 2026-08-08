@@ -142,21 +142,28 @@ class Trip {
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         map[DatabaseConstants.tripCreatedAt],
       ),
-      startLatitude: map[DatabaseConstants.tripStartLatitude],
-      startLongitude: map[DatabaseConstants.tripStartLongitude],
-      endLatitude: map[DatabaseConstants.tripEndLatitude],
-      endLongitude: map[DatabaseConstants.tripEndLongitude],
-      totalDistance: map[DatabaseConstants.tripTotalDistance],
-      totalDuration: map[DatabaseConstants.tripTotalDuration],
-      movingDuration: map[DatabaseConstants.tripMovingDuration],
-      stopDuration: map[DatabaseConstants.tripStopDuration],
-      averageSpeed: map[DatabaseConstants.tripAverageSpeed],
-      movingAverageSpeed: map[DatabaseConstants.tripMovingAverageSpeed],
-      maxSpeed: map[DatabaseConstants.tripMaxSpeed],
-      maxElevation: map[DatabaseConstants.tripMaxElevation],
-      minElevation: map[DatabaseConstants.tripMinElevation],
-      pointCount: map[DatabaseConstants.tripPointCount],
+      startLatitude: _toDouble(map[DatabaseConstants.tripStartLatitude]) ?? 0.0,
+      startLongitude: _toDouble(map[DatabaseConstants.tripStartLongitude]) ?? 0.0,
+      endLatitude: _toDouble(map[DatabaseConstants.tripEndLatitude]),
+      endLongitude: _toDouble(map[DatabaseConstants.tripEndLongitude]),
+      totalDistance: _toDouble(map[DatabaseConstants.tripTotalDistance]),
+      totalDuration: _toDouble(map[DatabaseConstants.tripTotalDuration]),
+      movingDuration: _toDouble(map[DatabaseConstants.tripMovingDuration]),
+      stopDuration: _toDouble(map[DatabaseConstants.tripStopDuration]),
+      averageSpeed: _toDouble(map[DatabaseConstants.tripAverageSpeed]),
+      movingAverageSpeed: _toDouble(map[DatabaseConstants.tripMovingAverageSpeed]),
+      maxSpeed: _toDouble(map[DatabaseConstants.tripMaxSpeed]),
+      maxElevation: _toDouble(map[DatabaseConstants.tripMaxElevation]),
+      minElevation: _toDouble(map[DatabaseConstants.tripMinElevation]),
+      pointCount: map[DatabaseConstants.tripPointCount] as int?,
     );
+  }
+
+  static double? _toDouble(dynamic value) {
+    if (value == null) return null;
+    if (value is double) return value;
+    if (value is int) return value.toDouble();
+    return null;
   }
 
   Trip copyWith({

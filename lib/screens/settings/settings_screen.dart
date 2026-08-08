@@ -2,6 +2,7 @@ import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/screens/settings/widgets/theme_selector.dart';
+import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -84,7 +85,7 @@ class SettingsScreen extends StatelessWidget {
                   icon: Icons.download_outlined,
                   title: 'Export Data',
                   subtitle: 'Export your trips as GPX/CSV',
-                  onTap: () {},
+                  onTap: () => _exportData(context),
                 ),
               ],
             ),
@@ -122,12 +123,62 @@ class SettingsScreen extends StatelessWidget {
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(context);
+              await _clearAllTrips(context);
             },
             child: const Text('Delete'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _clearAllTrips(BuildContext context) async {
+    // Show loading indicator
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      await TripService.instance.clearAllTrips();
+      if (!context.mounted) return;
+      Navigator.pop(context); // Close loading dialog
+      _showSnackBar(context, 'All trips cleared successfully');
+    } catch (e) {
+      if (!context.mounted) return;
+      Navigator.pop(context); // Close loading dialog
+      _showSnackBar(context, 'Failed to clear trips: $e');
+    }
+  }
+
+  Future<void> _exportData(BuildContext context) async {
+    // Show loading indicator
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      final exportPath = await TripService.instance.exportAllTrips();
+      if (!context.mounted) return;
+      Navigator.pop(context); // Close loading dialog
+      _showSnackBar(context, 'Data exported to: $exportPath');
+    } catch (e) {
+      if (!context.mounted) return;
+      Navigator.pop(context); // Close loading dialog
+      _showSnackBar(context, 'Failed to export data: $e');
+    }
+  }
+
+  void _showSnackBar(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 3),
       ),
     );
   }

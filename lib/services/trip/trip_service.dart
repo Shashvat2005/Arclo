@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
@@ -9,7 +10,10 @@ import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/location_repository.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
+import 'package:car_tracker/services/export/gpx_exporter.dart';
+import 'package:car_tracker/services/export/json_exporter.dart';
 import 'package:car_tracker/services/trip/trip_statistics_service.dart';
+import 'package:path_provider/path_provider.dart';
 
 class TripService {
   TripService._();
@@ -146,6 +150,7 @@ class TripService {
 
   Future<void> finishTrip({
     required LocationPoint endPoint,
+    String? tripName,
   }) async {
 
     //----------------------------------------------------------
@@ -189,13 +194,14 @@ class TripService {
     final statistics = TripStatisticsService().calculate(route);
 
     //----------------------------------------------------------
-    // Update trip with end point and calculated statistics
+    // Update trip with end point, name, and calculated statistics
     //----------------------------------------------------------
 
     final finishedTrip = trip.copyWith(
       endTime: endPoint.timestamp,
       endLatitude: endPoint.latitude,
       endLongitude: endPoint.longitude,
+      name: (tripName != null && tripName.isNotEmpty) ? tripName : trip.name,
       totalDistance: statistics.totalDistance,
       totalDuration: statistics.totalDuration,
       movingDuration: statistics.movingDuration,
@@ -247,5 +253,104 @@ class TripService {
     await _tripRepository.deleteTrip(
       tripId,
     );
+  }
+
+  /// Deletes all trips and their associated location points.
+  Future<void> clearAllTrips() async {
+    await _locationRepository.deleteAllPoints();
+    await _tripRepository.deleteAllTrips();
+  }
+
+  /// Exports all trips as GPX and CSV files.
+  /// Returns the directory path where files were saved.
+  Future<String> exportAllTrips() async {
+    final trips = await _tripRepository.getAllTrips();
+
+    if (trips.isEmpty) {
+      throw Exception('No trips to export');
+    }
+
+    final documentsDirectory = await getApplicationDocumentsDirectory();
+    final exportDirectory = Directory(
+      '${documentsDirectory.path}/CarTracker_Export_${DateTime.now().toIso8601String().replaceAll(':', '-')}',
+    );
+
+    if (!await exportDirectory.exists()) {
+      await exportDirectory.create(recursive: true);
+    }
+
+    // Export each trip
+    for (final trip in trips) {
+      final route = await _locationRepository.getTripRoute(trip.id!);
+
+      if (route.isNotEmpty) {
+        final safeName = trip.name.isNotEmpty
+            ? trip.name.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_')
+            : 'Trip_${trip.id}';
+
+        final tripDir = Directory('${exportDirectory.path}/$safeName');
+        if (!await tripDir.exists()) {
+          await tripDir.create(recursive: true);
+        }
+
+        // Export GPX
+        final gpxContent = await GPXExporter().export(
+          tripName: trip.name.isNotEmpty ? trip.name : 'Trip ${trip.id}',
+          points: route,
+        );
+        final gpxFile = File('${tripDir.path}/trip.gpx');
+        await gpxFile.writeAsString(gpxContent);
+
+        // Export JSON
+        final jsonContent = await JsonExporter().export(
+          tripName: trip.name.isNotEmpty ? trip.name : 'Trip ${trip.id}',
+          points: route,
+        );
+        final jsonFile = File('${tripDir.path}/trip.json');
+        await jsonFile.writeAsString(jsonContent);
+      }
+    }
+
+    // Create a combined CSV file
+    await _createCombinedCsv(exportDirectory, trips);
+
+    return exportDirectory.path;
+  }
+
+  Future<void> _createCombinedCsv(Directory exportDir, List<Trip> trips) async {
+    final csvFile = File('${exportDir.path}/all_trips.csv');
+    final buffer = StringBuffer();
+
+    // CSV Header
+    buffer.writeln(
+      'Trip ID,Trip Name,Start Time,End Time,Distance (km),Duration (min),Moving Duration (min),Stop Duration (min),Avg Speed (km/h),Max Speed (km/h),Max Elevation (m),Min Elevation (m),Points Count',
+    );
+
+    for (final trip in trips) {
+      final distanceKm = (trip.totalDistance ?? 0) / 1000;
+      final totalMin = (trip.totalDuration ?? 0) / 60;
+      final movingMin = (trip.movingDuration ?? 0) / 60;
+      final stopMin = (trip.stopDuration ?? 0) / 60;
+      final avgSpeedKmh = (trip.averageSpeed ?? 0) * 3.6;
+      final maxSpeedKmh = (trip.maxSpeed ?? 0) * 3.6;
+
+      buffer.writeln(
+        '${trip.id},'
+        '"${trip.name.replaceAll('"', '""')}",'
+        '${trip.startTime?.toIso8601String() ?? ''},'
+        '${trip.endTime?.toIso8601String() ?? ''},'
+        '${distanceKm.toStringAsFixed(2)},'
+        '${totalMin.toStringAsFixed(1)},'
+        '${movingMin.toStringAsFixed(1)},'
+        '${stopMin.toStringAsFixed(1)},'
+        '${avgSpeedKmh.toStringAsFixed(1)},'
+        '${maxSpeedKmh.toStringAsFixed(1)},'
+        '${(trip.maxElevation ?? 0).toStringAsFixed(1)},'
+        '${(trip.minElevation ?? 0).toStringAsFixed(1)},'
+        '${trip.pointCount ?? 0}',
+      );
+    }
+
+    await csvFile.writeAsString(buffer.toString());
   }
 }

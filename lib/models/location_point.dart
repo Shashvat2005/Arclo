@@ -72,19 +72,26 @@ class LocationPoint {
     return LocationPoint(
       id: map[DatabaseConstants.pointId],
       tripId: map[DatabaseConstants.pointTripId],
-      latitude: map[DatabaseConstants.pointLatitude],
-      longitude: map[DatabaseConstants.pointLongitude],
-      altitude: map[DatabaseConstants.pointAltitude],
-      speed: map[DatabaseConstants.pointSpeed],
-      bearing: map[DatabaseConstants.pointBearing],
-      accuracy: map[DatabaseConstants.pointAccuracy],
-      verticalAccuracy: map[DatabaseConstants.pointVerticalAccuracy],
-      speedAccuracy: map[DatabaseConstants.pointSpeedAccuracy],
+      latitude: _toDouble(map[DatabaseConstants.pointLatitude]) ?? 0.0,
+      longitude: _toDouble(map[DatabaseConstants.pointLongitude]) ?? 0.0,
+      altitude: _toDouble(map[DatabaseConstants.pointAltitude]) ?? 0.0,
+      speed: _toDouble(map[DatabaseConstants.pointSpeed]) ?? 0.0,
+      bearing: _toDouble(map[DatabaseConstants.pointBearing]) ?? 0.0,
+      accuracy: _toDouble(map[DatabaseConstants.pointAccuracy]) ?? 0.0,
+      verticalAccuracy: _toDouble(map[DatabaseConstants.pointVerticalAccuracy]),
+      speedAccuracy: _toDouble(map[DatabaseConstants.pointSpeedAccuracy]),
       timestamp: DateTime.fromMillisecondsSinceEpoch(
         map[DatabaseConstants.pointTimestamp],
       ),
-      isFiltered: map[DatabaseConstants.pointIsFiltered],
+      isFiltered: map[DatabaseConstants.pointIsFiltered] as int,
     );
+  }
+
+  static double? _toDouble(dynamic value) {
+    if (value == null) return null;
+    if (value is double) return value;
+    if (value is int) return value.toDouble();
+    return null;
   }
 
   LocationPoint copyWith({

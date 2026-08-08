@@ -1,10 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
-import 'package:car_tracker/screens/home/widgets/record_button.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
@@ -38,6 +38,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _starting = false;
   bool _paused = false;
   bool _stopping = false;
+
+  DateTime? _tripStartTime;
 
   String _statusMessage = 'Ready';
 
@@ -165,7 +167,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       await TripService.instance.startTrip(
-        name: 'Drive ${DateTime.now()}',
+        name: '',
         startPoint: startPoint,
       );
     } catch (e) {
@@ -215,6 +217,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _tracking = true;
       _starting = false;
       _statusMessage = 'Tracking';
+      _tripStartTime = DateTime.now();
 
       _currentPoint = startPoint;
       _currentLocation = startPoint;
@@ -258,6 +261,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _stopAndSaveTracking() async {
     if (!_tracking || _stopping) return;
 
+    // Show dialog to get trip name before saving
+    final tripName = await _showTripNameDialog();
+    if (!mounted) return;
+
     setState(() {
       _stopping = true;
       _statusMessage = 'Saving trip';
@@ -270,7 +277,10 @@ class _HomeScreenState extends State<HomeScreen> {
     var saved = false;
     try {
       if (_rawPoints.isNotEmpty) {
-        await TripService.instance.finishTrip(endPoint: _currentPoint!,);
+        await TripService.instance.finishTrip(
+          endPoint: _currentPoint!,
+          tripName: tripName,
+        );
         saved = true;
       }
     } catch (_) {
@@ -290,8 +300,66 @@ class _HomeScreenState extends State<HomeScreen> {
       _starting = false;
       _paused = false;
       _stopping = false;
+      _tripStartTime = null;
       _statusMessage = saved ? 'Trip saved' : 'No route points to save';
     });
+  }
+
+  double _calculateDistance(List<LatLng> points) {
+    if (points.length < 2) return 0.0;
+    double distance = 0.0;
+    for (int i = 1; i < points.length; i++) {
+      distance += _distanceBetween(points[i - 1], points[i]);
+    }
+    return distance;
+  }
+
+  double _distanceBetween(LatLng a, LatLng b) {
+    const double earthRadius = 6371000.0;
+    final lat1 = _toRadians(a.latitude);
+    final lat2 = _toRadians(b.latitude);
+    final deltaLat = _toRadians(b.latitude - a.latitude);
+    final deltaLon = _toRadians(b.longitude - a.longitude);
+
+    final sinDeltaLat = sin(deltaLat / 2);
+    final sinDeltaLon = sin(deltaLon / 2);
+    final aVal = sinDeltaLat * sinDeltaLat +
+        cos(lat1) * cos(lat2) * sinDeltaLon * sinDeltaLon;
+    final c = 2 * atan2(sqrt(aVal), sqrt(1 - aVal));
+
+    return earthRadius * c;
+  }
+
+  double _toRadians(double degrees) => degrees * 3.141592653589793 / 180;
+
+  Future<String?> _showTripNameDialog() async {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Save Trip'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'Trip Name (optional)',
+            hintText: 'e.g., Morning commute, Road trip...',
+          ),
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, ''),
+            child: const Text('Skip'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
   }
 
   List<LatLng> get _rawPolyline => _rawPoints
@@ -328,41 +396,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          if (!_tracking && !_starting)
-            Positioned(
-              bottom: 165,
-              right: 18,
-              child: TrackingActionButton(
-                label: "Start drive tracking",
-                icon: Icons.play_arrow,
-                color: const Color(0xFF2563EB).withAlpha(200),
-                onTap: _startTracking,
-              ),
-            ),
-          if (_tracking)
-            Positioned(
-              bottom: 165,
-              right: 64,
-              child: TrackingActionButton(
-                label: _paused
-                    ? 'Resume drive tracking'
-                    : 'Pause drive tracking',
-                icon: _paused ? Icons.play_arrow : Icons.pause,
-                color: const Color(0xFFF59E0B),
-                onTap: _pauseOrResumeTracking,
-              ),
-            ),
-          if (_tracking)
-            Positioned(
-              bottom: 165,
-              right: 18,
-              child: TrackingActionButton(
-                label: 'Stop and save drive tracking',
-                icon: Icons.close,
-                color: Colors.red,
-                onTap: _stopAndSaveTracking,
-              ),
-            ),
           Positioned(
             bottom: 100,
             left: 12,
@@ -381,6 +414,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? 'Waiting'
                   : '${_currentPoint!.latitude.toStringAsFixed(4)}, '
                         '${_currentPoint!.longitude.toStringAsFixed(4)}',
+              currentSpeed: _currentPoint?.speed ?? 0.0,
+              tripDuration: _tracking && _tripStartTime != null
+                  ? DateTime.now().difference(_tripStartTime!)
+                  : Duration.zero,
+              tripDistance: _filteredPolyline.length >= 2
+                  ? _calculateDistance(_filteredPolyline)
+                  : 0.0,
+              isTracking: _tracking,
+              isStarting: _starting,
+              onStartTracking: _startTracking,
+              onPauseResumeTracking: _pauseOrResumeTracking,
+              onStopTracking: _stopAndSaveTracking,
             ),
           ),
         ],

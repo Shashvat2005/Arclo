@@ -31,4 +31,9 @@ class LocationRepository {
   Future<bool> deleteTripRoute(int tripId) async {
     return await _locationPointDao.deleteByTripId(tripId);
   }
+
+  /// Deletes all location points.
+  Future<void> deleteAllPoints() async {
+    return await _locationPointDao.deleteAll();
+  }
 }
