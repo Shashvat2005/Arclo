@@ -1,11 +1,9 @@
 import 'dart:async';
 
 import 'package:car_tracker/core/location/location_filter.dart';
-import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
-import 'package:car_tracker/screens/Navigation/Navigation.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
@@ -383,15 +381,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? 'Waiting'
                   : '${_currentPoint!.latitude.toStringAsFixed(4)}, '
                         '${_currentPoint!.longitude.toStringAsFixed(4)}',
-            ),
-          ),
-          Positioned(
-            bottom: 0,
-            left: 12,
-            right: 12,
-            child: Navigation(
-              isDark: isDark,
-              currentPage: NavigationPage.home,
             ),
           ),
         ],

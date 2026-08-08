@@ -80,7 +80,7 @@ class Navigation extends StatelessWidget {
                 label: 'Settings',
                 isSelected: currentPage == NavigationPage.settings,
                 isDark: isDark,
-                builder: (_) => const Settings(),
+                builder: (_) => const SettingsScreen(),
               ),
             ],
           ),

@@ -1,5 +1,6 @@
 // lib/screens/trip_history/widgets/empty_state.dart
 
+import 'package:car_tracker/screens/home/home_screen.dart';
 import 'package:flutter/material.dart';
 
 class EmptyState extends StatelessWidget {
@@ -33,7 +34,10 @@ class EmptyState extends StatelessWidget {
             const SizedBox(height: 32),
             ElevatedButton.icon(
               onPressed: () {
-                // Start recording placeholder
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HomeScreen()),
+                );
               },
               icon: const Icon(Icons.circle, color: Colors.white, size: 18),
               label: const Text('Start Recording'),

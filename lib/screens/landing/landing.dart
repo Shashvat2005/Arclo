@@ -1,5 +1,5 @@
 import 'package:car_tracker/database/database_helper.dart';
-import 'package:car_tracker/screens/home/home_screen.dart';
+import 'package:car_tracker/screens/main_navigation_screen.dart';
 import 'package:car_tracker/screens/onboarding/name_screen.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
@@ -100,7 +100,7 @@ class _SplashScreenState extends State<SplashScreen>
       context,
       MaterialPageRoute(
         builder: (_) =>
-            HomeScreen(),
+            const MainNavigationScreen(),
       ),
     );
   }

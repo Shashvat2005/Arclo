@@ -5,6 +5,10 @@ import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/services/export/export_service.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
+import 'package:car_tracker/screens/tracking/widgets/tracking_buttons.dart';
+import 'package:car_tracker/screens/tracking/widgets/tracking_logs.dart';
+import 'package:car_tracker/screens/tracking/widgets/tracking_map.dart';
+import 'package:car_tracker/screens/tracking/widgets/tracking_stats.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -34,10 +38,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
 
   bool _tracking = false;
 
-  //---------------------------------------------------------------------------
-  // Lifecycle
-  //---------------------------------------------------------------------------
-
   @override
   void dispose() {
     _subscription?.cancel();
@@ -49,7 +49,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
     setState(() {
       _logs.insert(
         0,
-        "${DateTime.now().toString().substring(11, 19)}  $message",
+        '${DateTime.now().toString().substring(11, 19)}  $message',
       );
 
       if (_logs.length > 10) {
@@ -57,10 +57,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
       }
     });
   }
-
-  //---------------------------------------------------------------------------
-  // Tracking
-  //---------------------------------------------------------------------------
 
   Future<void> _startTracking() async {
     if (_tracking) return;
@@ -80,7 +76,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
 
       setState(() {
         _currentPoint = point;
-
         _rawPoints.add(point);
 
         if (result.accepted) {
@@ -104,24 +99,18 @@ class _TrackingScreenState extends State<TrackingScreen> {
     _locationFilter.reset();
 
     final result = await ExportService.instance.exportTrip(
-      tripName: "Dubai Test",
+      tripName: 'Dubai Test',
       points: _rawPoints,
     );
 
-    _log("Trip Exported");
-
-    _log("JSON: ${result.jsonPath}");
-
-    _log("GPX : ${result.gpxPath}");
+    _log('Trip Exported');
+    _log('JSON: ${result.jsonPath}');
+    _log('GPX : ${result.gpxPath}');
 
     setState(() {
       _tracking = false;
     });
   }
-
-  //---------------------------------------------------------------------------
-  // Helpers
-  //---------------------------------------------------------------------------
 
   List<LatLng> get _rawPolyline =>
       _rawPoints.map((e) => LatLng(e.latitude, e.longitude)).toList();
@@ -129,166 +118,30 @@ class _TrackingScreenState extends State<TrackingScreen> {
   List<LatLng> get _filteredPolyline =>
       _filteredPoints.map((e) => LatLng(e.latitude, e.longitude)).toList();
 
-  //---------------------------------------------------------------------------
-  // UI
-  //---------------------------------------------------------------------------
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Car Tracker")),
+      appBar: AppBar(title: const Text('Car Tracker')),
       body: Column(
         children: [
-          //-------------------------------------------------------------------
-          // Map
-          //-------------------------------------------------------------------
           Expanded(
-            child: FlutterMap(
+            child: TrackingMap(
               mapController: _mapController,
-              options: MapOptions(
-                initialCenter: const LatLng(25.2048, 55.2708),
-                initialZoom: 14,
-              ),
-              children: [
-                //----------------------------------------------------------------
-                // OpenStreetMap Tiles
-                //----------------------------------------------------------------
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.example.car_tracker',
-                ),
-
-                //----------------------------------------------------------------
-                // Raw Route
-                //----------------------------------------------------------------
-
-                PolylineLayer(
-                  polylines: [
-                    if (_rawPolyline.length >= 2)
-                      Polyline(
-                        points: _rawPolyline,
-                        strokeWidth: 3,
-                        color: Colors.red,
-                      ),
-
-                    if (_filteredPolyline.length >= 2)
-                      Polyline(
-                        points: _filteredPolyline,
-                        strokeWidth: 5,
-                        color: Colors.blue,
-                      ),
-                  ],
-                ),
-
-                //----------------------------------------------------------------
-                // Current Position
-                //----------------------------------------------------------------
-                if (_currentPoint != null)
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        point: LatLng(
-                          _currentPoint!.latitude,
-                          _currentPoint!.longitude,
-                        ),
-                        width: 20,
-                        height: 20,
-                        child: const Icon(
-                          Icons.location_pin,
-                          color: Colors.blue,
-                          size: 35,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
+              rawPolyline: _rawPolyline,
+              filteredPolyline: _filteredPolyline,
+              currentPoint: _currentPoint?.latLng,
             ),
           ),
-
-          //-------------------------------------------------------------------
-          // Stats
-          //-------------------------------------------------------------------
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            color: Colors.grey.shade100,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text("Raw Points : ${_rawPoints.length}"),
-
-                Text("Filtered Points : ${_filteredPoints.length}"),
-
-                if (_currentPoint != null) ...[
-                  const SizedBox(height: 10),
-
-                  Text(
-                    "Speed : ${(_currentPoint!.speed * 3.6).toStringAsFixed(1)} km/h",
-                  ),
-
-                  Text(
-                    "Accuracy : ${_currentPoint!.accuracy.toStringAsFixed(1)} m",
-                  ),
-
-                  Text(
-                    "Altitude : ${_currentPoint!.altitude.toStringAsFixed(1)} m",
-                  ),
-                ],
-              ],
-            ),
+          TrackingStats(
+            rawPointsCount: _rawPoints.length,
+            filteredPointsCount: _filteredPoints.length,
+            currentPoint: _currentPoint,
           ),
-
-          //-------------------------------------------------------------------
-          // Logs
-          //-------------------------------------------------------------------
-          Container(
-            height: 120,
-            width: double.infinity,
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.black,
-              border: Border.all(color: Colors.grey),
-            ),
-            child: ListView.builder(
-              reverse: true,
-              itemCount: _logs.length,
-              itemBuilder: (context, index) {
-                return Text(
-                  _logs[index],
-                  style: const TextStyle(
-                    color: Colors.green,
-                    fontSize: 12,
-                    fontFamily: 'monospace',
-                  ),
-                );
-              },
-            ),
-          ),
-
-          //-------------------------------------------------------------------
-          // Buttons
-          //-------------------------------------------------------------------
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _tracking ? null : _startTracking,
-                    child: const Text("START"),
-                  ),
-                ),
-
-                const SizedBox(width: 16),
-
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _tracking ? _stopTracking : null,
-                    child: const Text("STOP"),
-                  ),
-                ),
-              ],
-            ),
+          TrackingLogs(logs: _logs),
+          TrackingButtons(
+            isTracking: _tracking,
+            onStart: _startTracking,
+            onStop: _stopTracking,
           ),
         ],
       ),
