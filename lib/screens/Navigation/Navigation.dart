@@ -73,7 +73,7 @@ class Navigation extends StatelessWidget {
                 label: 'Trips',
                 isSelected: currentPage == NavigationPage.trips,
                 isDark: isDark,
-                builder: (_) => const TripHistoryScreen(),
+                builder: (_) => TripHistoryScreen(),
               ),
               _NavigationItem(
                 icon: Icons.settings_outlined,

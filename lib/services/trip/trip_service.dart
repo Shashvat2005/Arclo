@@ -9,6 +9,7 @@ import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/location_repository.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
+import 'package:car_tracker/services/trip/trip_statistics_service.dart';
 
 class TripService {
   TripService._();
@@ -181,13 +182,30 @@ class TripService {
     }
 
     //----------------------------------------------------------
-    // Update trip
+    // Get all location points for the trip and calculate statistics
+    //----------------------------------------------------------
+
+    final route = await _locationRepository.getTripRoute(_currentTripId!);
+    final statistics = TripStatisticsService().calculate(route);
+
+    //----------------------------------------------------------
+    // Update trip with end point and calculated statistics
     //----------------------------------------------------------
 
     final finishedTrip = trip.copyWith(
       endTime: endPoint.timestamp,
       endLatitude: endPoint.latitude,
       endLongitude: endPoint.longitude,
+      totalDistance: statistics.totalDistance,
+      totalDuration: statistics.totalDuration,
+      movingDuration: statistics.movingDuration,
+      stopDuration: statistics.stopDuration,
+      averageSpeed: statistics.averageSpeed,
+      movingAverageSpeed: statistics.movingAverageSpeed,
+      maxSpeed: statistics.maxSpeed,
+      maxElevation: statistics.maxElevation,
+      minElevation: statistics.minElevation,
+      pointCount: statistics.pointCount,
     );
 
     //----------------------------------------------------------
