@@ -28,6 +28,8 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   TripSortOption _sortOption = TripSortOption.dateDesc;
   List<Vehicle> _vehicles = [];
 
+  final FocusNode _searchFocusNode = FocusNode();
+
   Future<void> _loadData() async {
     final trips = await TripService.instance.getTrips();
     final repo = VehicleRepository(VehicleDao());
@@ -183,7 +185,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
             _applyFilters();
           });
         },
-        onClear: () {
+      onClear: () {
           setState(() {
             _selectedVehicleId = null;
             _startDate = null;
@@ -196,10 +198,21 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     );
   }
 
+  void _dismissKeyboard() {
+    _searchFocusNode.unfocus();
+    FocusScope.of(context).unfocus();
+  }
+
   @override
   void initState() {
     super.initState();
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _searchFocusNode.dispose();
+    super.dispose();
   }
 
   @override
@@ -212,7 +225,14 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
     return Scaffold(
       backgroundColor: backgroundColor,
-      body: SafeArea(child: _buildBody(isDark, textColor)),
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        child: GestureDetector(
+          onTap: _dismissKeyboard,
+          behavior: HitTestBehavior.opaque,
+          child: _buildBody(isDark, textColor),
+        ),
+      ),
     );
   }
 
@@ -233,6 +253,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: TextField(
+            focusNode: _searchFocusNode,
             decoration: InputDecoration(
               hintText: 'Search trips...',
               prefixIcon: const Icon(Icons.search),

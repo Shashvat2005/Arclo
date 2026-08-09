@@ -71,6 +71,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     final isDark = themeProvider.isDarkMode;
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
           PageView(
