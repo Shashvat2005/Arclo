@@ -1,11 +1,8 @@
 import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/screens/main_navigation_screen.dart';
-import 'package:car_tracker/screens/onboarding/name_screen.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
-import 'package:car_tracker/services/user_profile_service.dart';
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -21,7 +18,6 @@ class _SplashScreenState extends State<SplashScreen>
 
   String _currentMessage = 'Initializing Database...';
   bool _isReady = false;
-  LatLng? _initialLocation;
 
   Future<void> _initializeApp() async {
     _controller.forward();
@@ -35,7 +31,6 @@ class _SplashScreenState extends State<SplashScreen>
     });
 
     await DatabaseHelper.instance.database;
-    final userName = await UserProfileService.instance.loadName();
 
     // --------------------------------------------------------------------------
     // Maps
@@ -58,10 +53,8 @@ class _SplashScreenState extends State<SplashScreen>
     final ready = await PermissionService().prepareForTracking();
     if (ready) {
       try {
-        final location = await LocationService().getCurrentLocation();
-        if (location != null) {
-          _initialLocation = LatLng(location.latitude, location.longitude);
-        }
+        await LocationService().getCurrentLocation();
+        // Location available but not used directly; HomeScreen will fetch its own
       } catch (_) {
         // The home screen remains usable with the map fallback location.
       }
@@ -82,26 +75,9 @@ class _SplashScreenState extends State<SplashScreen>
 
     if (!mounted) return;
 
-    if (userName == null || userName.trim().isEmpty) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => NameScreen(initialLocation: _initialLocation),
-        ),
-      );
-      return;
-    }
-
-    _openHome(userName);
-  }
-
-  void _openHome(String userName) {
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(
-        builder: (_) =>
-            const MainNavigationScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
     );
   }
 

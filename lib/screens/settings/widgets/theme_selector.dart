@@ -22,11 +22,26 @@ class ThemeSelector extends StatelessWidget {
         width: 200,
         child: Row(
           children: [
-            _buildOption(ThemeMode.light, 'Light', Icons.light_mode_rounded, isDark),
+            _buildOption(
+              ThemeMode.light,
+              'Light',
+              Icons.light_mode_rounded,
+              isDark,
+            ),
             const SizedBox(width: 4),
-            _buildOption(ThemeMode.system, 'System', Icons.settings_brightness_rounded, isDark),
+            _buildOption(
+              ThemeMode.system,
+              'System',
+              Icons.settings_brightness_rounded,
+              isDark,
+            ),
             const SizedBox(width: 4),
-            _buildOption(ThemeMode.dark, 'Dark', Icons.dark_mode_rounded, isDark),
+            _buildOption(
+              ThemeMode.dark,
+              'Dark',
+              Icons.dark_mode_rounded,
+              isDark,
+            ),
           ],
         ),
       );
@@ -35,21 +50,41 @@ class ThemeSelector extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: _buildOption(ThemeMode.light, 'Light', Icons.light_mode_rounded, isDark),
+          child: _buildOption(
+            ThemeMode.light,
+            'Light',
+            Icons.light_mode_rounded,
+            isDark,
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: _buildOption(ThemeMode.system, 'System', Icons.settings_brightness_rounded, isDark),
+          child: _buildOption(
+            ThemeMode.system,
+            'System',
+            Icons.settings_brightness_rounded,
+            isDark,
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: _buildOption(ThemeMode.dark, 'Dark', Icons.dark_mode_rounded, isDark),
+          child: _buildOption(
+            ThemeMode.dark,
+            'Dark',
+            Icons.dark_mode_rounded,
+            isDark,
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildOption(ThemeMode mode, String label, IconData icon, bool isDark) {
+  Widget _buildOption(
+    ThemeMode mode,
+    String label,
+    IconData icon,
+    bool isDark,
+  ) {
     return ThemeOption(
       mode: mode,
       label: label,

@@ -8,7 +8,9 @@ class MapGridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = (isDark ? Colors.white : const Color(0xFF2563EB)).withValues(alpha: 0.06)
+      ..color = (isDark ? Colors.white : const Color(0xFF2563EB)).withValues(
+        alpha: 0.06,
+      )
       ..strokeWidth = 1;
     for (double i = 0; i < size.width; i += 40) {
       canvas.drawLine(Offset(i, 0), Offset(i, size.height), paint);

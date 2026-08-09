@@ -23,9 +23,13 @@ class ThemeOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selectedColor = const Color(0xFF2563EB);
-    final unselectedBg = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF1F5F9);
+    final unselectedBg = isDark
+        ? const Color(0xFF2C2C2E)
+        : const Color(0xFFF1F5F9);
     final unselectedFg = isDark ? Colors.white : const Color(0xFF111318);
-    final borderColor = isDark ? const Color(0x14FFFFFF) : Colors.black.withValues(alpha: 0.1);
+    final borderColor = isDark
+        ? const Color(0x14FFFFFF)
+        : Colors.black.withValues(alpha: 0.1);
 
     final hPadding = compact ? 10.0 : 16.0;
     final vPadding = compact ? 8.0 : 12.0;
@@ -42,7 +46,10 @@ class ThemeOption extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeInOut,
-          padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: vPadding),
+          padding: EdgeInsets.symmetric(
+            horizontal: hPadding,
+            vertical: vPadding,
+          ),
           decoration: BoxDecoration(
             color: isSelected ? selectedColor : unselectedBg,
             borderRadius: BorderRadius.circular(borderRadius),

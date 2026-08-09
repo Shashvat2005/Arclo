@@ -20,8 +20,8 @@ class NavigationItem extends StatelessWidget {
     final color = isSelected
         ? const Color(0xFF2563EB)
         : isDark
-            ? Colors.grey[400]
-            : const Color(0xFF64748B);
+        ? Colors.grey[400]
+        : const Color(0xFF64748B);
 
     final (icon, label) = switch (page) {
       NavigationPage.home => (Icons.home_filled, 'Home'),
@@ -39,8 +39,8 @@ class NavigationItem extends StatelessWidget {
         decoration: BoxDecoration(
           color: isSelected
               ? (isDark
-                  ? const Color(0xFF2563EB).withValues(alpha: 0.2)
-                  : const Color(0xFF2563EB).withValues(alpha: 0.12))
+                    ? const Color(0xFF2563EB).withValues(alpha: 0.2)
+                    : const Color(0xFF2563EB).withValues(alpha: 0.12))
               : Colors.transparent,
           borderRadius: BorderRadius.circular(24),
           border: isSelected
@@ -65,11 +65,7 @@ class NavigationItem extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Icon(
-              icon,
-              size: isSelected ? 24 : 22,
-              color: color,
-            ),
+            Icon(icon, size: isSelected ? 24 : 22, color: color),
             const SizedBox(height: 4),
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 200),

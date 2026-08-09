@@ -34,7 +34,9 @@ class SettingsSection extends StatelessWidget {
               color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: isDark ? const Color(0x14FFFFFF) : Colors.black.withValues(alpha: 0.05),
+                color: isDark
+                    ? const Color(0x14FFFFFF)
+                    : Colors.black.withValues(alpha: 0.05),
                 width: 1,
               ),
               boxShadow: [
@@ -47,7 +49,12 @@ class SettingsSection extends StatelessWidget {
             ),
             child: Column(
               children: children
-                  .expand((widget) => [widget, const Divider(height: 1, indent: 16, endIndent: 16)])
+                  .expand(
+                    (widget) => [
+                      widget,
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                    ],
+                  )
                   .take(children.length * 2 - 1)
                   .toList(),
             ),

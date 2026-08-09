@@ -28,12 +28,8 @@ class TrackingStats extends StatelessWidget {
             Text(
               'Speed : ${(currentPoint!.speed * 3.6).toStringAsFixed(1)} km/h',
             ),
-            Text(
-              'Accuracy : ${currentPoint!.accuracy.toStringAsFixed(1)} m',
-            ),
-            Text(
-              'Altitude : ${currentPoint!.altitude.toStringAsFixed(1)} m',
-            ),
+            Text('Accuracy : ${currentPoint!.accuracy.toStringAsFixed(1)} m'),
+            Text('Altitude : ${currentPoint!.altitude.toStringAsFixed(1)} m'),
           ],
         ],
       ),

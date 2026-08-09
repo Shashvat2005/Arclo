@@ -4,15 +4,11 @@ import 'base_dao.dart';
 import 'dao.dart';
 
 class TripDao extends Dao implements BaseDao<Trip> {
-
   @override
   Future<int> insert(Trip trip) async {
     final database = await db;
 
-    return await database.insert(
-      DatabaseConstants.tripsTable,
-      trip.toMap(),
-    );
+    return await database.insert(DatabaseConstants.tripsTable, trip.toMap());
   }
 
   @override
@@ -66,13 +62,10 @@ class TripDao extends Dao implements BaseDao<Trip> {
 
     final result = await database.query(
       DatabaseConstants.tripsTable,
-      orderBy:
-          '${DatabaseConstants.tripStartTime} DESC',
+      orderBy: '${DatabaseConstants.tripStartTime} DESC',
     );
 
-    return result
-        .map((trip) => Trip.fromMap(trip))
-        .toList();
+    return result.map((trip) => Trip.fromMap(trip)).toList();
   }
 
   /// Returns all trips for a specific vehicle.
@@ -81,16 +74,12 @@ class TripDao extends Dao implements BaseDao<Trip> {
 
     final result = await database.query(
       DatabaseConstants.tripsTable,
-      where:
-          '${DatabaseConstants.tripVehicleId} = ?',
+      where: '${DatabaseConstants.tripVehicleId} = ?',
       whereArgs: [vehicleId],
-      orderBy:
-          '${DatabaseConstants.tripStartTime} DESC',
+      orderBy: '${DatabaseConstants.tripStartTime} DESC',
     );
 
-    return result
-        .map((trip) => Trip.fromMap(trip))
-        .toList();
+    return result.map((trip) => Trip.fromMap(trip)).toList();
   }
 
   /// Returns the most recently started trip.
@@ -99,8 +88,7 @@ class TripDao extends Dao implements BaseDao<Trip> {
 
     final result = await database.query(
       DatabaseConstants.tripsTable,
-      orderBy:
-          '${DatabaseConstants.tripStartTime} DESC',
+      orderBy: '${DatabaseConstants.tripStartTime} DESC',
       limit: 1,
     );
 
@@ -128,8 +116,6 @@ class TripDao extends Dao implements BaseDao<Trip> {
   Future<void> deleteAll() async {
     final database = await db;
 
-    await database.delete(
-      DatabaseConstants.tripsTable,
-    );
+    await database.delete(DatabaseConstants.tripsTable);
   }
 }

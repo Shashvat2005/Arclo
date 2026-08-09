@@ -1,4 +1,7 @@
+import 'package:car_tracker/database/dao/vehicle_dao.dart';
+import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
+import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/screens/settings/widgets/theme_selector.dart';
@@ -15,7 +18,9 @@ class SettingsScreen extends StatelessWidget {
     final themeProvider = context.watch<ThemeProvider>();
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8FAFC),
+      backgroundColor: isDark
+          ? const Color(0xFF121212)
+          : const Color(0xFFF8FAFC),
       body: SafeArea(
         child: ListView(
           padding: EdgeInsets.zero,
@@ -70,6 +75,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+            _VehiclesSection(),
             SettingsSection(
               title: 'Data',
               children: [
@@ -101,7 +107,11 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       applicationName: 'Car Tracker',
       applicationVersion: '1.0.0',
-      applicationIcon: const Icon(Icons.directions_car_filled_rounded, size: 48, color: Color(0xFF2563EB)),
+      applicationIcon: const Icon(
+        Icons.directions_car_filled_rounded,
+        size: 48,
+        color: Color(0xFF2563EB),
+      ),
       children: [
         const Text('A simple and elegant app to track your drives.'),
         const SizedBox(height: 16),
@@ -115,7 +125,9 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Clear All Trips'),
-        content: const Text('This will permanently delete all your trip history. This action cannot be undone.'),
+        content: const Text(
+          'This will permanently delete all your trip history. This action cannot be undone.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -176,9 +188,198 @@ class SettingsScreen extends StatelessWidget {
 
   void _showSnackBar(BuildContext context, String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 3),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
+    );
+  }
+}
+
+class _VehiclesSection extends StatefulWidget {
+  @override
+  State<_VehiclesSection> createState() => _VehiclesSectionState();
+}
+
+class _VehiclesSectionState extends State<_VehiclesSection> {
+  List<Vehicle> _vehicles = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVehicles();
+  }
+
+  Future<void> _loadVehicles() async {
+    final repo = VehicleRepository(VehicleDao());
+    final vehicles = await repo.getAllVehicles();
+    if (mounted) {
+      setState(() {
+        _vehicles = vehicles;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _showVehicleDialog({Vehicle? vehicle}) async {
+    final controller = TextEditingController(text: vehicle?.name ?? '');
+    final isEditing = vehicle != null;
+
+    final result = await showDialog<Vehicle>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isEditing ? 'Edit Vehicle' : 'Add Vehicle'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Vehicle Name',
+            hintText: 'e.g., Toyota Camry, Honda Civic',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          if (isEditing)
+            TextButton(
+              onPressed: () async {
+                final repo = VehicleRepository(VehicleDao());
+                final vehicleId = vehicle.id;
+                if (vehicleId != null) {
+                  await repo.deleteVehicle(vehicleId);
+                }
+                if (mounted) Navigator.pop(context, null);
+              },
+              child: const Text('Delete', style: TextStyle(color: Colors.red)),
+            ),
+          FilledButton(
+            onPressed: () async {
+              final name = controller.text.trim();
+              if (name.isNotEmpty) {
+                final repo = VehicleRepository(VehicleDao());
+                if (isEditing) {
+                  final updated = vehicle.copyWith(name: name);
+                  await repo.updateVehicle(updated);
+                  if (mounted) Navigator.pop(context, updated);
+                } else {
+                  final newVehicle = Vehicle(name: name);
+                  final id = await repo.addVehicle(newVehicle);
+                  if (mounted)
+                    Navigator.pop(context, newVehicle.copyWith(id: id));
+                }
+              }
+            },
+            child: Text(isEditing ? 'Save' : 'Add'),
+          ),
+        ],
+      ),
+    );
+
+    if (result != null) {
+      _loadVehicles();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsSection(
+      title: 'Vehicles',
+      children: [
+        if (_loading)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else
+          ..._vehicles.map(
+            (v) => _VehicleTile(
+              vehicle: v,
+              onTap: () => _showVehicleDialog(vehicle: v),
+            ),
+          ),
+        SettingsTile(
+          icon: Icons.add_rounded,
+          title: 'Add Vehicle',
+          subtitle: 'Add a new vehicle to track',
+          onTap: () => _showVehicleDialog(),
+        ),
+      ],
+    );
+  }
+}
+
+class _VehicleTile extends StatelessWidget {
+  final Vehicle vehicle;
+  final VoidCallback onTap;
+
+  const _VehicleTile({required this.vehicle, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(
+                    0xFF2563EB,
+                  ).withValues(alpha: isDark ? 0.16 : 0.09),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.directions_car_rounded,
+                    size: 20,
+                    color: const Color(0xFF2563EB),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      vehicle.name,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : const Color(0xFF111318),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tap to edit or delete',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: isDark ? Colors.white38 : Colors.black38,
+                size: 22,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

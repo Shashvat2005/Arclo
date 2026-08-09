@@ -4,7 +4,6 @@ import 'base_dao.dart';
 import 'dao.dart';
 
 class VehicleDao extends Dao implements BaseDao<Vehicle> {
-
   @override
   Future<int> insert(Vehicle vehicle) async {
     final database = await db;
@@ -69,8 +68,6 @@ class VehicleDao extends Dao implements BaseDao<Vehicle> {
       orderBy: DatabaseConstants.vehicleName,
     );
 
-    return result
-        .map((vehicle) => Vehicle.fromMap(vehicle))
-        .toList();
+    return result.map((vehicle) => Vehicle.fromMap(vehicle)).toList();
   }
 }

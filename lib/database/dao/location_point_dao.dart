@@ -3,9 +3,7 @@ import '../database_constants.dart';
 import 'base_dao.dart';
 import 'dao.dart';
 
-class LocationPointDao extends Dao
-    implements BaseDao<LocationPoint> {
-
+class LocationPointDao extends Dao implements BaseDao<LocationPoint> {
   @override
   Future<int> insert(LocationPoint point) async {
     final database = await db;
@@ -67,55 +65,40 @@ class LocationPointDao extends Dao
 
     final result = await database.query(
       DatabaseConstants.locationPointsTable,
-      orderBy:
-          '${DatabaseConstants.pointTimestamp} ASC',
+      orderBy: '${DatabaseConstants.pointTimestamp} ASC',
     );
 
-    return result
-        .map(LocationPoint.fromMap)
-        .toList();
+    return result.map(LocationPoint.fromMap).toList();
   }
 
   /// Returns every point belonging to one trip.
   Future<List<LocationPoint>> getByTripId(int tripId) async {
-
     final database = await db;
 
     final result = await database.query(
       DatabaseConstants.locationPointsTable,
-      where:
-          '${DatabaseConstants.pointTripId} = ?',
+      where: '${DatabaseConstants.pointTripId} = ?',
       whereArgs: [tripId],
-      orderBy:
-          '${DatabaseConstants.pointTimestamp} ASC',
+      orderBy: '${DatabaseConstants.pointTimestamp} ASC',
     );
 
-    return result
-        .map(LocationPoint.fromMap)
-        .toList();
+    return result.map(LocationPoint.fromMap).toList();
   }
 
   /// Inserts many points efficiently.
   Future<int> insertBatch(List<LocationPoint> points) async {
-
     if (points.isEmpty) return 0;
 
     final database = await db;
 
     await database.transaction((txn) async {
-
       final batch = txn.batch();
 
       for (final point in points) {
-        batch.insert(
-          DatabaseConstants.locationPointsTable,
-          point.toMap(),
-        );
+        batch.insert(DatabaseConstants.locationPointsTable, point.toMap());
       }
 
-      await batch.commit(
-        noResult: true,
-      );
+      await batch.commit(noResult: true);
     });
 
     return points.length;
@@ -123,13 +106,11 @@ class LocationPointDao extends Dao
 
   /// Deletes every point belonging to one trip.
   Future<bool> deleteByTripId(int tripId) async {
-
     final database = await db;
 
     final rows = await database.delete(
       DatabaseConstants.locationPointsTable,
-      where:
-          '${DatabaseConstants.pointTripId} = ?',
+      where: '${DatabaseConstants.pointTripId} = ?',
       whereArgs: [tripId],
     );
 
@@ -138,7 +119,6 @@ class LocationPointDao extends Dao
 
   /// Returns how many points belong to one trip.
   Future<int> getPointCount(int tripId) async {
-
     final database = await db;
 
     final result = await database.rawQuery(
@@ -158,8 +138,6 @@ class LocationPointDao extends Dao
   Future<void> deleteAll() async {
     final database = await db;
 
-    await database.delete(
-      DatabaseConstants.locationPointsTable,
-    );
+    await database.delete(DatabaseConstants.locationPointsTable);
   }
 }

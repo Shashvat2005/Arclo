@@ -1,8 +1,4 @@
-enum NavigationPage {
-  home,
-  trips,
-  settings,
-}
+enum NavigationPage { home, trips, settings }
 
 extension NavigationPageIndex on NavigationPage {
   int get index {

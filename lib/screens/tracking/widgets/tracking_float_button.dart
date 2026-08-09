@@ -25,8 +25,8 @@ class TrackingFloatButton extends StatelessWidget {
           color: isActive
               ? const Color(0xFF2563EB)
               : (isDark
-                  ? const Color(0xFF1E1E1E).withValues(alpha: 0.9)
-                  : Colors.white.withValues(alpha: 0.9)),
+                    ? const Color(0xFF1E1E1E).withValues(alpha: 0.9)
+                    : Colors.white.withValues(alpha: 0.9)),
           borderRadius: BorderRadius.circular(19),
           boxShadow: [
             BoxShadow(

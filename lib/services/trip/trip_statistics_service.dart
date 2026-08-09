@@ -42,7 +42,10 @@ class TripStatisticsService {
 
       totalDistance += _calculateDistance(prev, curr);
 
-      final timeDiff = curr.timestamp.difference(prev.timestamp).inSeconds.toDouble();
+      final timeDiff = curr.timestamp
+          .difference(prev.timestamp)
+          .inSeconds
+          .toDouble();
       final avgSpeed = (prev.speed + curr.speed) / 2;
 
       if (avgSpeed > _speedThreshold) {
@@ -55,8 +58,12 @@ class TripStatisticsService {
     }
 
     final stopDuration = totalDuration - movingDuration;
-    final averageSpeed = totalDuration > 0 ? totalDistance / totalDuration : 0.0;
-    final movingAverageSpeed = movingDuration > 0 ? totalDistance / movingDuration : 0.0;
+    final averageSpeed = totalDuration > 0
+        ? totalDistance / totalDuration
+        : 0.0;
+    final movingAverageSpeed = movingDuration > 0
+        ? totalDistance / movingDuration
+        : 0.0;
 
     return TripStatistics(
       totalDistance: totalDistance,
@@ -80,7 +87,8 @@ class TripStatisticsService {
 
     final sinDeltaLat = sin(deltaLat / 2);
     final sinDeltaLon = sin(deltaLon / 2);
-    final aVal = sinDeltaLat * sinDeltaLat +
+    final aVal =
+        sinDeltaLat * sinDeltaLat +
         cos(lat1) * cos(lat2) * sinDeltaLon * sinDeltaLon;
     final c = 2 * atan2(sqrt(aVal), sqrt(1 - aVal));
 

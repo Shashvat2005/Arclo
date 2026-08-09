@@ -143,7 +143,8 @@ class Trip {
         map[DatabaseConstants.tripCreatedAt],
       ),
       startLatitude: _toDouble(map[DatabaseConstants.tripStartLatitude]) ?? 0.0,
-      startLongitude: _toDouble(map[DatabaseConstants.tripStartLongitude]) ?? 0.0,
+      startLongitude:
+          _toDouble(map[DatabaseConstants.tripStartLongitude]) ?? 0.0,
       endLatitude: _toDouble(map[DatabaseConstants.tripEndLatitude]),
       endLongitude: _toDouble(map[DatabaseConstants.tripEndLongitude]),
       totalDistance: _toDouble(map[DatabaseConstants.tripTotalDistance]),
@@ -151,7 +152,9 @@ class Trip {
       movingDuration: _toDouble(map[DatabaseConstants.tripMovingDuration]),
       stopDuration: _toDouble(map[DatabaseConstants.tripStopDuration]),
       averageSpeed: _toDouble(map[DatabaseConstants.tripAverageSpeed]),
-      movingAverageSpeed: _toDouble(map[DatabaseConstants.tripMovingAverageSpeed]),
+      movingAverageSpeed: _toDouble(
+        map[DatabaseConstants.tripMovingAverageSpeed],
+      ),
       maxSpeed: _toDouble(map[DatabaseConstants.tripMaxSpeed]),
       maxElevation: _toDouble(map[DatabaseConstants.tripMaxElevation]),
       minElevation: _toDouble(map[DatabaseConstants.tripMinElevation]),
@@ -204,8 +207,7 @@ class Trip {
       movingDuration: movingDuration ?? this.movingDuration,
       stopDuration: stopDuration ?? this.stopDuration,
       averageSpeed: averageSpeed ?? this.averageSpeed,
-      movingAverageSpeed:
-          movingAverageSpeed ?? this.movingAverageSpeed,
+      movingAverageSpeed: movingAverageSpeed ?? this.movingAverageSpeed,
       maxSpeed: maxSpeed ?? this.maxSpeed,
       maxElevation: maxElevation ?? this.maxElevation,
       minElevation: minElevation ?? this.minElevation,

@@ -4,10 +4,7 @@ import 'package:flutter/material.dart';
 class TripSummaryCard extends StatelessWidget {
   final List<Trip> trips;
 
-  const TripSummaryCard({
-    super.key,
-    required this.trips
-  });
+  const TripSummaryCard({super.key, required this.trips});
 
   static const Color _accentDeep = Color(0xFF1E3A8A);
 
@@ -33,9 +30,8 @@ class TripSummaryCard extends StatelessWidget {
 
     return trips.fold<double>(
       0.0,
-      (max, trip) => trip.maxSpeed != null && trip.maxSpeed! > max
-          ? trip.maxSpeed!
-          : max,
+      (max, trip) =>
+          trip.maxSpeed != null && trip.maxSpeed! > max ? trip.maxSpeed! : max,
     );
   }
 
@@ -112,8 +108,10 @@ class TripSummaryCard extends StatelessWidget {
               const SizedBox(height: 18),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
+                  Flexible(
+                    flex: 1,
                     child: _SecondaryStat(
                       icon: Icons.route_outlined,
                       value: _distanceText,
@@ -122,7 +120,8 @@ class TripSummaryCard extends StatelessWidget {
                     ),
                   ),
                   _VerticalDivider(color: colors.dividerColor),
-                  Expanded(
+                  Flexible(
+                    flex: 1,
                     child: _SecondaryStat(
                       icon: Icons.schedule_outlined,
                       value: _drivingTimeText,
@@ -131,7 +130,8 @@ class TripSummaryCard extends StatelessWidget {
                     ),
                   ),
                   _VerticalDivider(color: colors.dividerColor),
-                  Expanded(
+                  Flexible(
+                    flex: 1,
                     child: _SecondaryStat(
                       icon: Icons.speed_rounded,
                       value: _maxSpeedText,
@@ -159,8 +159,11 @@ class _OverviewLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(Icons.directions_car_filled_rounded,
-            size: 15, color: colors.subtitle),
+        Icon(
+          Icons.directions_car_filled_rounded,
+          size: 15,
+          color: colors.subtitle,
+        ),
         const SizedBox(width: 6),
         Text(
           'OVERVIEW',

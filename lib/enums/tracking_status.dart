@@ -1,9 +1,1 @@
-enum TrackingStatus {
-  ready,
-  preparing,
-  tracking,
-  paused,
-  saving,
-  saved,
-  error,
-}
+enum TrackingStatus { ready, preparing, tracking, paused, saving, saved, error }

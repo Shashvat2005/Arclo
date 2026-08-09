@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
 class TrackingLogs extends StatelessWidget {
-  const TrackingLogs({
-    super.key,
-    required this.logs,
-  });
+  const TrackingLogs({super.key, required this.logs});
 
   final List<String> logs;
 

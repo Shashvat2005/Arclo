@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'record_button.dart';
+
 class HomeBottomCard extends StatefulWidget {
   const HomeBottomCard({
     super.key,
@@ -19,6 +19,8 @@ class HomeBottomCard extends StatefulWidget {
     required this.onStartTracking,
     required this.onPauseResumeTracking,
     required this.onStopTracking,
+    required this.onExpansionChanged,
+    required this.bearing,
   });
 
   final bool isDark;
@@ -35,6 +37,8 @@ class HomeBottomCard extends StatefulWidget {
   final VoidCallback onStartTracking;
   final VoidCallback onPauseResumeTracking;
   final VoidCallback onStopTracking;
+  final ValueChanged<bool> onExpansionChanged;
+  final double bearing;
 
   @override
   State<HomeBottomCard> createState() => _HomeBottomCardState();
@@ -45,22 +49,18 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = widget.isPaused
-        ? const Color(0xFFF59E0B)
-        : Colors.green;
     final glassBase = widget.isDark
         ? const Color(0xFF172033).withValues(alpha: 0.52)
         : const Color(0xFFEAF4FF).withValues(alpha: 0.22);
-
-    final speedKmh = (widget.currentSpeed * 3.6).toStringAsFixed(1);
-    final durationStr = _formatDuration(widget.tripDuration);
-    final distanceKm = (widget.tripDistance / 1000).toStringAsFixed(1);
 
     return Semantics(
       button: true,
       label: _showDetails ? 'Hide trip details' : 'Show trip details',
       child: GestureDetector(
-        onTap: () => setState(() => _showDetails = !_showDetails),
+        onTap: () {
+          setState(() => _showDetails = !_showDetails);
+          widget.onExpansionChanged(_showDetails);
+        },
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
@@ -112,7 +112,7 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
                     children: [
                       _InfoItem(
                         label: 'Speed',
-                        value: '$speedKmh km/h',
+                        value: '${(widget.currentSpeed * 3.6).toStringAsFixed(1)} km/h',
                         isDark: widget.isDark,
                       ),
                       _InfoItem(
@@ -120,21 +120,25 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
                         value: widget.status,
                         isDark: widget.isDark,
                         isStatus: true,
-                        statusColor: statusColor,
+                        statusColor: widget.isPaused
+                            ? const Color(0xFFF59E0B)
+                            : Colors.green,
                       ),
                       _InfoItem(
                         label: 'Duration',
-                        value: durationStr,
+                        value: _formatDuration(widget.tripDuration),
                         isDark: widget.isDark,
                       ),
                       _InfoItem(
                         label: 'Distance',
-                        value: '$distanceKm km',
+                        value: '${(widget.tripDistance / 1000).toStringAsFixed(1)} km',
                         isDark: widget.isDark,
                       ),
                       _InfoItem(
                         label: 'Bearing',
-                        value: widget.coordinates != 'Waiting' ? _getBearing(widget.coordinates) : 'N',
+                        value: widget.bearing != 0
+                            ? '${widget.bearing.toStringAsFixed(0)}°'
+                            : 'N',
                         isDark: widget.isDark,
                       ),
                     ],
@@ -154,7 +158,8 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
                                 ),
                                 const SizedBox(height: 12),
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
                                   children: [
                                     _InfoItem(
                                       label: 'Accuracy',
@@ -178,9 +183,6 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
                           )
                         : const SizedBox.shrink(),
                   ),
-                  // Action buttons (move with card)
-                  const SizedBox(height: 12),
-                  _buildActionButtons(),
                 ],
               ),
             ),
@@ -188,43 +190,6 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
         ),
       ),
     );
-  }
-
-  Widget _buildActionButtons() {
-    if (!widget.isTracking && !widget.isStarting) {
-      return TrackingActionButton(
-        label: "Start drive tracking",
-        icon: Icons.play_arrow,
-        color: const Color(0xFF2563EB).withAlpha(200),
-        onTap: widget.onStartTracking,
-      );
-    }
-
-    if (widget.isTracking) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          if (!widget.isStarting)
-            TrackingActionButton(
-              label: widget.isPaused
-                  ? 'Resume drive tracking'
-                  : 'Pause drive tracking',
-              icon: widget.isPaused ? Icons.play_arrow : Icons.pause,
-              color: const Color(0xFFF59E0B),
-              onTap: widget.onPauseResumeTracking,
-            ),
-          if (!widget.isStarting) const SizedBox(width: 46),
-          TrackingActionButton(
-            label: 'Stop and save drive tracking',
-            icon: Icons.close,
-            color: Colors.red,
-            onTap: widget.onStopTracking,
-          ),
-        ],
-      );
-    }
-
-    return const SizedBox.shrink();
   }
 
   String _formatDuration(Duration duration) {
@@ -235,11 +200,6 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
       return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
     }
     return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-  }
-
-  String _getBearing(String coords) {
-    // Simplified - return N for now
-    return 'N';
   }
 }
 

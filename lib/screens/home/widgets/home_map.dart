@@ -11,6 +11,8 @@ class HomeMap extends StatelessWidget {
     required this.filteredPolyline,
     required this.currentPoint,
     this.initialLocation,
+    this.isTracking = false,
+    this.accuracy = 0.0,
   });
 
   final MapController mapController;
@@ -18,6 +20,8 @@ class HomeMap extends StatelessWidget {
   final List<LatLng> filteredPolyline;
   final LocationPoint? currentPoint;
   final LocationPoint? initialLocation;
+  final bool isTracking;
+  final double accuracy;
 
   @override
   Widget build(BuildContext context) {
@@ -43,17 +47,33 @@ class HomeMap extends StatelessWidget {
               ),
           ],
         ),
+        // Accuracy circle (only when not tracking)
+        if (currentPoint != null && !isTracking && accuracy > 0)
+          CircleLayer(
+            circles: [
+              CircleMarker(
+                point: currentPoint!.latLng,
+                radius: accuracy,
+                color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                borderColor: const Color(0xFF2563EB).withValues(alpha: 0.5),
+                borderStrokeWidth: 2,
+              ),
+            ],
+          ),
         if (currentPoint != null)
           MarkerLayer(
             markers: [
               Marker(
                 point: currentPoint!.latLng,
-                width: 38,
-                height: 38,
-                child: const Icon(
-                  Icons.location_pin,
-                  color: Colors.blue,
-                  size: 38,
+                width: 48,
+                height: 48,
+                child: Transform.rotate(
+                  angle: (currentPoint!.bearing * 3.141592653589793 / 180),
+                  child: const Icon(
+                    Icons.navigation_rounded,
+                    color: Color(0xFF2563EB),
+                    size: 32,
+                  ),
                 ),
               ),
             ],

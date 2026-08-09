@@ -1,10 +1,10 @@
 import 'package:car_tracker/database/database_constants.dart';
 
-
 class TripsTable {
   TripsTable._();
 
-  static const String createTable = '''
+  static const String createTable =
+      '''
     CREATE TABLE ${DatabaseConstants.tripsTable} (
 
       ${DatabaseConstants.tripId} INTEGER PRIMARY KEY AUTOINCREMENT,

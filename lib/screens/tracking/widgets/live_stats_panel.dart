@@ -2,10 +2,7 @@ import 'package:flutter/material.dart';
 import 'live_stat_item.dart';
 
 class LiveStatsPanel extends StatelessWidget {
-  const LiveStatsPanel({
-    super.key,
-    required this.isDark,
-  });
+  const LiveStatsPanel({super.key, required this.isDark});
 
   final bool isDark;
 
@@ -66,11 +63,7 @@ class LiveStatsPanel extends StatelessWidget {
               label: 'Distance',
               isDark: isDark,
             ),
-            LiveStatItem(
-              value: '1h 32m',
-              label: 'Moving Time',
-              isDark: isDark,
-            ),
+            LiveStatItem(value: '1h 32m', label: 'Moving Time', isDark: isDark),
             LiveStatItem(value: '6m', label: 'Stopped', isDark: isDark),
             LiveStatItem(
               value: '18',

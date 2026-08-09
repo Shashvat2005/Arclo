@@ -11,10 +11,7 @@ class Vehicle {
   /// - KTM Duke
   final String name;
 
-  const Vehicle({
-    this.id,
-    required this.name,
-  });
+  const Vehicle({this.id, required this.name});
 
   Map<String, dynamic> toMap() {
     return {
@@ -29,14 +26,8 @@ class Vehicle {
       name: map[DatabaseConstants.vehicleName],
     );
   }
-  
-  Vehicle copyWith({
-    int? id,
-    String? name,
-  }) {
-    return Vehicle(
-      id: id ?? this.id,
-      name: name ?? this.name,
-    );
+
+  Vehicle copyWith({int? id, String? name}) {
+    return Vehicle(id: id ?? this.id, name: name ?? this.name);
   }
 }

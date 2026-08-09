@@ -34,7 +34,9 @@ class SettingsTile extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: (iconColor ?? const Color(0xFF2563EB)).withValues(alpha: isDark ? 0.16 : 0.09),
+              color: (iconColor ?? const Color(0xFF2563EB)).withValues(
+                alpha: isDark ? 0.16 : 0.09,
+              ),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Center(
@@ -55,7 +57,9 @@ class SettingsTile extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15.5,
                     fontWeight: FontWeight.w600,
-                    color: titleColor ?? (isDark ? Colors.white : const Color(0xFF111318)),
+                    color:
+                        titleColor ??
+                        (isDark ? Colors.white : const Color(0xFF111318)),
                   ),
                 ),
                 const SizedBox(height: 2),

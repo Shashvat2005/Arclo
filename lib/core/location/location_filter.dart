@@ -16,18 +16,12 @@ class FilterResult {
   final FilterResultType type;
   final LocationPoint? point;
 
-  const FilterResult({
-    required this.type,
-    this.point,
-  });
+  const FilterResult({required this.type, this.point});
 
   bool get accepted => type == FilterResultType.accepted;
 
   factory FilterResult.accepted(LocationPoint point) {
-    return FilterResult(
-      type: FilterResultType.accepted,
-      point: point,
-    );
+    return FilterResult(type: FilterResultType.accepted, point: point);
   }
 
   factory FilterResult.rejected(FilterResultType type) {
@@ -63,9 +57,7 @@ class LocationFilter {
 
   LocationPoint? _lastAcceptedPoint;
 
-  LocationFilter({
-    this.settings = const FilterSettings(),
-  });
+  LocationFilter({this.settings = const FilterSettings()});
 
   /// Processes a GPS point.
   ///
@@ -86,9 +78,7 @@ class LocationFilter {
     // Horizontal accuracy filter.
     // --------------------------------------------------------
     if (point.accuracy > settings.maxAccuracy) {
-      return FilterResult.rejected(
-        FilterResultType.poorAccuracy,
-      );
+      return FilterResult.rejected(FilterResultType.poorAccuracy);
     }
 
     // --------------------------------------------------------
@@ -96,18 +86,14 @@ class LocationFilter {
     // Reject points older than the previous accepted point.
     // --------------------------------------------------------
     if (!point.timestamp.isAfter(previous.timestamp)) {
-      return FilterResult.rejected(
-        FilterResultType.invalidTimestamp,
-      );
+      return FilterResult.rejected(FilterResultType.invalidTimestamp);
     }
 
     // --------------------------------------------------------
     // Speed filter.
     // --------------------------------------------------------
     if (point.speed > settings.maxSpeed) {
-      return FilterResult.rejected(
-        FilterResultType.unrealisticSpeed,
-      );
+      return FilterResult.rejected(FilterResultType.unrealisticSpeed);
     }
 
     // --------------------------------------------------------
@@ -124,29 +110,22 @@ class LocationFilter {
     // Duplicate point.
     // --------------------------------------------------------
     if (distance == 0) {
-      return FilterResult.rejected(
-        FilterResultType.duplicate,
-      );
+      return FilterResult.rejected(FilterResultType.duplicate);
     }
 
     // --------------------------------------------------------
     // Ignore tiny GPS drift.
     // --------------------------------------------------------
     if (distance < settings.minMovementDistance) {
-      return FilterResult.rejected(
-        FilterResultType.tooClose,
-      );
+      return FilterResult.rejected(FilterResultType.tooClose);
     }
 
     // --------------------------------------------------------
     // Minimum time between accepted points.
     // --------------------------------------------------------
-    if (point.timestamp
-            .difference(previous.timestamp) <
+    if (point.timestamp.difference(previous.timestamp) <
         settings.minTimeBetweenPoints) {
-      return FilterResult.rejected(
-        FilterResultType.tooClose,
-      );
+      return FilterResult.rejected(FilterResultType.tooClose);
     }
 
     // --------------------------------------------------------

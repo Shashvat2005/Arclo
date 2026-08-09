@@ -24,7 +24,10 @@ class TrackingMap extends StatelessWidget {
   Widget build(BuildContext context) {
     return FlutterMap(
       mapController: mapController,
-      options: MapOptions(initialCenter: initialCenter, initialZoom: initialZoom),
+      options: MapOptions(
+        initialCenter: initialCenter,
+        initialZoom: initialZoom,
+      ),
       children: [
         TileLayer(
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',

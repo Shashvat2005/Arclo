@@ -88,9 +88,7 @@ class _RouteThumbnail extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         color: accent.withOpacity(colors.isDark ? 0.16 : 0.09),
       ),
-      child: Center(
-        child: Icon(Icons.route_rounded, color: accent, size: 24),
-      ),
+      child: Center(child: Icon(Icons.route_rounded, color: accent, size: 24)),
     );
   }
 }
@@ -168,7 +166,9 @@ class _StatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Wrap(
+      spacing: 10,
+      runSpacing: 6,
       children: [
         _StatChip(
           icon: Icons.straighten_rounded,
@@ -176,21 +176,17 @@ class _StatsRow extends StatelessWidget {
           colors: colors,
           accent: accent,
         ),
-        const SizedBox(width: 14),
         _StatChip(
           icon: Icons.schedule_rounded,
           value: _TripFormat.duration(trip.totalDuration),
           colors: colors,
           accent: accent,
         ),
-        const SizedBox(width: 14),
-        Flexible(
-          child: _StatChip(
-            icon: Icons.speed_rounded,
-            value: _TripFormat.speed(trip.averageSpeed),
-            colors: colors,
-            accent: accent,
-          ),
+        _StatChip(
+          icon: Icons.speed_rounded,
+          value: _TripFormat.speed(trip.averageSpeed),
+          colors: colors,
+          accent: accent,
         ),
       ],
     );
@@ -245,8 +241,18 @@ class _StatChip extends StatelessWidget {
 abstract final class _TripFormat {
   static const String _placeholder = '--';
   static const List<String> _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   static String date(DateTime date) {

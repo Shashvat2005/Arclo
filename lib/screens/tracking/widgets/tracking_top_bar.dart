@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
 class TrackingTopBar extends StatelessWidget {
-  const TrackingTopBar({
-    super.key,
-    required this.elapsedTime,
-  });
+  const TrackingTopBar({super.key, required this.elapsedTime});
 
   final String elapsedTime;
 

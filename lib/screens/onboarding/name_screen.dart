@@ -27,10 +27,7 @@ class _NameScreenState extends State<NameScreen> {
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(
-        builder: (_) =>
-            HomeScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => HomeScreen()),
     );
   }
 

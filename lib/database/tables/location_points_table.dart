@@ -3,7 +3,8 @@ import 'package:car_tracker/database/database_constants.dart';
 class LocationPointsTable {
   LocationPointsTable._();
 
-  static const String createTable = '''
+  static const String createTable =
+      '''
 CREATE TABLE ${DatabaseConstants.locationPointsTable} (
 
   ${DatabaseConstants.pointId} INTEGER PRIMARY KEY AUTOINCREMENT,

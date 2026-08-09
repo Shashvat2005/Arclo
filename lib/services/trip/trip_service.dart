@@ -3,13 +3,10 @@ import 'dart:io';
 
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
-import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip.dart';
-import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/location_repository.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
-import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/services/export/gpx_exporter.dart';
 import 'package:car_tracker/services/export/json_exporter.dart';
 import 'package:car_tracker/services/trip/trip_statistics_service.dart';
@@ -22,9 +19,9 @@ class TripService {
 
   final TripRepository _tripRepository = TripRepository(TripDao());
 
-  final LocationRepository _locationRepository = LocationRepository(LocationPointDao());
-
-  final VehicleRepository _vehicleRepository = VehicleRepository(VehicleDao());
+  final LocationRepository _locationRepository = LocationRepository(
+    LocationPointDao(),
+  );
 
   final List<LocationPoint> _pendingPoints = [];
 
@@ -36,65 +33,29 @@ class TripService {
 
   int? _currentTripId;
 
-
   Future<void> _flushBuffer() async {
-
     if (_pendingPoints.isEmpty) {
       return;
     }
 
-    final points =
-        List<LocationPoint>.from(_pendingPoints);
+    final points = List<LocationPoint>.from(_pendingPoints);
 
     _pendingPoints.clear();
 
     try {
-
-      await _locationRepository.savePoints(
-        points,
-      );
-
+      await _locationRepository.savePoints(points);
     } catch (e) {
-
-      _pendingPoints.insertAll(
-        0,
-        points,
-      );
+      _pendingPoints.insertAll(0, points);
 
       rethrow;
     }
   }
 
-  Future<int> _getOrCreateDefaultVehicle() async {
-    final vehicles = await _vehicleRepository.getAllVehicles();
-
-    //----------------------------------------------------------
-    // Default vehicle already exists
-    //----------------------------------------------------------
-
-    if (vehicles.isNotEmpty) {
-      return vehicles.first.id!;
-    }
-
-    //----------------------------------------------------------
-    // Create default vehicle
-    //----------------------------------------------------------
-
-    final defaultVehicle = Vehicle(
-      name: 'My Car',
-    );
-
-    return await _vehicleRepository.addVehicle(
-      defaultVehicle,
-    );
-  }
-
   Future<void> startTrip({
     required String name,
     required LocationPoint startPoint,
+    required int vehicleId,
   }) async {
-    final vehicleId = await _getOrCreateDefaultVehicle();
-
     final trip = Trip(
       name: name,
       vehicleId: vehicleId,
@@ -106,17 +67,13 @@ class TripService {
       startLongitude: startPoint.longitude,
     );
 
-    _currentTripId =
-        await _tripRepository.startTrip(trip);
+    _currentTripId = await _tripRepository.startTrip(trip);
 
     _pendingPoints.clear();
 
     _flushTimer?.cancel();
 
-    _flushTimer = Timer.periodic(
-      _flushInterval,
-      (_) => _flushBuffer(),
-    );
+    _flushTimer = Timer.periodic(_flushInterval, (_) => _flushBuffer());
   }
 
   Future<LocationPoint> savePoint(LocationPoint point) async {
@@ -124,9 +81,7 @@ class TripService {
       throw Exception('No active trip.');
     }
 
-    final dbPoint = point.copyWith(
-      tripId: _currentTripId,
-    );
+    final dbPoint = point.copyWith(tripId: _currentTripId);
 
     _pendingPoints.add(dbPoint);
 
@@ -137,22 +92,16 @@ class TripService {
     return dbPoint;
   }
 
-  Future<void> savePoints(
-    List<LocationPoint> points,
-  ) async {
-
+  Future<void> savePoints(List<LocationPoint> points) async {
     if (points.isEmpty) return;
 
-    await _locationRepository.savePoints(
-      points,
-    );
+    await _locationRepository.savePoints(points);
   }
 
   Future<void> finishTrip({
     required LocationPoint endPoint,
     String? tripName,
   }) async {
-
     //----------------------------------------------------------
     // Stop periodic flushing
     //----------------------------------------------------------
@@ -177,9 +126,7 @@ class TripService {
     // Get existing trip
     //----------------------------------------------------------
 
-    final trip = await _tripRepository.getTrip(
-      _currentTripId!,
-    );
+    final trip = await _tripRepository.getTrip(_currentTripId!);
 
     if (trip == null) {
       _currentTripId = null;
@@ -218,9 +165,7 @@ class TripService {
     // Save
     //----------------------------------------------------------
 
-    await _tripRepository.finishTrip(
-      finishedTrip,
-    );
+    await _tripRepository.finishTrip(finishedTrip);
 
     //----------------------------------------------------------
     // Cleanup
@@ -235,24 +180,14 @@ class TripService {
     return await _tripRepository.getAllTrips();
   }
 
-  Future<List<LocationPoint>> getRoute(
-    int tripId,
-  ) async {
-    return await _locationRepository.getTripRoute(
-      tripId,
-    );
+  Future<List<LocationPoint>> getRoute(int tripId) async {
+    return await _locationRepository.getTripRoute(tripId);
   }
 
-  Future<void> deleteTrip(
-    int tripId,
-  ) async {
-    await _locationRepository.deleteTripRoute(
-      tripId,
-    );
+  Future<void> deleteTrip(int tripId) async {
+    await _locationRepository.deleteTripRoute(tripId);
 
-    await _tripRepository.deleteTrip(
-      tripId,
-    );
+    await _tripRepository.deleteTrip(tripId);
   }
 
   /// Deletes all trips and their associated location points.

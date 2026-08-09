@@ -18,9 +18,7 @@ class GPXExporter implements TripExporter {
 
     buffer.writeln('<metadata>');
     buffer.writeln('<name>$tripName</name>');
-    buffer.writeln(
-      '<time>${DateTime.now().toUtc().toIso8601String()}</time>',
-    );
+    buffer.writeln('<time>${DateTime.now().toUtc().toIso8601String()}</time>');
     buffer.writeln('</metadata>');
 
     buffer.writeln('<trk>');

@@ -8,14 +8,13 @@ import 'package:flutter/material.dart';
 
 class Navigation extends StatelessWidget {
   const Navigation({
-    super.key, 
-    required this.isDark, 
-    required this.currentPage
+    super.key,
+    required this.isDark,
+    required this.currentPage,
   });
 
   final bool isDark;
   final NavigationPage currentPage;
-  
 
   @override
   Widget build(BuildContext context) {

@@ -121,8 +121,8 @@ class _NavigationPageItem extends StatelessWidget {
     final color = isSelected
         ? const Color(0xFF2563EB)
         : isDark
-            ? Colors.grey[500]
-            : const Color(0xFF94A3B8);
+        ? Colors.grey[500]
+        : const Color(0xFF94A3B8);
 
     final (icon, label) = switch (page) {
       NavigationPage.home => (Icons.home_filled, 'Home'),
@@ -138,7 +138,9 @@ class _NavigationPageItem extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: isSelected
-              ? (isDark ? const Color(0xFF2563EB).withValues(alpha: 0.15) : const Color(0xFF2563EB).withValues(alpha: 0.08))
+              ? (isDark
+                    ? const Color(0xFF2563EB).withValues(alpha: 0.15)
+                    : const Color(0xFF2563EB).withValues(alpha: 0.08))
               : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
         ),
@@ -177,7 +179,8 @@ class AnimatedNavigationWrapper extends StatefulWidget {
   const AnimatedNavigationWrapper({super.key});
 
   @override
-  State<AnimatedNavigationWrapper> createState() => _AnimatedNavigationWrapperState();
+  State<AnimatedNavigationWrapper> createState() =>
+      _AnimatedNavigationWrapperState();
 }
 
 class _AnimatedNavigationWrapperState extends State<AnimatedNavigationWrapper> {
