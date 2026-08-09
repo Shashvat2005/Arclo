@@ -8,6 +8,19 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+/// Describes a translucent material weight.
+class MaterialWeight {
+  final double surfaceAlpha;  // 0.0 to 1.0
+  final double blur;          // BackdropFilter sigma
+  final double borderAlpha;   // 0.0 to 1.0
+
+  const MaterialWeight({
+    required this.surfaceAlpha,
+    required this.blur,
+    required this.borderAlpha,
+  });
+}
+
 class AppBlur {
   AppBlur._();
 
@@ -32,7 +45,7 @@ class AppBlur {
   // MATERIAL WEIGHTS (semantic - combines blur + surface opacity)
   // ══════════════════════════════════════════════════════════════
   // Each weight has a surface color (with alpha) and blur radius.
-  // Use AppMaterial.resolve(context, weight) to get the decoration.
+  // Use AppBlur.resolve(context, weight) to get the decoration.
 
   static const MaterialWeight thinWeight = MaterialWeight(
     surfaceAlpha: 0.10,   // ~10%
@@ -93,10 +106,10 @@ class AppBlur {
   static MaterialWeight resolve(BuildContext context, MaterialWeight weight) {
     final reduceTransparency = _reduceTransparency(context);
     if (reduceTransparency) {
-      if (weight == thinWeight) return thinWeightReduced;
-      if (weight == regularWeight) return regularWeightReduced;
-      if (weight == thickWeight) return thickWeightReduced;
-      if (weight == heavyWeight) return heavyWeightReduced;
+      if (identical(weight, thinWeight)) return thinWeightReduced;
+      if (identical(weight, regularWeight)) return regularWeightReduced;
+      if (identical(weight, thickWeight)) return thickWeightReduced;
+      if (identical(weight, heavyWeight)) return heavyWeightReduced;
     }
     return weight;
   }
@@ -137,19 +150,6 @@ class AppBlur {
       boxShadow: shadows,
     );
   }
-}
-
-/// Describes a translucent material weight.
-class MaterialWeight {
-  final double surfaceAlpha;  // 0.0 to 1.0
-  final double blur;          // BackdropFilter sigma
-  final double borderAlpha;   // 0.0 to 1.0
-
-  const MaterialWeight({
-    required this.surfaceAlpha,
-    required this.blur,
-    required this.borderAlpha,
-  });
 }
 
 /// Extension for easy access in widgets.
