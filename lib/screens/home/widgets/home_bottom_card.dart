@@ -21,6 +21,7 @@ class HomeBottomCard extends StatefulWidget {
     required this.onStopTracking,
     required this.onExpansionChanged,
     required this.bearing,
+    this.heightNotifier,
   });
 
   final bool isDark;
@@ -39,6 +40,7 @@ class HomeBottomCard extends StatefulWidget {
   final VoidCallback onStopTracking;
   final ValueChanged<bool> onExpansionChanged;
   final double bearing;
+  final ValueNotifier<double>? heightNotifier;
 
   @override
   State<HomeBottomCard> createState() => _HomeBottomCardState();
@@ -46,6 +48,16 @@ class HomeBottomCard extends StatefulWidget {
 
 class _HomeBottomCardState extends State<HomeBottomCard> {
   bool _showDetails = false;
+
+  String _formatDuration(Duration duration) {
+    final hours = duration.inHours;
+    final minutes = duration.inMinutes.remainder(60);
+    final seconds = duration.inSeconds.remainder(60);
+    if (hours > 0) {
+      return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
+    }
+    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -103,103 +115,106 @@ class _HomeBottomCardState extends State<HomeBottomCard> {
                   ),
                 ],
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Main stats row
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Report the intrinsic height to the notifier
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    final maxHeight = constraints.maxHeight;
+                    if (maxHeight.isFinite && maxHeight > 0) {
+                      widget.heightNotifier?.value = maxHeight;
+                    }
+                  });
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      _InfoItem(
-                        label: 'Speed',
-                        value: '${(widget.currentSpeed * 3.6).toStringAsFixed(1)} km/h',
-                        isDark: widget.isDark,
+                      // Main stats row
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _InfoItem(
+                            label: 'Speed',
+                            value:
+                                '${(widget.currentSpeed * 3.6).toStringAsFixed(1)} km/h',
+                            isDark: widget.isDark,
+                          ),
+                          _InfoItem(
+                            label: 'Status',
+                            value: widget.status,
+                            isDark: widget.isDark,
+                            isStatus: true,
+                            statusColor: widget.isPaused
+                                ? const Color(0xFFF59E0B)
+                                : Colors.green,
+                          ),
+                          _InfoItem(
+                            label: 'Duration',
+                            value: _formatDuration(widget.tripDuration),
+                            isDark: widget.isDark,
+                          ),
+                          _InfoItem(
+                            label: 'Distance',
+                            value:
+                                '${(widget.tripDistance / 1000).toStringAsFixed(1)} km',
+                            isDark: widget.isDark,
+                          ),
+                          _InfoItem(
+                            label: 'Bearing',
+                            value: widget.bearing != 0
+                                ? '${widget.bearing.toStringAsFixed(0)}°'
+                                : 'N',
+                            isDark: widget.isDark,
+                          ),
+                        ],
                       ),
-                      _InfoItem(
-                        label: 'Status',
-                        value: widget.status,
-                        isDark: widget.isDark,
-                        isStatus: true,
-                        statusColor: widget.isPaused
-                            ? const Color(0xFFF59E0B)
-                            : Colors.green,
-                      ),
-                      _InfoItem(
-                        label: 'Duration',
-                        value: _formatDuration(widget.tripDuration),
-                        isDark: widget.isDark,
-                      ),
-                      _InfoItem(
-                        label: 'Distance',
-                        value: '${(widget.tripDistance / 1000).toStringAsFixed(1)} km',
-                        isDark: widget.isDark,
-                      ),
-                      _InfoItem(
-                        label: 'Bearing',
-                        value: widget.bearing != 0
-                            ? '${widget.bearing.toStringAsFixed(0)}°'
-                            : 'N',
-                        isDark: widget.isDark,
-                      ),
-                    ],
-                  ),
-                  // Expandable details
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    child: _showDetails
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Column(
-                              children: [
-                                Divider(
-                                  height: 1,
-                                  color: Colors.white.withValues(alpha: 0.22),
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceAround,
+                      // Expandable details
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: _showDetails
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Column(
                                   children: [
-                                    _InfoItem(
-                                      label: 'Accuracy',
-                                      value: widget.gpsAccuracy,
-                                      isDark: widget.isDark,
+                                    Divider(
+                                      height: 1,
+                                      color: Colors.white.withValues(alpha: 0.22),
                                     ),
-                                    _InfoItem(
-                                      label: 'Elevation',
-                                      value: widget.altitude,
-                                      isDark: widget.isDark,
-                                    ),
-                                    _InfoItem(
-                                      label: 'Coordinates',
-                                      value: widget.coordinates,
-                                      isDark: widget.isDark,
+                                    const SizedBox(height: 12),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceAround,
+                                      children: [
+                                        _InfoItem(
+                                          label: 'Accuracy',
+                                          value: widget.gpsAccuracy,
+                                          isDark: widget.isDark,
+                                        ),
+                                        _InfoItem(
+                                          label: 'Elevation',
+                                          value: widget.altitude,
+                                          isDark: widget.isDark,
+                                        ),
+                                        _InfoItem(
+                                          label: 'Coordinates',
+                                          value: widget.coordinates,
+                                          isDark: widget.isDark,
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                              ],
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ],
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
         ),
       ),
     );
-  }
-
-  String _formatDuration(Duration duration) {
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes.remainder(60);
-    final seconds = duration.inSeconds.remainder(60);
-    if (hours > 0) {
-      return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
-    }
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
   }
 }
 

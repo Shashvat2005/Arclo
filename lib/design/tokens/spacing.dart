@@ -15,6 +15,7 @@ class AppSpacing {
   static const double xs = 4.0;     // 1×
   static const double sm = 8.0;     // 2×
   static const double md = 16.0;    // 4×
+  static const double mdHalf = 12.0; // 3× - for button/card gaps
   static const double lg = 24.0;    // 6×
   static const double xl = 32.0;    // 8×
   static const double xxl = 48.0;   // 12×
@@ -25,6 +26,7 @@ class AppSpacing {
   // ═══════════════════════════════════════════════════════════════
   static const double inline = xs;        // 4 - tight inline gaps
   static const double tight = sm;         // 8 - related elements
+  static const double buttonCardGap = mdHalf; // 12 - button/card gap
   static const double comfortable = md;   // 16 - standard gap
   static const double relaxed = lg;       // 24 - section separation
   static const double section = xl;       // 32 - major sections
@@ -56,8 +58,13 @@ class AppSpacing {
   // ══════════════════════════════════════════════════════════════
   // NAVIGATION / BAR DIMENSIONS
   // ══════════════════════════════════════════════════════════════
-  static const double navBarHeight = 88.0;
-  static const double navBarItemPadding = 12.0;
+  static const double navBarHeight = 72.0;
+  static const double navBarHeightCompact = 64.0;
+  static const double navBarItemPadding = 10.0;
+  static const double navBarHorizontalInset = 12.0;
+  static const double navBarBottomInset = 12.0;
+  static const double navBarInternalHorizontalPadding = 8.0;
+  static const double navBarInternalVerticalPadding = 4.0;
   static const double floatButtonSize = 38.0;
   static const double actionButtonHeight = 52.0;
   static const double topBarHeight = 56.0;

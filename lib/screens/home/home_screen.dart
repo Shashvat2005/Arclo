@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
@@ -46,12 +47,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String _statusMessage = 'Ready';
   bool _cardExpanded = false;
+  final ValueNotifier<double> _cardHeightNotifier = ValueNotifier<double>(0.0);
 
   @override
   void initState() {
     super.initState();
 
+    _cardHeightNotifier.value = 0.0;
+    _cardExpanded = false;
+
     _loadCurrentLocation();
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    _locationService.dispose();
+    _cardHeightNotifier.dispose();
+    super.dispose();
   }
 
   Future<void> _loadCurrentLocation() async {
@@ -396,13 +409,6 @@ class _HomeScreenState extends State<HomeScreen> {
       .map((point) => LatLng(point.latitude, point.longitude))
       .toList();
 
-  @override
-  void dispose() {
-    _subscription?.cancel();
-    _locationService.dispose();
-    super.dispose();
-  }
-
   Widget _buildActionButtons(bool isDark) {
     if (!_tracking && !_starting) {
       return Row(
@@ -448,6 +454,16 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final systemBottomInset = MediaQuery.of(context).padding.bottom;
+
+    // Navigation occupies this much space from the screen bottom.
+    // Nav bar visual bottom is at systemInset + navBarBottomInset, height = navBarHeight.
+    final navOccupiedBottom = systemBottomInset +
+        AppSpacing.navBarBottomInset +
+        AppSpacing.navBarHeight;
+
+    // Stats card sits above the navigation with a comfortable design gap.
+    final statsCardBottom = navOccupiedBottom + AppSpacing.comfortable;
 
     return Scaffold(
       body: Stack(
@@ -466,11 +482,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          // Stats card at bottom
+          // Stats card at bottom, positioned above navigation with intentional gap
           Positioned(
-            bottom: 100,
-            left: 12,
-            right: 12,
+            bottom: statsCardBottom,
+            left: AppSpacing.screenTight,
+            right: AppSpacing.screenTight,
             child: HomeBottomCard(
               isDark: isDark,
               status: _statusMessage,
@@ -500,17 +516,34 @@ class _HomeScreenState extends State<HomeScreen> {
               onExpansionChanged: (expanded) {
                 setState(() => _cardExpanded = expanded);
               },
+              heightNotifier: _cardHeightNotifier,
               bearing: _currentPoint?.bearing ?? 0.0,
             ),
           ),
-          // Action buttons at fixed position (bottom: 165) but move with card expansion
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            bottom: _cardExpanded ? 265 : 165,
-            left: 18,
-            right: 18,
-            child: _buildActionButtons(isDark),
+          // Action buttons positioned above stats card using its actual height
+          AnimatedBuilder(
+            animation: _cardHeightNotifier,
+            builder: (context, child) {
+              double cardHeight = _cardHeightNotifier.value;
+              if (!cardHeight.isFinite || cardHeight <= 0) {
+                cardHeight = _cardExpanded ? 120.0 : 70.0;
+              }
+
+              final actionButtonsBottom =
+                  statsCardBottom + AppSpacing.buttonCardGap + cardHeight;
+              // Ensure bottom is always finite to prevent NaN rendering errors
+              final safeBottom = actionButtonsBottom.isFinite
+                  ? actionButtonsBottom
+                  : (statsCardBottom + AppSpacing.buttonCardGap + (_cardExpanded ? 120.0 : 70.0));
+              return AnimatedPositioned(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                bottom: safeBottom,
+                left: AppSpacing.screenTight,
+                right: AppSpacing.screenTight,
+                child: _buildActionButtons(isDark),
+              );
+            },
           ),
         ],
       ),
