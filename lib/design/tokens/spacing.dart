@@ -21,7 +21,7 @@ class AppSpacing {
   static const double xxl = 48.0;   // 12×
   static const double xxxl = 64.0;  // 16×
 
-  // ═══════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════
   // SEMANTIC SPACING - Named for intent
   // ═══════════════════════════════════════════════════════════════
   static const double inline = xs;        // 4 - tight inline gaps
@@ -33,7 +33,7 @@ class AppSpacing {
   static const double screen = xl;        // 32 - screen edge padding
   static const double screenTight = lg;   // 24 - tighter screen padding
 
-  // ═══════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════
   // COMPONENT PADDING
   // ═══════════════════════════════════════════════════════════════
   static const EdgeInsets card = EdgeInsets.all(md);           // 16
@@ -49,15 +49,15 @@ class AppSpacing {
 
   // ═══════════════════════════════════════════════════════════════
   // LIST / GRID SPACING
-  // ══════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
   static const double listItemGap = sm;        // 8 - between list items
   static const double listSectionGap = lg;     // 24 - between sections
   static const double gridCrossAxis = sm;      // 8
   static const double gridMainAxis = sm;       // 8
 
-  // ══════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════
   // NAVIGATION / BAR DIMENSIONS
-  // ══════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════
   static const double navBarHeight = 72.0;
   static const double navBarHeightCompact = 64.0;
   static const double navBarItemPadding = 10.0;
@@ -72,9 +72,9 @@ class AppSpacing {
   static const double bottomSheetHalfHeightRatio = 0.5;
   static const double bottomSheetFullHeightRatio = 0.9;
 
-  // ═════════════════════════════════════════════════════════════
+  // ════════════════════════════════════════════════════════════════
   // ICON SIZES
-  // ════════════════════════════════════════════════════════════
+  // ══════════════════════════════════════════════════════════════
   static const double iconXs = 14.0;
   static const double iconSm = 18.0;
   static const double iconMd = 22.0;
@@ -82,11 +82,28 @@ class AppSpacing {
   static const double iconXl = 28.0;
   static const double iconXxl = 32.0;
 
-  // ═══════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
   // AVATAR / THUMBNAIL SIZES
-  // ═══════════════════════════════════════════════════════════
+  // ═════════════════════════════════════════════════════════════
   static const double avatarSm = 32.0;
   static const double avatarMd = 40.0;
   static const double avatarLg = 56.0;
   static const double avatarXl = 72.0;
+
+  // ═══════════════════════════════════════════════════════════════
+  // HOME SHEET DIMENSIONS
+  // ═══════════════════════════════════════════════════════════════
+  static const double homeSheetCollapsedFraction = 0.15;
+  static const double homeSheetHalfFraction = 0.45;
+  static const double homeSheetExpandedFraction = 0.85;
+  static const double homeSheetHandleHeight = 24.0;
+  static const double homeSheetHandleRadius = 2.0;
+  static const double homeSheetBorderRadius = 24.0;
+  static const double homeSheetContentPadding = 16.0;
+  static const double homeSheetHandlePadding = 8.0;
+  static const double homeSheetContentGap = 16.0;
+  static const double homeSheetSectionGap = 24.0;
+  static const double homeSheetButtonGap = 12.0;
+  static const double homeSheetMapControlSize = 38.0;
+  static const double homeSheetMapControlGap = 8.0;
 }

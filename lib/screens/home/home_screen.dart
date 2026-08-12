@@ -13,6 +13,7 @@ import 'package:car_tracker/screens/home/widgets/record_button.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/utils/finite_value.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -46,15 +47,10 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime? _tripStartTime;
 
   String _statusMessage = 'Ready';
-  bool _cardExpanded = false;
-  final ValueNotifier<double> _cardHeightNotifier = ValueNotifier<double>(0.0);
 
   @override
   void initState() {
     super.initState();
-
-    _cardHeightNotifier.value = 0.0;
-    _cardExpanded = false;
 
     _loadCurrentLocation();
   }
@@ -63,7 +59,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _subscription?.cancel();
     _locationService.dispose();
-    _cardHeightNotifier.dispose();
     super.dispose();
   }
 
@@ -77,7 +72,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _currentPoint = point;
     });
 
-    _mapController.move(point.latLng, 16);
+    final latLng = _safeLatLng(point);
+    if (latLng != null) {
+      _mapController.move(latLng, 16);
+    }
   }
 
   void _listenForLocationUpdates() {
@@ -125,7 +123,10 @@ class _HomeScreenState extends State<HomeScreen> {
     // Follow current location
     //----------------------------------------------------------
 
-    _mapController.move(point.latLng, _mapController.camera.zoom);
+    final latLng = _safeLatLng(point);
+    if (latLng != null) {
+      _mapController.move(latLng, _mapController.camera.zoom);
+    }
   }
 
   Future<void> _startTracking() async {
@@ -401,13 +402,36 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  List<LatLng> get _rawPolyline => _rawPoints
-      .map((point) => LatLng(point.latitude, point.longitude))
-      .toList();
+  List<LatLng> get _rawPolyline =>
+      _rawPoints.map(_safeLatLng).whereType<LatLng>().toList();
 
-  List<LatLng> get _filteredPolyline => _filteredPoints
-      .map((point) => LatLng(point.latitude, point.longitude))
-      .toList();
+  List<LatLng> get _filteredPolyline =>
+      _filteredPoints.map(_safeLatLng).whereType<LatLng>().toList();
+
+  LatLng? _safeLatLng(LocationPoint? point) {
+    if (point == null ||
+        !FiniteValue.isFiniteNumber(point.latitude) ||
+        !FiniteValue.isFiniteNumber(point.longitude)) {
+      return null;
+    }
+
+    return LatLng(point.latitude, point.longitude);
+  }
+
+  String _formatWholeNumber(num? value, {String fallback = '—'}) {
+    if (!FiniteValue.isFiniteNumber(value)) return fallback;
+    return FiniteValue.doubleValue(value).toStringAsFixed(0);
+  }
+
+  String _formatCoordinate(LocationPoint? point) {
+    if (point == null) return 'Waiting';
+    final lat = point.latitude;
+    final lng = point.longitude;
+    if (!FiniteValue.isFiniteNumber(lat) || !FiniteValue.isFiniteNumber(lng)) {
+      return 'Waiting';
+    }
+    return '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
+  }
 
   Widget _buildActionButtons(bool isDark) {
     if (!_tracking && !_starting) {
@@ -430,9 +454,7 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           if (!_starting)
             TrackingActionButton(
-              label: _paused
-                  ? 'Resume drive tracking'
-                  : 'Pause drive tracking',
+              label: _paused ? 'Resume drive tracking' : 'Pause drive tracking',
               icon: _paused ? Icons.play_arrow : Icons.pause,
               color: const Color(0xFFF59E0B),
               onTap: _pauseOrResumeTracking,
@@ -454,16 +476,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final systemBottomInset = MediaQuery.of(context).padding.bottom;
 
-    // Navigation occupies this much space from the screen bottom.
-    // Nav bar visual bottom is at systemInset + navBarBottomInset, height = navBarHeight.
-    final navOccupiedBottom = systemBottomInset +
+    final mediaQuery = MediaQuery.of(context);
+    final systemBottomInset = mediaQuery.padding.bottom;
+    final bottomInset =
+        systemBottomInset +
         AppSpacing.navBarBottomInset +
-        AppSpacing.navBarHeight;
-
-    // Stats card sits above the navigation with a comfortable design gap.
-    final statsCardBottom = navOccupiedBottom + AppSpacing.comfortable;
+        AppSpacing.navBarHeight +
+        AppSpacing.comfortable;
+    final currentPoint = _currentPoint;
+    final safeAccuracy = FiniteValue.doubleValue(
+      currentPoint?.accuracy,
+      min: 0,
+    );
+    final safeAltitude = _formatWholeNumber(currentPoint?.altitude);
+    final safeSpeed = FiniteValue.doubleValue(currentPoint?.speed, min: 0);
+    final safeBearing = FiniteValue.doubleValue(currentPoint?.bearing, min: 0);
+    final safeCoordinates = _formatCoordinate(currentPoint);
+    final safeGpsAccuracy = currentPoint == null
+        ? 'Waiting'
+        : '${_formatWholeNumber(currentPoint.accuracy, fallback: '0')} m';
+    final safeAltitudeText = currentPoint == null ? '—' : '$safeAltitude m';
 
     return Scaffold(
       body: Stack(
@@ -475,33 +508,31 @@ class _HomeScreenState extends State<HomeScreen> {
                 mapController: _mapController,
                 rawPolyline: _rawPolyline,
                 filteredPolyline: _filteredPolyline,
-                currentPoint: _currentPoint,
+                currentPoint: currentPoint,
                 initialLocation: _currentLocation,
                 isTracking: _tracking,
-                accuracy: _currentPoint?.accuracy ?? 0.0,
+                accuracy: safeAccuracy,
               ),
             ),
           ),
-          // Stats card at bottom, positioned above navigation with intentional gap
           Positioned(
-            bottom: statsCardBottom,
+            bottom: bottomInset + AppSpacing.buttonCardGap,
+            left: AppSpacing.screenTight,
+            right: AppSpacing.screenTight,
+            child: _buildActionButtons(isDark),
+          ),
+          Positioned(
+            bottom: bottomInset + AppSpacing.buttonCardGap + AppSpacing.actionButtonHeight + AppSpacing.buttonCardGap,
             left: AppSpacing.screenTight,
             right: AppSpacing.screenTight,
             child: HomeBottomCard(
               isDark: isDark,
               status: _statusMessage,
               isPaused: _paused,
-              gpsAccuracy: _currentPoint == null
-                  ? 'Waiting'
-                  : '${_currentPoint!.accuracy.toStringAsFixed(0)} m',
-              altitude: _currentPoint == null
-                  ? '—'
-                  : '${_currentPoint!.altitude.toStringAsFixed(0)} m',
-              coordinates: _currentPoint == null
-                  ? 'Waiting'
-                  : '${_currentPoint!.latitude.toStringAsFixed(4)}, '
-                        '${_currentPoint!.longitude.toStringAsFixed(4)}',
-              currentSpeed: _currentPoint?.speed ?? 0.0,
+              gpsAccuracy: safeGpsAccuracy,
+              altitude: safeAltitudeText,
+              coordinates: safeCoordinates,
+              currentSpeed: safeSpeed,
               tripDuration: _tracking && _tripStartTime != null
                   ? DateTime.now().difference(_tripStartTime!)
                   : Duration.zero,
@@ -513,37 +544,8 @@ class _HomeScreenState extends State<HomeScreen> {
               onStartTracking: _startTracking,
               onPauseResumeTracking: _pauseOrResumeTracking,
               onStopTracking: _stopAndSaveTracking,
-              onExpansionChanged: (expanded) {
-                setState(() => _cardExpanded = expanded);
-              },
-              heightNotifier: _cardHeightNotifier,
-              bearing: _currentPoint?.bearing ?? 0.0,
+              bearing: safeBearing,
             ),
-          ),
-          // Action buttons positioned above stats card using its actual height
-          AnimatedBuilder(
-            animation: _cardHeightNotifier,
-            builder: (context, child) {
-              double cardHeight = _cardHeightNotifier.value;
-              if (!cardHeight.isFinite || cardHeight <= 0) {
-                cardHeight = _cardExpanded ? 120.0 : 70.0;
-              }
-
-              final actionButtonsBottom =
-                  statsCardBottom + AppSpacing.buttonCardGap + cardHeight;
-              // Ensure bottom is always finite to prevent NaN rendering errors
-              final safeBottom = actionButtonsBottom.isFinite
-                  ? actionButtonsBottom
-                  : (statsCardBottom + AppSpacing.buttonCardGap + (_cardExpanded ? 120.0 : 70.0));
-              return AnimatedPositioned(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                bottom: safeBottom,
-                left: AppSpacing.screenTight,
-                right: AppSpacing.screenTight,
-                child: _buildActionButtons(isDark),
-              );
-            },
           ),
         ],
       ),

@@ -7,14 +7,19 @@ void main() {
     late SpringSheetController controller;
 
     setUp(() {
-      controller = SpringSheetController(initialSnap: SpringSheetSnapPoint.collapsed);
+      controller = SpringSheetController(
+        initialSnap: SpringSheetSnapPoint.collapsed,
+      );
     });
 
     tearDown(() {
       controller.dispose();
     });
 
-    Widget createTestWidget({required SpringSheetController controller, Widget? child}) {
+    Widget createTestWidget({
+      required SpringSheetController controller,
+      Widget? child,
+    }) {
       return MaterialApp(
         home: Scaffold(
           body: Stack(
@@ -29,7 +34,9 @@ void main() {
       );
     }
 
-    testWidgets('initializes at collapsed position', (WidgetTester tester) async {
+    testWidgets('initializes at collapsed position', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(createTestWidget(controller: controller));
       await tester.pumpAndSettle();
 
@@ -38,12 +45,36 @@ void main() {
       expect(controller.currentSnap, SpringSheetSnapPoint.collapsed);
     });
 
+    testWidgets('keeps collapsed content within the viewport', (
+      WidgetTester tester,
+    ) async {
+      const contentKey = Key('collapsed-sheet-content');
+      await tester.pumpWidget(
+        createTestWidget(
+          controller: controller,
+          child: const SizedBox(key: contentKey, height: 20),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final contentBounds = tester.getRect(find.byKey(contentKey));
+      final viewportHeight = tester.getSize(find.byType(Scaffold)).height;
+
+      expect(contentBounds.top, greaterThanOrEqualTo(0));
+      expect(contentBounds.bottom, lessThanOrEqualTo(viewportHeight));
+    });
+
     testWidgets('shows drag handle by default', (WidgetTester tester) async {
       await tester.pumpWidget(createTestWidget(controller: controller));
       await tester.pumpAndSettle();
 
       // Drag handle is a SizedBox with height 24 containing a Container
-      expect(find.byWidgetPredicate((widget) => widget is Container && widget.constraints?.maxHeight == 4), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Container && widget.constraints?.maxHeight == 4,
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('can hide drag handle', (WidgetTester tester) async {
@@ -64,30 +95,35 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byWidgetPredicate((widget) => widget is Container && widget.constraints?.maxHeight == 4), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Container && widget.constraints?.maxHeight == 4,
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('applies custom background color', (WidgetTester tester) async {
-      await tester.pumpWidget(createTestWidget(
-        controller: controller,
-        child: const Text('Content'),
-      ));
+      await tester.pumpWidget(
+        createTestWidget(controller: controller, child: const Text('Content')),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Content'), findsOneWidget);
     });
 
     testWidgets('respects safe area settings', (WidgetTester tester) async {
-      await tester.pumpWidget(createTestWidget(
-        controller: controller,
-        child: const Text('Content'),
-      ));
+      await tester.pumpWidget(
+        createTestWidget(controller: controller, child: const Text('Content')),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Content'), findsOneWidget);
     });
 
-    testWidgets('controller expand/collapse updates snap', (WidgetTester tester) async {
+    testWidgets('controller expand/collapse updates snap', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(createTestWidget(controller: controller));
       await tester.pumpAndSettle();
 
@@ -106,13 +142,14 @@ void main() {
       expect(controller.currentSnap, SpringSheetSnapPoint.half);
     });
 
-    testWidgets('reports snap changes via callback', (WidgetTester tester) async {
+    testWidgets('reports snap changes via callback', (
+      WidgetTester tester,
+    ) async {
       SpringSheetSnapPoint? reportedSnap;
 
-      await tester.pumpWidget(createTestWidget(
-        controller: controller,
-        child: const Text('Content'),
-      ));
+      await tester.pumpWidget(
+        createTestWidget(controller: controller, child: const Text('Content')),
+      );
       await tester.pumpAndSettle();
 
       // The callback is triggered on snap change during layout
@@ -124,8 +161,14 @@ void main() {
 
     testWidgets('respects custom snap configs', (WidgetTester tester) async {
       final customConfigs = [
-        SpringSheetSnapConfig(snapPoint: SpringSheetSnapPoint.collapsed, fraction: 0.1),
-        SpringSheetSnapConfig(snapPoint: SpringSheetSnapPoint.expanded, fraction: 0.8),
+        SpringSheetSnapConfig(
+          snapPoint: SpringSheetSnapPoint.collapsed,
+          fraction: 0.1,
+        ),
+        SpringSheetSnapConfig(
+          snapPoint: SpringSheetSnapPoint.expanded,
+          fraction: 0.8,
+        ),
       ];
 
       await tester.pumpWidget(
@@ -149,11 +192,23 @@ void main() {
       expect(controller.currentSnap, SpringSheetSnapPoint.collapsed);
     });
 
-    testWidgets('disables snap points when enabled=false', (WidgetTester tester) async {
+    testWidgets('disables snap points when enabled=false', (
+      WidgetTester tester,
+    ) async {
       final configsWithDisabled = [
-        SpringSheetSnapConfig(snapPoint: SpringSheetSnapPoint.collapsed, fraction: 0.15),
-        SpringSheetSnapConfig(snapPoint: SpringSheetSnapPoint.half, fraction: 0.5, enabled: false),
-        SpringSheetSnapConfig(snapPoint: SpringSheetSnapPoint.expanded, fraction: 0.9),
+        SpringSheetSnapConfig(
+          snapPoint: SpringSheetSnapPoint.collapsed,
+          fraction: 0.15,
+        ),
+        SpringSheetSnapConfig(
+          snapPoint: SpringSheetSnapPoint.half,
+          fraction: 0.5,
+          enabled: false,
+        ),
+        SpringSheetSnapConfig(
+          snapPoint: SpringSheetSnapPoint.expanded,
+          fraction: 0.9,
+        ),
       ];
 
       await tester.pumpWidget(
@@ -180,13 +235,17 @@ void main() {
 
   group('SpringSheetController', () {
     test('initializes with correct snap', () {
-      final controller = SpringSheetController(initialSnap: SpringSheetSnapPoint.expanded);
+      final controller = SpringSheetController(
+        initialSnap: SpringSheetSnapPoint.expanded,
+      );
       expect(controller.initialSnap, SpringSheetSnapPoint.expanded);
       controller.dispose();
     });
 
     test('reports current snap', () {
-      final controller = SpringSheetController(initialSnap: SpringSheetSnapPoint.half);
+      final controller = SpringSheetController(
+        initialSnap: SpringSheetSnapPoint.half,
+      );
       expect(controller.currentSnap, SpringSheetSnapPoint.half);
       controller.dispose();
     });
