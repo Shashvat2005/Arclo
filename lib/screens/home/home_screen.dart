@@ -10,6 +10,7 @@ import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
+import 'package:car_tracker/screens/home/widgets/vehicle/vehicle_select_dialog.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
@@ -17,6 +18,8 @@ import 'package:car_tracker/utils/finite_value.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:car_tracker/services/compass_service.dart';
+import 'package:car_tracker/screens/home/widgets/compass_widget.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -48,18 +51,35 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String _statusMessage = 'Ready';
 
+  StreamSubscription<double>? _compassSubscription;
+  double _heading = 0;
+
   @override
   void initState() {
     super.initState();
 
     _loadCurrentLocation();
+    _startCompass();
   }
 
   @override
   void dispose() {
     _subscription?.cancel();
+    _compassSubscription?.cancel();
+
     _locationService.dispose();
     super.dispose();
+  }
+
+  void _startCompass() {
+    _compassSubscription =
+        CompassService.instance.headingStream.listen((heading) {
+      if (!mounted) return;
+
+      setState(() {
+        _heading = heading;
+      });
+    });
   }
 
   Future<void> _loadCurrentLocation() async {
@@ -259,7 +279,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return showDialog<Vehicle>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => _VehicleSelectionDialog(vehicles: vehicles),
+      builder: (context) => VehicleSelectionDialog(vehicles: vehicles),
     );
   }
 
@@ -516,166 +536,45 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           Positioned(
-            bottom: bottomInset + AppSpacing.buttonCardGap,
-            left: AppSpacing.screenTight,
-            right: AppSpacing.screenTight,
-            child: _buildActionButtons(isDark),
+            top: 50,
+            right: 16,
+            child: CompassWidget(
+              heading: _heading,
+            ),
           ),
+          // Anchored above the nav bar. The column is bottom-aligned and sized
+          // to its children, so the card grows upward as it expands and the
+          // action buttons ride along with a constant gap.
           Positioned(
-            bottom: bottomInset + AppSpacing.buttonCardGap + AppSpacing.actionButtonHeight + AppSpacing.buttonCardGap,
+            bottom: bottomInset,
             left: AppSpacing.screenTight,
             right: AppSpacing.screenTight,
-            child: HomeBottomCard(
-              isDark: isDark,
-              status: _statusMessage,
-              isPaused: _paused,
-              gpsAccuracy: safeGpsAccuracy,
-              altitude: safeAltitudeText,
-              coordinates: safeCoordinates,
-              currentSpeed: safeSpeed,
-              tripDuration: _tracking && _tripStartTime != null
-                  ? DateTime.now().difference(_tripStartTime!)
-                  : Duration.zero,
-              tripDistance: _filteredPolyline.length >= 2
-                  ? _calculateDistance(_filteredPolyline)
-                  : 0.0,
-              isTracking: _tracking,
-              isStarting: _starting,
-              onStartTracking: _startTracking,
-              onPauseResumeTracking: _pauseOrResumeTracking,
-              onStopTracking: _stopAndSaveTracking,
-              bearing: safeBearing,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildActionButtons(isDark),
+                const SizedBox(height: AppSpacing.buttonCardGap),
+                HomeBottomCard(
+                  isDark: isDark,
+                  status: _statusMessage,
+                  isPaused: _paused,
+                  gpsAccuracy: safeGpsAccuracy,
+                  altitude: safeAltitudeText,
+                  coordinates: safeCoordinates,
+                  currentSpeed: safeSpeed,
+                  tripDuration: _tracking && _tripStartTime != null
+                      ? DateTime.now().difference(_tripStartTime!)
+                      : Duration.zero,
+                  tripDistance: _filteredPolyline.length >= 2
+                      ? _calculateDistance(_filteredPolyline)
+                      : 0.0,
+                  bearing: safeBearing,
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
-  }
-}
-
-class _VehicleSelectionDialog extends StatefulWidget {
-  final List<Vehicle> vehicles;
-
-  const _VehicleSelectionDialog({required this.vehicles});
-
-  @override
-  State<_VehicleSelectionDialog> createState() =>
-      _VehicleSelectionDialogState();
-}
-
-class _VehicleSelectionDialogState extends State<_VehicleSelectionDialog> {
-  final _newVehicleController = TextEditingController();
-  bool _showNewVehicle = false;
-
-  @override
-  void dispose() {
-    _newVehicleController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Select Vehicle'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.vehicles.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Text('No vehicles added yet. Add one below.'),
-              )
-            else
-              ...widget.vehicles.map(
-                (v) => ListTile(
-                  leading: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2563EB).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.directions_car_rounded,
-                      color: Color(0xFF2563EB),
-                      size: 22,
-                    ),
-                  ),
-                  title: Text(
-                    v.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  onTap: () => Navigator.pop(context, v),
-                ),
-              ),
-            const SizedBox(height: 8),
-            Divider(),
-            const SizedBox(height: 8),
-            if (!_showNewVehicle)
-              OutlinedButton.icon(
-                onPressed: () => setState(() => _showNewVehicle = true),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Add New Vehicle'),
-              )
-            else
-              Column(
-                children: [
-                  TextField(
-                    controller: _newVehicleController,
-                    autofocus: true,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Vehicle Name',
-                      hintText: 'e.g., Toyota Camry',
-                    ),
-                    onSubmitted: (_) => _addVehicle(),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () =>
-                              setState(() => _showNewVehicle = false),
-                          child: const Text('Cancel'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: _addVehicle,
-                          child: const Text('Add'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        if (!_showNewVehicle && widget.vehicles.isEmpty)
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-      ],
-    );
-  }
-
-  void _addVehicle() {
-    final name = _newVehicleController.text.trim();
-    if (name.isNotEmpty) {
-      final repo = VehicleRepository(VehicleDao());
-      final newVehicle = Vehicle(name: name);
-      repo.addVehicle(newVehicle).then((id) {
-        if (mounted) {
-          Navigator.pop(context, newVehicle.copyWith(id: id));
-        }
-      });
-    }
   }
 }

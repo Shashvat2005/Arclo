@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import '../tokens/blur.dart' show AppBlur, MaterialWeight;
 import '../tokens/radii.dart';
@@ -60,6 +62,7 @@ class SpringSheetController extends ChangeNotifier {
   bool _isAnimating = false;
   List<SpringSheetSnapConfig> _snapConfigs = SpringSheetSnapConfig.defaults;
   double _availableHeight = 0.0;
+  double _minExtent = 0.0;
   AnimationController? _animationController;
   TickerProvider? _vsync;
   bool _reduceMotion = false;
@@ -92,6 +95,19 @@ class SpringSheetController extends ChangeNotifier {
     _isAnimating = false;
   }
 
+  /// Floor for the sheet position, so the collapsed peek can be guaranteed a
+  /// minimum height regardless of the collapsed snap fraction.
+  void _setMinExtent(double? minExtent) {
+    _minExtent = (minExtent ?? 0.0).clamp(0.0, double.infinity);
+  }
+
+  /// Resolve a snap fraction to a position, respecting [_minExtent].
+  double _resolveTarget(double fraction) {
+    final target = fraction * _availableHeight;
+    final floor = _minExtent.clamp(0.0, _availableHeight);
+    return target < floor ? floor : target;
+  }
+
   void _setAvailableHeight(double height) {
     if (!height.isFinite || height <= 0) {
       _availableHeight = 0.0;
@@ -122,7 +138,7 @@ class SpringSheetController extends ChangeNotifier {
       (c) => c.snapPoint == snap,
       orElse: () => _snapConfigs.first,
     );
-    _position = config.fraction * _availableHeight;
+    _position = _resolveTarget(config.fraction);
     _currentSnap = snap;
     if (notify && !_disposed) {
       notifyListeners();
@@ -178,19 +194,25 @@ class SpringSheetController extends ChangeNotifier {
     SpringSheetSnapPoint snap, {
     TickerProvider? vsync,
     bool reduceMotion = false,
+    double velocity = 0.0,
   }) {
     final config = _snapConfigs.firstWhere(
       (c) => c.snapPoint == snap,
       orElse: () => _snapConfigs.first,
     );
-    final target = config.fraction * _availableHeight;
-    _animateTo(target, vsync: vsync, reduceMotion: reduceMotion);
+    _animateTo(
+      _resolveTarget(config.fraction),
+      vsync: vsync,
+      reduceMotion: reduceMotion,
+      velocity: velocity,
+    );
   }
 
   void _animateTo(
     double target, {
     TickerProvider? vsync,
     bool reduceMotion = false,
+    double velocity = 0.0,
   }) {
     if (reduceMotion) {
       _position = target;
@@ -210,7 +232,9 @@ class SpringSheetController extends ChangeNotifier {
     }
 
     _isAnimating = true;
-    _velocity = 0.0;
+    // Hand the gesture's momentum to the spring, rather than only using it to
+    // pick the target snap.
+    _velocity = velocity;
     if (!_disposed) {
       notifyListeners();
     }
@@ -219,16 +243,26 @@ class SpringSheetController extends ChangeNotifier {
     final simulation = springSpec.simulation(
       from: _position,
       to: target,
-      velocity: _velocity,
+      velocity: velocity,
     );
 
     _disposeAnimationController();
     final generation = _animationGeneration;
-    final animationController = AnimationController(
+    // Unbounded: the simulation is in pixels, not a 0..1 progress value. A
+    // default AnimationController would clamp it to 1.0 on the first tick.
+    final animationController = AnimationController.unbounded(
       vsync: vsync,
-      duration: const Duration(milliseconds: 1),
+      value: _position,
     );
     _animationController = animationController;
+
+    final floor = _minExtent.clamp(0.0, _availableHeight);
+    animationController.addListener(() {
+      if (_disposed || generation != _animationGeneration) return;
+      _position = animationController.value.clamp(floor, _availableHeight);
+      _velocity = animationController.velocity;
+      notifyListeners();
+    });
 
     animationController
         .animateWith(simulation)
@@ -278,7 +312,10 @@ class SpringSheetController extends ChangeNotifier {
 
   /// Called by the state during drag.
   void _onDragUpdate(double delta) {
-    _position = (_position + delta).clamp(0.0, _availableHeight);
+    _position = (_position + delta).clamp(
+      _minExtent.clamp(0.0, _availableHeight),
+      _availableHeight,
+    );
     _isDragging = true;
     _isAnimating = false;
     if (!_disposed) {
@@ -294,7 +331,12 @@ class SpringSheetController extends ChangeNotifier {
     // Project momentum to find landing point
     final projected = _projectPosition(_position, velocity);
     final targetSnap = _nearestSnap(projected);
-    _animateToSnap(targetSnap, vsync: vsync, reduceMotion: reduceMotion);
+    _animateToSnap(
+      targetSnap,
+      vsync: vsync,
+      reduceMotion: reduceMotion,
+      velocity: velocity,
+    );
   }
 
   void _disposeAnimationController() {
@@ -311,7 +353,10 @@ class SpringSheetController extends ChangeNotifier {
     const decelerationRate = 0.998;
     final projection =
         (velocity / 1000) * decelerationRate / (1 - decelerationRate);
-    return (current + projection).clamp(0.0, _availableHeight);
+    return (current + projection).clamp(
+      _minExtent.clamp(0.0, _availableHeight),
+      _availableHeight,
+    );
   }
 }
 
@@ -325,6 +370,7 @@ class SpringSheet extends StatefulWidget {
     this.handle,
     this.handleHeight = 24,
     this.handleColor,
+    this.header,
     this.backgroundColor,
     this.materialWeight,
     this.showDragHandle = true,
@@ -353,6 +399,11 @@ class SpringSheet extends StatefulWidget {
 
   /// Color of the default drag handle.
   final Color? handleColor;
+
+  /// Pinned header placed directly below the handle. It sits inside the drag
+  /// area, so the sheet can be dragged from the header as well as the handle,
+  /// and it does not scroll with [child].
+  final Widget? header;
 
   /// Custom background color.
   final Color? backgroundColor;
@@ -431,6 +482,9 @@ class _SpringSheetState extends State<SpringSheet>
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableHeight = _calculateAvailableHeight(constraints);
+        // Order matters: the peek floor is applied when resolving snap
+        // positions, which _setAvailableHeight may trigger.
+        _controller._setMinExtent(widget.minExtent);
         _controller._setAvailableHeight(availableHeight);
 
         return AnimatedBuilder(
@@ -459,7 +513,6 @@ class _SpringSheetState extends State<SpringSheet>
   Widget _buildSheet(BuildContext context, double availableHeight) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final position = _controller.positionPixels.clamp(0.0, availableHeight);
-    final fraction = availableHeight > 0 ? position / availableHeight : 0.0;
 
     // Report snap changes
     final currentSnap = _controller.currentSnap;
@@ -481,12 +534,12 @@ class _SpringSheetState extends State<SpringSheet>
           child: _SheetContent(
             position: position,
             availableHeight: availableHeight,
-            fraction: fraction,
             isDark: isDark,
             showDragHandle: widget.showDragHandle,
             handle: widget.handle,
             handleHeight: widget.handleHeight,
             handleColor: widget.handleColor,
+            header: widget.header,
             backgroundColor: widget.backgroundColor,
             materialWeight: widget.materialWeight,
             safeAreaTop: widget.safeAreaTop,
@@ -507,12 +560,12 @@ class _SheetContent extends StatelessWidget {
     required this.child,
     required this.position,
     required this.availableHeight,
-    required this.fraction,
     required this.isDark,
     required this.showDragHandle,
     required this.handle,
     required this.handleHeight,
     required this.handleColor,
+    required this.header,
     required this.backgroundColor,
     required this.materialWeight,
     required this.safeAreaTop,
@@ -524,12 +577,12 @@ class _SheetContent extends StatelessWidget {
   final Widget child;
   final double position;
   final double availableHeight;
-  final double fraction;
   final bool isDark;
   final bool showDragHandle;
   final Widget? handle;
   final double handleHeight;
   final Color? handleColor;
+  final Widget? header;
   final Color? backgroundColor;
   final MaterialWeight? materialWeight;
   final bool safeAreaTop;
@@ -549,28 +602,36 @@ class _SheetContent extends StatelessWidget {
       double.infinity,
     );
 
-    return Container(
-      height: sheetHeight + safeTop,
-      decoration: BoxDecoration(
-        color: _resolveBackgroundColor(context, isDark),
-        borderRadius: AppRadii.sheetBR,
-        boxShadow: AppShadows.level3,
-      ),
-      clipBehavior: Clip.antiAlias,
+    final blurSigma = AppBlur.resolve(
+      context,
+      materialWeight ?? AppBlur.thickWeight,
+    ).blur;
+
+    Widget surface = DecoratedBox(
+      decoration: BoxDecoration(color: _resolveBackgroundColor(context, isDark)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (safeTop > 0) SizedBox(height: safeTop),
-          if (showDragHandle)
-            _DragHandle(
-              handle: handle,
-              height: handleHeight,
-              color: handleColor,
-              fraction: fraction,
-              isDark: isDark,
-              onDragUpdate: onDragUpdate,
-              onDragEnd: onDragEnd,
+          // Handle and header share one drag area, so the sheet can be dragged
+          // from the whole header rather than only the 24pt handle.
+          _DragArea(
+            onDragUpdate: onDragUpdate,
+            onDragEnd: onDragEnd,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showDragHandle)
+                  _DragHandle(
+                    handle: handle,
+                    height: handleHeight,
+                    color: handleColor,
+                    isDark: isDark,
+                  ),
+                if (header != null) header!,
+              ],
             ),
+          ),
           Expanded(
             child: SingleChildScrollView(
               physics: const ClampingScrollPhysics(),
@@ -583,6 +644,24 @@ class _SheetContent extends StatelessWidget {
           ),
         ],
       ),
+    );
+
+    if (blurSigma > 0) {
+      surface = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+        child: surface,
+      );
+    }
+
+    return Container(
+      height: sheetHeight + safeTop,
+      // Shadow lives on the outer box; the blur must be clipped separately or
+      // it bleeds past the rounded corners.
+      decoration: BoxDecoration(
+        borderRadius: AppRadii.sheetBR,
+        boxShadow: AppShadows.level3,
+      ),
+      child: ClipRRect(borderRadius: AppRadii.sheetBR, child: surface),
     );
   }
 
@@ -605,22 +684,16 @@ class _SheetContent extends StatelessWidget {
   }
 }
 
-class _DragHandle extends StatelessWidget {
-  const _DragHandle({
-    required this.handle,
-    required this.height,
-    required this.color,
-    required this.fraction,
-    required this.isDark,
+/// Captures vertical drags for the sheet. Wraps the handle and any pinned
+/// header so both act as drag targets.
+class _DragArea extends StatelessWidget {
+  const _DragArea({
+    required this.child,
     required this.onDragUpdate,
     required this.onDragEnd,
   });
 
-  final Widget? handle;
-  final double height;
-  final Color? color;
-  final double fraction;
-  final bool isDark;
+  final Widget child;
   final ValueChanged<double> onDragUpdate;
   final ValueChanged<double> onDragEnd;
 
@@ -632,24 +705,43 @@ class _DragHandle extends StatelessWidget {
       onVerticalDragEnd: (details) =>
           onDragEnd(-(details.primaryVelocity ?? 0.0)),
       onVerticalDragCancel: () => onDragEnd(0.0),
-      child: SizedBox(
-        height: height,
-        child: Center(
-          child:
-              handle ??
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color:
-                      color ??
-                      (isDark
-                          ? Colors.white.withValues(alpha: 0.3)
-                          : Colors.black.withValues(alpha: 0.3)),
-                  borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
-                ),
+      child: child,
+    );
+  }
+}
+
+class _DragHandle extends StatelessWidget {
+  const _DragHandle({
+    required this.handle,
+    required this.height,
+    required this.color,
+    required this.isDark,
+  });
+
+  final Widget? handle;
+  final double height;
+  final Color? color;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      child: Center(
+        child:
+            handle ??
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color:
+                    color ??
+                    (isDark
+                        ? Colors.white.withValues(alpha: 0.3)
+                        : Colors.black.withValues(alpha: 0.3)),
+                borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
               ),
-        ),
+            ),
       ),
     );
   }

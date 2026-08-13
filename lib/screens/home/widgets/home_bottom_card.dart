@@ -1,9 +1,13 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:flutter/material.dart';
 
+/// Glass stats card anchored above the Home action buttons. Tapping it expands
+/// the card in place to reveal the detailed stats; it is not a bottom sheet and
+/// has no drag gesture.
 class HomeBottomCard extends StatefulWidget {
   const HomeBottomCard({
     super.key,
@@ -16,11 +20,6 @@ class HomeBottomCard extends StatefulWidget {
     required this.currentSpeed,
     required this.tripDuration,
     required this.tripDistance,
-    required this.isTracking,
-    required this.isStarting,
-    required this.onStartTracking,
-    required this.onPauseResumeTracking,
-    required this.onStopTracking,
     required this.bearing,
   });
 
@@ -33,11 +32,6 @@ class HomeBottomCard extends StatefulWidget {
   final double currentSpeed;
   final Duration tripDuration;
   final double tripDistance;
-  final bool isTracking;
-  final bool isStarting;
-  final VoidCallback onStartTracking;
-  final VoidCallback onPauseResumeTracking;
-  final VoidCallback onStopTracking;
   final double bearing;
 
   @override
@@ -46,13 +40,13 @@ class HomeBottomCard extends StatefulWidget {
 
 class _HomeBottomCardState extends State<HomeBottomCard>
     with SingleTickerProviderStateMixin {
+  /// Drives the reveal: 0 collapsed, 1 expanded. Bounded, so the spring cannot
+  /// push heightFactor/opacity outside their legal range.
   late final AnimationController _controller;
-  late final Animation<double> _heightAnimation;
-  late final Animation<double> _opacityAnimation;
   bool _expanded = false;
   bool _reduceMotion = false;
 
-  String _formatDuration(Duration duration) {
+  static String _formatDuration(Duration duration) {
     final hours = duration.inHours;
     final minutes = duration.inMinutes.remainder(60);
     final seconds = duration.inSeconds.remainder(60);
@@ -67,10 +61,9 @@ class _HomeBottomCardState extends State<HomeBottomCard>
     super.initState();
     _controller = AnimationController(
       vsync: this,
+      // Overridden by the spring simulation.
       duration: const Duration(milliseconds: 1),
     );
-    _heightAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
-    _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
   }
 
   @override
@@ -86,119 +79,138 @@ class _HomeBottomCardState extends State<HomeBottomCard>
   }
 
   void _toggleExpanded() {
-    setState(() {
-      _expanded = !_expanded;
-      _animateExpansion();
-    });
-  }
+    setState(() => _expanded = !_expanded);
 
-  void _animateExpansion() {
-    final sheetSpec = AppMotion.sheet.resolveReduced(_reduceMotion);
+    final target = _expanded ? 1.0 : 0.0;
 
     if (_reduceMotion) {
-      _controller.value = _expanded ? 1.0 : 0.0;
+      _controller.value = target;
       return;
     }
 
-    final simulation = sheetSpec.simulation(
-      from: _controller.value,
-      to: _expanded ? 1.0 : 0.0,
+    // Critically damped, so the card settles without overshooting. Starting
+    // from the current value keeps a mid-flight tap interruptible.
+    _controller.animateWith(
+      AppMotion.standard.simulation(from: _controller.value, to: target),
     );
-    _controller.animateWith(simulation);
   }
 
   @override
   Widget build(BuildContext context) {
-    final glassBase = widget.isDark
+    final isDark = widget.isDark;
+    final glassBase = isDark
         ? const Color(0xFF172033).withValues(alpha: 0.52)
         : const Color(0xFFEAF4FF).withValues(alpha: 0.22);
 
     return Semantics(
+      button: true,
       label: 'Trip details',
+      hint: _expanded ? 'Collapse details' : 'Expand details',
       child: GestureDetector(
         onTap: _toggleExpanded,
+        behavior: HitTestBehavior.opaque,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppRadii.xl),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) {
-                return Container(
-                  decoration: BoxDecoration(
-                    color: glassBase,
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: widget.isDark
-                          ? [
-                              Colors.white.withValues(alpha: 0.18),
-                              const Color(0xFF101827).withValues(alpha: 0.42),
-                            ]
-                          : [
-                              Colors.white.withValues(alpha: 0.60),
-                              const Color(0xFFBDD7F4).withValues(alpha: 0.18),
-                            ],
-                    ),
-                    borderRadius: BorderRadius.circular(AppRadii.xl),
-                    border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: widget.isDark ? 0.22 : 0.72,
-                      ),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF1E3A5F).withValues(alpha: 0.20),
-                        blurRadius: 28,
-                        offset: const Offset(0, 14),
-                      ),
-                      BoxShadow(
-                        color: Colors.white.withValues(alpha: 0.24),
-                        blurRadius: 1,
-                        offset: const Offset(0, -1),
-                      ),
-                    ],
+            child: Container(
+              decoration: BoxDecoration(
+                color: glassBase,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: isDark
+                      ? [
+                          Colors.white.withValues(alpha: 0.18),
+                          const Color(0xFF101827).withValues(alpha: 0.42),
+                        ]
+                      : [
+                          Colors.white.withValues(alpha: 0.60),
+                          const Color(0xFFBDD7F4).withValues(alpha: 0.18),
+                        ],
+                ),
+                borderRadius: BorderRadius.circular(AppRadii.xl),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.72),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF1E3A5F).withValues(alpha: 0.20),
+                    blurRadius: 28,
+                    offset: const Offset(0, 14),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _CompactStatsRow(
-                        isDark: widget.isDark,
-                        currentSpeed: widget.currentSpeed,
-                        status: widget.status,
-                        isPaused: widget.isPaused,
-                        tripDuration: widget.tripDuration,
-                        tripDistance: widget.tripDistance,
-                        bearing: widget.bearing,
-                        formatDuration: _formatDuration,
-                      ),
-                      AnimatedBuilder(
-                      animation: _controller,
-                      builder: (context, child) {
-                        return ClipRect(
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            heightFactor: _heightAnimation.value,
-                            child: Opacity(
-                              opacity: _opacityAnimation.value,
-                              child: child,
-                            ),
-                          ),
-                        );
-                      },
-                      child: _ExpandedStatsSection(
-                        isDark: widget.isDark,
-                        gpsAccuracy: widget.gpsAccuracy,
-                        altitude: widget.altitude,
-                        coordinates: widget.coordinates,
-                      ),
-                    ),
-                    ],
+                  BoxShadow(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    blurRadius: 1,
+                    offset: const Offset(0, -1),
                   ),
-                );
-              },
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _CompactStatsRow(
+                    isDark: isDark,
+                    currentSpeed: widget.currentSpeed,
+                    status: widget.status,
+                    isPaused: widget.isPaused,
+                    tripDuration: widget.tripDuration,
+                    tripDistance: widget.tripDistance,
+                    bearing: widget.bearing,
+                    formatDuration: _formatDuration,
+                  ),
+                  AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, child) {
+                      final reveal = _controller.value.clamp(0.0, 1.0);
+                      return ClipRect(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          heightFactor: reveal,
+                          child: Opacity(opacity: reveal, child: child),
+                        ),
+                      );
+                    },
+                    child: _ExpandedStatsSection(
+                      isDark: isDark,
+                      gpsAccuracy: widget.gpsAccuracy,
+                      altitude: widget.altitude,
+                      coordinates: widget.coordinates,
+                    ),
+                  ),
+                  _ExpandIndicator(animation: _controller, isDark: isDark),
+                ],
+              ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small chevron that flips as the card opens — the only affordance signalling
+/// that the card is tappable.
+class _ExpandIndicator extends StatelessWidget {
+  const _ExpandIndicator({required this.animation, required this.isDark});
+
+  final Animation<double> animation;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) => Transform.rotate(
+          angle: animation.value.clamp(0.0, 1.0) * math.pi,
+          child: child,
+        ),
+        child: Icon(
+          Icons.keyboard_arrow_down_rounded,
+          size: 16,
+          color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.35),
         ),
       ),
     );
@@ -369,7 +381,8 @@ class _ExpandedStatsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      // Bottom padding is lighter than the sides because the chevron sits below.
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(
         children: [
           Divider(
@@ -399,17 +412,6 @@ class _ExpandedStatsSection extends StatelessWidget {
                 icon: Icons.location_on_rounded,
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            width: 28,
-            height: 4,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.2)
-                  : Colors.black.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(2),
-            ),
           ),
         ],
       ),

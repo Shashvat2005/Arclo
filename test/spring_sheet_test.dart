@@ -19,6 +19,7 @@ void main() {
     Widget createTestWidget({
       required SpringSheetController controller,
       Widget? child,
+      ValueChanged<SpringSheetSnapPoint>? onSnapChanged,
     }) {
       return MaterialApp(
         home: Scaffold(
@@ -26,6 +27,7 @@ void main() {
             children: [
               SpringSheet(
                 controller: controller,
+                onSnapChanged: onSnapChanged,
                 child: child ?? const Text('Sheet Content'),
               ),
             ],
@@ -148,14 +150,66 @@ void main() {
       SpringSheetSnapPoint? reportedSnap;
 
       await tester.pumpWidget(
-        createTestWidget(controller: controller, child: const Text('Content')),
+        createTestWidget(
+          controller: controller,
+          child: const Text('Content'),
+          onSnapChanged: (snap) => reportedSnap = snap,
+        ),
       );
       await tester.pumpAndSettle();
 
-      // The callback is triggered on snap change during layout
-      // We can't easily test the animation in unit tests, but we can verify
-      // the controller responds to programmatic changes
+      expect(reportedSnap, SpringSheetSnapPoint.collapsed);
+
       controller.expand();
+      await tester.pumpAndSettle();
+
+      expect(controller.currentSnap, SpringSheetSnapPoint.expanded);
+      expect(reportedSnap, SpringSheetSnapPoint.expanded);
+    });
+
+    testWidgets('animates position across frames rather than jumping', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(createTestWidget(controller: controller));
+      await tester.pumpAndSettle();
+
+      final start = controller.positionPixels;
+      final target = SpringSheetSnapConfig.defaults
+              .firstWhere((c) => c.snapPoint == SpringSheetSnapPoint.expanded)
+              .fraction *
+          controller.availableHeight;
+
+      controller.expand();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      // Mid-flight: moved off the start but not yet parked on the target.
+      final mid = controller.positionPixels;
+      expect(mid, greaterThan(start));
+      expect(mid, lessThan(target));
+      expect(controller.isAnimating, isTrue);
+
+      await tester.pumpAndSettle();
+      expect(controller.positionPixels, closeTo(target, 0.5));
+      expect(controller.isAnimating, isFalse);
+    });
+
+    testWidgets('hands drag momentum to the spring', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(createTestWidget(controller: controller));
+      await tester.pumpAndSettle();
+
+      // An upward fling on the handle should carry past the half snap.
+      await tester.fling(
+        find.byWidgetPredicate(
+          (widget) => widget is Container && widget.constraints?.maxHeight == 4,
+        ),
+        const Offset(0, -200),
+        1200,
+      );
+      await tester.pumpAndSettle();
+
       expect(controller.currentSnap, SpringSheetSnapPoint.expanded);
     });
 
