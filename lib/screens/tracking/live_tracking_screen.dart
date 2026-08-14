@@ -1,9 +1,12 @@
-import 'package:flutter/material.dart';
-import 'package:car_tracker/screens/tracking/widgets/action_button.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/screens/tracking/widgets/live_stats_panel.dart';
-import 'package:car_tracker/screens/tracking/widgets/tracking_float_button.dart';
 import 'package:car_tracker/screens/tracking/widgets/tracking_map_placeholder.dart';
 import 'package:car_tracker/screens/tracking/widgets/tracking_top_bar.dart';
+import 'package:flutter/material.dart';
 
 class LiveTrackingScreen extends StatefulWidget {
   const LiveTrackingScreen({super.key});
@@ -16,53 +19,82 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   bool isPaused = false;
   bool isFollowMode = true;
 
+  // Placeholder readouts. This screen renders an illustrated map rather than a
+  // live one; wiring it to LocationService is a separate task.
+  static const _elapsedTime = '00:37:12';
+  static const _currentSpeed = '98';
+  static const _averageSpeed = '91';
+  static const _maxSpeed = '127';
+  static const _distance = '142.6';
+  static const _movingTime = '1h 32m';
+  static const _stoppedTime = '6m';
+  static const _elevation = '18';
+  static const _gpsAccuracy = '3';
+
+  void _togglePause() {
+    triggerHaptic(HapticType.mediumImpact);
+    setState(() => isPaused = !isPaused);
+  }
+
+  void _toggleFollowMode() {
+    triggerHaptic(HapticType.selectionClick);
+    setState(() => isFollowMode = !isFollowMode);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppColors.of(context);
+
     return Scaffold(
+      backgroundColor: colors.background,
       body: Column(
         children: [
-          TrackingTopBar(elapsedTime: '00:37:12'),
+          TrackingTopBar(elapsedTime: _elapsedTime, isPaused: isPaused),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.tight,
+                vertical: AppSpacing.tight,
+              ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: AppRadii.sheetFullBR,
                 child: Stack(
                   children: [
-                    const TrackingMapPlaceholder(),
+                    const Positioned.fill(child: TrackingMapPlaceholder()),
                     Positioned(
-                      top: 12,
-                      right: 12,
+                      top: AppSpacing.buttonCardGap,
+                      right: AppSpacing.buttonCardGap,
                       child: Column(
                         children: [
-                          TrackingFloatButton(
-                            icon: Icons.explore_outlined,
-                            isDark: isDark,
-                            onTap: () {},
+                          MapFloatButton(
+                            icon: const Icon(Icons.explore_outlined),
+                            tooltip: 'Compass',
+                            semanticLabel: 'Reset map orientation',
+                            onPressed: () {},
                           ),
-                          const SizedBox(height: 6),
-                          TrackingFloatButton(
-                            icon: Icons.my_location,
-                            isDark: isDark,
-                            onTap: () {},
+                          const SizedBox(height: AppSpacing.tight),
+                          MapFloatButton(
+                            icon: const Icon(Icons.my_location),
+                            tooltip: 'Recenter',
+                            semanticLabel: 'Recenter map on current location',
+                            onPressed: () {},
                           ),
-                          const SizedBox(height: 6),
-                          TrackingFloatButton(
-                            icon: Icons.navigation,
-                            isDark: isDark,
-                            isActive: isFollowMode,
-                            onTap: () {
-                              setState(() {
-                                isFollowMode = !isFollowMode;
-                              });
-                            },
+                          const SizedBox(height: AppSpacing.tight),
+                          MapFloatButton(
+                            icon: const Icon(Icons.navigation),
+                            tooltip: 'Follow mode',
+                            semanticLabel: isFollowMode
+                                ? 'Follow mode on'
+                                : 'Follow mode off',
+                            selected: isFollowMode,
+                            onPressed: _toggleFollowMode,
                           ),
-                          const SizedBox(height: 6),
-                          TrackingFloatButton(
-                            icon: Icons.layers_outlined,
-                            isDark: isDark,
-                            onTap: () {},
+                          const SizedBox(height: AppSpacing.tight),
+                          MapFloatButton(
+                            icon: const Icon(Icons.layers_outlined),
+                            tooltip: 'Map layers',
+                            semanticLabel: 'Change map layers',
+                            onPressed: () {},
                           ),
                         ],
                       ),
@@ -73,39 +105,60 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: LiveStatsPanel(isDark: isDark),
-          ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ActionButton(
-                    label: isPaused ? 'Resume' : 'Pause',
-                    icon: isPaused ? Icons.play_arrow : Icons.pause,
-                    color: const Color(0xFF2563EB),
-                    onTap: () {
-                      setState(() {
-                        isPaused = !isPaused;
-                      });
-                    },
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ActionButton(
-                    label: 'Finish',
-                    icon: Icons.stop,
-                    color: Colors.red,
-                    onTap: () {},
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.buttonCardGap,
+            ),
+            child: const LiveStatsPanel(
+              currentSpeed: _currentSpeed,
+              averageSpeed: _averageSpeed,
+              maxSpeed: _maxSpeed,
+              distance: _distance,
+              movingTime: _movingTime,
+              stoppedTime: _stoppedTime,
+              elevation: _elevation,
+              gpsAccuracy: _gpsAccuracy,
             ),
           ),
-          const SizedBox(height: 10),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.tight,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SpringButton(
+                      onPressed: _togglePause,
+                      label: isPaused ? 'Resume' : 'Pause',
+                      leadingIcon: Icon(
+                        isPaused ? Icons.play_arrow : Icons.pause,
+                      ),
+                      fullWidth: true,
+                      semanticLabel: isPaused
+                          ? 'Resume recording'
+                          : 'Pause recording',
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.buttonCardGap),
+                  Expanded(
+                    child: SpringButton(
+                      onPressed: () {},
+                      label: 'Finish',
+                      variant: SpringButtonVariant.destructive,
+                      leadingIcon: const Icon(Icons.stop),
+                      fullWidth: true,
+                      semanticLabel: 'Finish and save drive',
+                      hapticType: HapticType.heavyImpact,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

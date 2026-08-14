@@ -1,5 +1,14 @@
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:flutter/material.dart';
 
+/// One segment of the theme picker.
+///
+/// Icon sits above the label so the segment stays legible at narrow widths and
+/// large text sizes, where a horizontal icon+label would clip.
 class ThemeOption extends StatelessWidget {
   const ThemeOption({
     super.key,
@@ -22,71 +31,72 @@ class ThemeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selectedColor = const Color(0xFF2563EB);
-    final unselectedBg = isDark
-        ? const Color(0xFF2C2C2E)
-        : const Color(0xFFF1F5F9);
-    final unselectedFg = isDark ? Colors.white : const Color(0xFF111318);
-    final borderColor = isDark
-        ? const Color(0x14FFFFFF)
-        : Colors.black.withValues(alpha: 0.1);
+    final colors = AppColors.of(context);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
 
-    final hPadding = compact ? 10.0 : 16.0;
-    final vPadding = compact ? 8.0 : 12.0;
-    final iconSize = compact ? 18.0 : 20.0;
-    final fontSize = compact ? 11.0 : 12.5;
-    final borderRadius = compact ? 10.0 : 14.0;
-    final spacing = compact ? 4.0 : 6.0;
+    final foreground = isSelected ? colors.textOnBrand : colors.textPrimary;
+    final radius = compact ? AppRadii.sm : AppRadii.md;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-          padding: EdgeInsets.symmetric(
-            horizontal: hPadding,
-            vertical: vPadding,
-          ),
-          decoration: BoxDecoration(
-            color: isSelected ? selectedColor : unselectedBg,
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(
-              color: isSelected ? Colors.transparent : borderColor,
-              width: 1,
+    return Semantics(
+      button: true,
+      inMutuallyExclusiveGroup: true,
+      selected: isSelected,
+      label: '$label theme',
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            triggerHaptic(HapticType.selectionClick);
+            onTap();
+          },
+          borderRadius: BorderRadius.circular(radius),
+          child: AnimatedContainer(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? AppSpacing.tight : AppSpacing.buttonCardGap,
+              vertical: compact ? AppSpacing.tight : AppSpacing.buttonCardGap,
             ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: selectedColor.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: iconSize,
-                color: isSelected ? Colors.white : unselectedFg,
+            decoration: BoxDecoration(
+              color: isSelected ? colors.brand : colors.surfaceHover,
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(
+                color: isSelected ? Colors.transparent : colors.border,
+                width: 1,
               ),
-              SizedBox(height: spacing),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w600,
-                  color: isSelected ? Colors.white : unselectedFg,
-                  letterSpacing: 0.1,
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: colors.brand.withValues(alpha: 0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: compact ? AppSpacing.iconSm : AppSpacing.iconSm + 2,
+                  color: foreground,
                 ),
-                textAlign: TextAlign.center,
-              ),
-            ],
+                const SizedBox(height: AppSpacing.xs + 2),
+                Text(
+                  label,
+                  style: AppTypography.labelSmall.copyWith(color: foreground),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
         ),
       ),

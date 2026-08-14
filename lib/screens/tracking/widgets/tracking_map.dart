@@ -1,3 +1,4 @@
+import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -22,6 +23,8 @@ class TrackingMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     return FlutterMap(
       mapController: mapController,
       options: MapOptions(
@@ -36,12 +39,16 @@ class TrackingMap extends StatelessWidget {
         PolylineLayer(
           polylines: [
             if (rawPolyline.length >= 2)
-              Polyline(points: rawPolyline, strokeWidth: 3, color: Colors.red),
+              Polyline(
+                points: rawPolyline,
+                strokeWidth: 3,
+                color: colors.mapPolylineRaw,
+              ),
             if (filteredPolyline.length >= 2)
               Polyline(
                 points: filteredPolyline,
                 strokeWidth: 5,
-                color: Colors.blue,
+                color: colors.mapPolylineFiltered,
               ),
           ],
         ),
@@ -52,9 +59,9 @@ class TrackingMap extends StatelessWidget {
                 point: currentPoint!,
                 width: 20,
                 height: 20,
-                child: const Icon(
+                child: Icon(
                   Icons.location_pin,
-                  color: Colors.blue,
+                  color: colors.mapPolylineFiltered,
                   size: 35,
                 ),
               ),

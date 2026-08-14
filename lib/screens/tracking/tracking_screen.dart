@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/services/export/export_service.dart';
 import 'package:car_tracker/services/location_service.dart';
@@ -120,8 +123,16 @@ class _TrackingScreenState extends State<TrackingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Car Tracker')),
+      backgroundColor: colors.background,
+      appBar: AppBar(
+        title: Text('Car Tracker', style: AppTypography.headlineSmall),
+        backgroundColor: colors.background,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
       body: Column(
         children: [
           Expanded(
@@ -137,6 +148,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             filteredPointsCount: _filteredPoints.length,
             currentPoint: _currentPoint,
           ),
+          const SizedBox(height: AppSpacing.buttonCardGap),
           TrackingLogs(logs: _logs),
           TrackingButtons(
             isTracking: _tracking,

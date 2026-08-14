@@ -1,5 +1,11 @@
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/utils/finite_value.dart';
 import 'package:flutter/material.dart';
 
+/// Point counts and the latest fix, shown under the tracking map.
 class TrackingStats extends StatelessWidget {
   const TrackingStats({
     super.key,
@@ -10,27 +16,68 @@ class TrackingStats extends StatelessWidget {
 
   final int rawPointsCount;
   final int filteredPointsCount;
-  final dynamic currentPoint;
+
+  /// Was `dynamic`, which let non-finite GPS values reach layout unchecked.
+  final LocationPoint? currentPoint;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final point = currentPoint;
+
+    // GPS can report NaN/infinity; clamp before anything reaches the text layer.
+    final speedKmh = FiniteValue.doubleValue(point?.speed, min: 0) * 3.6;
+    final accuracy = FiniteValue.doubleValue(point?.accuracy, min: 0);
+    final altitude = FiniteValue.doubleValue(point?.altitude);
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      color: Colors.grey.shade100,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.buttonCardGap,
+      ),
+      color: colors.surfaceBase,
+      child: Row(
         children: [
-          Text('Raw Points : $rawPointsCount'),
-          Text('Filtered Points : $filteredPointsCount'),
-          if (currentPoint != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Speed : ${(currentPoint!.speed * 3.6).toStringAsFixed(1)} km/h',
+          Expanded(
+            child: LiveStat(
+              value: '$rawPointsCount',
+              label: 'Raw',
+              variant: LiveStatVariant.compact,
             ),
-            Text('Accuracy : ${currentPoint!.accuracy.toStringAsFixed(1)} m'),
-            Text('Altitude : ${currentPoint!.altitude.toStringAsFixed(1)} m'),
-          ],
+          ),
+          Expanded(
+            child: LiveStat(
+              value: '$filteredPointsCount',
+              label: 'Filtered',
+              variant: LiveStatVariant.compact,
+            ),
+          ),
+          Expanded(
+            child: LiveStat(
+              value: point == null ? '--' : speedKmh.toStringAsFixed(1),
+              unit: 'km/h',
+              label: 'Speed',
+              variant: LiveStatVariant.compact,
+              isHighlight: true,
+            ),
+          ),
+          Expanded(
+            child: LiveStat(
+              value: point == null ? '--' : accuracy.toStringAsFixed(1),
+              unit: 'm',
+              label: 'Accuracy',
+              variant: LiveStatVariant.compact,
+            ),
+          ),
+          Expanded(
+            child: LiveStat(
+              value: point == null ? '--' : altitude.toStringAsFixed(1),
+              unit: 'm',
+              label: 'Altitude',
+              variant: LiveStatVariant.compact,
+            ),
+          ),
         ],
       ),
     );

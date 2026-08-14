@@ -1,4 +1,9 @@
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
@@ -12,43 +17,64 @@ import 'package:provider/provider.dart';
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
+  /// Bottom padding so the last section clears the floating nav bar.
+  static const double _listBottomInset =
+      AppSpacing.navBarBottomInset + AppSpacing.navBarHeight + AppSpacing.lg;
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppColors.of(context);
     final themeProvider = context.watch<ThemeProvider>();
 
     return Scaffold(
-      backgroundColor: isDark
-          ? const Color(0xFF121212)
-          : const Color(0xFFF8FAFC),
+      backgroundColor: colors.background,
       body: SafeArea(
+        bottom: false,
         child: ListView(
-          padding: EdgeInsets.zero,
+          padding: const EdgeInsets.only(bottom: _listBottomInset),
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-              child: Text(
-                'Settings',
-                style: TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
-                  color: isDark ? Colors.white : const Color(0xFF111318),
-                  letterSpacing: -0.5,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md + AppSpacing.xs,
+                AppSpacing.lg,
+                AppSpacing.md + AppSpacing.xs,
+                0,
+              ),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Settings',
+                  style: AppTypography.displayMedium.copyWith(
+                    color: colors.textPrimary,
+                  ),
                 ),
               ),
             ),
             SettingsSection(
               title: 'Appearance',
               children: [
-                SettingsTile(
-                  icon: Icons.dark_mode_rounded,
-                  title: 'Dark Mode',
-                  subtitle: 'Choose your preferred theme',
-                  trailing: ThemeSelector(
-                    currentMode: themeProvider.themeMode,
-                    onChanged: themeProvider.setThemeMode,
-                    compact: true,
-                  ),
+                // Single child, so no divider splits the label from its control.
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SettingsTile(
+                      icon: Icons.dark_mode_rounded,
+                      title: 'Theme',
+                      subtitle: 'Choose your preferred appearance',
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        0,
+                        AppSpacing.md,
+                        AppSpacing.md,
+                      ),
+                      child: ThemeSelector(
+                        currentMode: themeProvider.themeMode,
+                        onChanged: themeProvider.setThemeMode,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -75,27 +101,26 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
-            _VehiclesSection(),
+            const _VehiclesSection(),
             SettingsSection(
               title: 'Data',
               children: [
-                SettingsTile(
-                  icon: Icons.delete_outline_rounded,
-                  title: 'Clear All Trips',
-                  subtitle: 'Permanently delete all trip history',
-                  titleColor: Colors.red,
-                  iconColor: Colors.red,
-                  onTap: () => _showClearTripsDialog(context),
-                ),
                 SettingsTile(
                   icon: Icons.download_outlined,
                   title: 'Export Data',
                   subtitle: 'Export your trips as GPX/CSV',
                   onTap: () => _exportData(context),
                 ),
+                SettingsTile(
+                  icon: Icons.delete_outline_rounded,
+                  title: 'Clear All Trips',
+                  subtitle: 'Permanently delete all trip history',
+                  titleColor: colors.error,
+                  iconColor: colors.error,
+                  onTap: () => _showClearTripsDialog(context),
+                ),
               ],
             ),
-            const SizedBox(height: 100),
           ],
         ),
       ),
@@ -103,19 +128,27 @@ class SettingsScreen extends StatelessWidget {
   }
 
   void _showAboutDialog(BuildContext context) {
+    final colors = AppColors.of(context);
+
     showAboutDialog(
       context: context,
       applicationName: 'Car Tracker',
       applicationVersion: '1.0.0',
-      applicationIcon: const Icon(
+      applicationIcon: Icon(
         Icons.directions_car_filled_rounded,
-        size: 48,
-        color: Color(0xFF2563EB),
+        size: AppSpacing.xxl,
+        color: colors.brand,
       ),
       children: [
-        const Text('A simple and elegant app to track your drives.'),
-        const SizedBox(height: 16),
-        const Text('Built with Flutter'),
+        Text(
+          'A simple and elegant app to track your drives.',
+          style: AppTypography.bodyMedium.copyWith(color: colors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          'Built with Flutter',
+          style: AppTypography.bodySmall.copyWith(color: colors.textTertiary),
+        ),
       ],
     );
   }
@@ -123,77 +156,150 @@ class SettingsScreen extends StatelessWidget {
   void _showClearTripsDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear All Trips'),
-        content: const Text(
-          'This will permanently delete all your trip history. This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
-              Navigator.pop(context);
-              await _clearAllTrips(context);
-            },
-            child: const Text('Delete'),
-          ),
-        ],
+      builder: (dialogContext) => SettingsDialogShell(
+        title: 'Clear All Trips',
+        message:
+            'This will permanently delete all your trip history. This action cannot be undone.',
+        confirmLabel: 'Delete',
+        isDestructive: true,
+        onConfirm: () {
+          Navigator.pop(dialogContext);
+          _clearAllTrips(context);
+        },
       ),
     );
   }
 
   Future<void> _clearAllTrips(BuildContext context) async {
-    // Show loading indicator
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
-    );
+    final messenger = ScaffoldMessenger.of(context);
+    _showProgress(context);
 
     try {
       await TripService.instance.clearAllTrips();
       if (!context.mounted) return;
-      Navigator.pop(context); // Close loading dialog
-      _showSnackBar(context, 'All trips cleared successfully');
+      Navigator.pop(context);
+      _showSnackBar(messenger, 'All trips cleared successfully');
     } catch (e) {
       if (!context.mounted) return;
-      Navigator.pop(context); // Close loading dialog
-      _showSnackBar(context, 'Failed to clear trips: $e');
+      Navigator.pop(context);
+      _showSnackBar(messenger, 'Failed to clear trips: $e');
     }
   }
 
   Future<void> _exportData(BuildContext context) async {
-    // Show loading indicator
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
-    );
+    final messenger = ScaffoldMessenger.of(context);
+    _showProgress(context);
 
     try {
       final exportPath = await TripService.instance.exportAllTrips();
       if (!context.mounted) return;
-      Navigator.pop(context); // Close loading dialog
-      _showSnackBar(context, 'Data exported to: $exportPath');
+      Navigator.pop(context);
+      _showSnackBar(messenger, 'Data exported to: $exportPath');
     } catch (e) {
       if (!context.mounted) return;
-      Navigator.pop(context); // Close loading dialog
-      _showSnackBar(context, 'Failed to export data: $e');
+      Navigator.pop(context);
+      _showSnackBar(messenger, 'Failed to export data: $e');
     }
   }
 
-  void _showSnackBar(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
+  /// Blocking progress overlay. Uses the translucent material because it sits
+  /// over the content it is acting on.
+  void _showProgress(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Center(
+        child: TranslucentSurface(
+          material: TranslucentMaterial.thick,
+          borderRadius: AppRadii.cardBR,
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: const SizedBox(
+            width: AppSpacing.xl,
+            height: AppSpacing.xl,
+            child: CircularProgressIndicator(strokeWidth: 3),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showSnackBar(ScaffoldMessengerState messenger, String message) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message, style: AppTypography.bodyMedium),
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.buttonBR),
+        margin: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.md,
+          AppSpacing.md,
+          _listBottomInset,
+        ),
+      ),
+    );
+  }
+}
+
+/// Shared confirm dialog styling for Settings.
+class SettingsDialogShell extends StatelessWidget {
+  const SettingsDialogShell({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    required this.onConfirm,
+    this.isDestructive = false,
+  });
+
+  final String title;
+  final String message;
+  final String confirmLabel;
+  final VoidCallback onConfirm;
+  final bool isDestructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return AlertDialog(
+      shape: const RoundedRectangleBorder(borderRadius: AppRadii.dialogBR),
+      backgroundColor: colors.surfaceElevated,
+      title: Text(
+        title,
+        style: AppTypography.headlineSmall.copyWith(color: colors.textPrimary),
+      ),
+      content: Text(
+        message,
+        style: AppTypography.bodyMedium.copyWith(color: colors.textSecondary),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(
+            'Cancel',
+            style: AppTypography.labelLarge.copyWith(color: colors.textPrimary),
+          ),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: isDestructive ? colors.error : colors.brand,
+            foregroundColor: colors.textOnBrand,
+            shape: const RoundedRectangleBorder(
+              borderRadius: AppRadii.buttonBR,
+            ),
+          ),
+          onPressed: onConfirm,
+          child: Text(confirmLabel, style: AppTypography.labelLarge),
+        ),
+      ],
     );
   }
 }
 
 class _VehiclesSection extends StatefulWidget {
+  const _VehiclesSection();
+
   @override
   State<_VehiclesSection> createState() => _VehiclesSectionState();
 }
@@ -219,66 +325,33 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
     }
   }
 
+  /// The dialog only collects intent; all repository work happens here after it
+  /// closes, so no BuildContext is held across an await.
   Future<void> _showVehicleDialog({Vehicle? vehicle}) async {
-    final controller = TextEditingController(text: vehicle?.name ?? '');
     final isEditing = vehicle != null;
 
-    final result = await showDialog<Vehicle>(
+    final result = await showDialog<_VehicleDialogResult>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(isEditing ? 'Edit Vehicle' : 'Add Vehicle'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Vehicle Name',
-            hintText: 'e.g., Toyota Camry, Honda Civic',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          if (isEditing)
-            TextButton(
-              onPressed: () async {
-                final repo = VehicleRepository(VehicleDao());
-                final vehicleId = vehicle.id;
-                if (vehicleId != null) {
-                  await repo.deleteVehicle(vehicleId);
-                }
-                if (mounted) Navigator.pop(context, null);
-              },
-              child: const Text('Delete', style: TextStyle(color: Colors.red)),
-            ),
-          FilledButton(
-            onPressed: () async {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) {
-                final repo = VehicleRepository(VehicleDao());
-                if (isEditing) {
-                  final updated = vehicle.copyWith(name: name);
-                  await repo.updateVehicle(updated);
-                  if (mounted) Navigator.pop(context, updated);
-                } else {
-                  final newVehicle = Vehicle(name: name);
-                  final id = await repo.addVehicle(newVehicle);
-                  if (mounted)
-                    Navigator.pop(context, newVehicle.copyWith(id: id));
-                }
-              }
-            },
-            child: Text(isEditing ? 'Save' : 'Add'),
-          ),
-        ],
-      ),
+      builder: (_) => _VehicleDialog(vehicle: vehicle),
     );
 
-    if (result != null) {
-      _loadVehicles();
+    if (result == null) return;
+
+    final repo = VehicleRepository(VehicleDao());
+
+    switch (result.action) {
+      case _VehicleAction.delete:
+        final id = vehicle?.id;
+        if (id != null) await repo.deleteVehicle(id);
+      case _VehicleAction.save:
+        if (isEditing) {
+          await repo.updateVehicle(vehicle.copyWith(name: result.name));
+        } else {
+          await repo.addVehicle(Vehicle(name: result.name));
+        }
     }
+
+    if (mounted) _loadVehicles();
   }
 
   @override
@@ -287,16 +360,22 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
       title: 'Vehicles',
       children: [
         if (_loading)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(),
+          const Padding(
+            padding: EdgeInsets.all(AppSpacing.lg),
+            child: Center(
+              child: SizedBox(
+                width: AppSpacing.lg,
+                height: AppSpacing.lg,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
             ),
           )
         else
           ..._vehicles.map(
-            (v) => _VehicleTile(
-              vehicle: v,
+            (v) => SettingsTile(
+              icon: Icons.directions_car_rounded,
+              title: v.name,
+              subtitle: 'Tap to edit or delete',
               onTap: () => _showVehicleDialog(vehicle: v),
             ),
           ),
@@ -311,76 +390,126 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
   }
 }
 
-class _VehicleTile extends StatelessWidget {
-  final Vehicle vehicle;
-  final VoidCallback onTap;
+enum _VehicleAction { save, delete }
 
-  const _VehicleTile({required this.vehicle, required this.onTap});
+class _VehicleDialogResult {
+  const _VehicleDialogResult(this.action, this.name);
+
+  final _VehicleAction action;
+  final String name;
+}
+
+/// Add/edit vehicle prompt. Owns its text controller so it is disposed with the
+/// dialog, and returns the requested action rather than performing it.
+class _VehicleDialog extends StatefulWidget {
+  const _VehicleDialog({this.vehicle});
+
+  final Vehicle? vehicle;
+
+  @override
+  State<_VehicleDialog> createState() => _VehicleDialogState();
+}
+
+class _VehicleDialogState extends State<_VehicleDialog> {
+  late final TextEditingController _controller;
+
+  bool get _isEditing => widget.vehicle != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.vehicle?.name ?? '');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _controller.text.trim();
+    if (name.isEmpty) return;
+    Navigator.pop(context, _VehicleDialogResult(_VehicleAction.save, name));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppColors.of(context);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(
-                    0xFF2563EB,
-                  ).withValues(alpha: isDark ? 0.16 : 0.09),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Center(
-                  child: Icon(
-                    Icons.directions_car_rounded,
-                    size: 20,
-                    color: const Color(0xFF2563EB),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      vehicle.name,
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white : const Color(0xFF111318),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Tap to edit or delete',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: isDark ? Colors.white60 : Colors.black54,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: isDark ? Colors.white38 : Colors.black38,
-                size: 22,
-              ),
-            ],
+    return AlertDialog(
+      shape: const RoundedRectangleBorder(borderRadius: AppRadii.dialogBR),
+      backgroundColor: colors.surfaceElevated,
+      title: Text(
+        _isEditing ? 'Edit Vehicle' : 'Add Vehicle',
+        style: AppTypography.headlineSmall.copyWith(color: colors.textPrimary),
+      ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done,
+        style: AppTypography.bodyMedium.copyWith(color: colors.textPrimary),
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: 'Vehicle Name',
+          labelStyle: AppTypography.bodySmall.copyWith(
+            color: colors.textSecondary,
+          ),
+          hintText: 'e.g., Toyota Camry, Honda Civic',
+          hintStyle: AppTypography.bodyMedium.copyWith(
+            color: colors.textTertiary,
+          ),
+          filled: true,
+          fillColor: colors.surfaceHover,
+          border: const OutlineInputBorder(
+            borderRadius: AppRadii.inputBR,
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: AppRadii.inputBR,
+            borderSide: BorderSide(color: colors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: AppRadii.inputBR,
+            borderSide: BorderSide(color: colors.brand, width: 1.5),
           ),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(
+            'Cancel',
+            style: AppTypography.labelLarge.copyWith(color: colors.textPrimary),
+          ),
+        ),
+        if (_isEditing)
+          TextButton(
+            onPressed: () => Navigator.pop(
+              context,
+              const _VehicleDialogResult(_VehicleAction.delete, ''),
+            ),
+            child: Text(
+              'Delete',
+              style: AppTypography.labelLarge.copyWith(color: colors.error),
+            ),
+          ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: colors.brand,
+            foregroundColor: colors.textOnBrand,
+            shape: const RoundedRectangleBorder(
+              borderRadius: AppRadii.buttonBR,
+            ),
+          ),
+          onPressed: _submit,
+          child: Text(
+            _isEditing ? 'Save' : 'Add',
+            style: AppTypography.labelLarge,
+          ),
+        ),
+      ],
     );
   }
 }

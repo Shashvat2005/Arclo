@@ -1,3 +1,6 @@
+import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/widgets.dart';
 import 'package:flutter/material.dart';
 
 class TrackingButtons extends StatelessWidget {
@@ -14,24 +17,38 @@ class TrackingButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Expanded(
-            child: ElevatedButton(
-              onPressed: isTracking ? null : onStart,
-              child: const Text('START'),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Row(
+          children: [
+            Expanded(
+              child: SpringButton(
+                onPressed: onStart,
+                label: 'Start',
+                enabled: !isTracking,
+                leadingIcon: const Icon(Icons.play_arrow_rounded),
+                fullWidth: true,
+                semanticLabel: 'Start tracking',
+                hapticType: HapticType.mediumImpact,
+              ),
             ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: ElevatedButton(
-              onPressed: isTracking ? onStop : null,
-              child: const Text('STOP'),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: SpringButton(
+                onPressed: onStop,
+                label: 'Stop',
+                variant: SpringButtonVariant.destructive,
+                enabled: isTracking,
+                leadingIcon: const Icon(Icons.stop_rounded),
+                fullWidth: true,
+                semanticLabel: 'Stop tracking and export',
+                hapticType: HapticType.heavyImpact,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

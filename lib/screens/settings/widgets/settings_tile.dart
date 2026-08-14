@@ -1,5 +1,13 @@
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:flutter/material.dart';
 
+/// A single row inside a [SettingsSection].
+///
+/// Rows share one horizontal inset and a minimum height so the group reads as
+/// an even list, but they grow when text scaling makes the labels taller.
 class SettingsTile extends StatelessWidget {
   const SettingsTile({
     super.key,
@@ -12,6 +20,9 @@ class SettingsTile extends StatelessWidget {
     this.onTap,
   });
 
+  /// Minimum row height, comfortably above the 44pt touch target.
+  static const double minHeight = 60;
+
   final IconData icon;
   final String title;
   final String subtitle;
@@ -22,80 +33,101 @@ class SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasTrailing = trailing != null;
-    final isInteractive = onTap != null && !hasTrailing;
+    final colors = AppColors.of(context);
+    final accent = iconColor ?? colors.brand;
+    final showChevron = trailing == null && onTap != null;
 
-    Widget content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: (iconColor ?? const Color(0xFF2563EB)).withValues(
-                alpha: isDark ? 0.16 : 0.09,
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Center(
-              child: Icon(
-                icon,
-                size: 20,
-                color: iconColor ?? const Color(0xFF2563EB),
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w600,
-                    color:
-                        titleColor ??
-                        (isDark ? Colors.white : const Color(0xFF111318)),
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: minHeight),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.buttonCardGap,
+        ),
+        child: Row(
+          children: [
+            _TileIcon(icon: icon, accent: accent),
+            const SizedBox(width: AppSpacing.buttonCardGap),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: AppTypography.labelLarge.copyWith(
+                      color: titleColor ?? colors.textPrimary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: isDark ? Colors.white60 : Colors.black54,
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: AppTypography.bodySmall.copyWith(
+                      color: colors.textSecondary,
+                    ),
                   ),
+                ],
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: AppSpacing.buttonCardGap),
+              trailing!,
+            ],
+            if (showChevron)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpacing.tight),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  color: colors.textTertiary,
+                  size: AppSpacing.iconMd,
                 ),
-              ],
-            ),
-          ),
-          if (trailing != null) trailing!,
-          if (trailing == null && onTap != null)
-            Icon(
-              Icons.chevron_right_rounded,
-              color: isDark ? Colors.white38 : Colors.black38,
-              size: 22,
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
 
-    if (isInteractive) {
-      return Material(
+    if (onTap == null) {
+      return Semantics(label: '$title. $subtitle', child: content);
+    }
+
+    return Semantics(
+      button: true,
+      label: '$title. $subtitle',
+      excludeSemantics: true,
+      child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadii.lgBR,
           child: content,
         ),
-      );
-    }
+      ),
+    );
+  }
+}
 
-    return content;
+/// Rounded tinted square holding the row's leading glyph.
+class _TileIcon extends StatelessWidget {
+  const _TileIcon({required this.icon, required this.accent});
+
+  final IconData icon;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      width: AppSpacing.avatarMd,
+      height: AppSpacing.avatarMd,
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.16 : 0.09),
+        borderRadius: AppRadii.mdBR,
+      ),
+      child: Center(
+        child: Icon(icon, size: AppSpacing.iconSm + 2, color: accent),
+      ),
+    );
   }
 }
