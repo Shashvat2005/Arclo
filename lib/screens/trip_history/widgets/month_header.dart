@@ -1,7 +1,14 @@
 // lib/screens/trip_history/widgets/month_header.dart
 
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:flutter/material.dart';
 
+/// Section divider for grouping trips by month.
+///
+/// Not currently mounted by [TripHistoryScreen], which uses a single flat list;
+/// kept on the design system so it is ready if month grouping is reintroduced.
 class MonthHeader extends StatelessWidget {
   final String month;
 
@@ -9,27 +16,23 @@ class MonthHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white70 : Colors.black54;
+    final colors = AppColors.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          month,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
-            color: textColor,
+        Semantics(
+          header: true,
+          child: Text(
+            month,
+            style: AppTypography.headlineMedium.copyWith(
+              color: colors.textPrimary,
+            ),
           ),
         ),
-        const SizedBox(height: 4),
-        Divider(
-          thickness: 1,
-          color: isDark ? Colors.white10 : Colors.black12,
-          height: 1,
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.xs),
+        Divider(thickness: 1, color: colors.border, height: 1),
+        const SizedBox(height: AppSpacing.tight),
       ],
     );
   }

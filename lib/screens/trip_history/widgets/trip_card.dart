@@ -1,5 +1,10 @@
 // lib/screens/trip_history/widgets/trip_card.dart
 
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/shadows.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:flutter/material.dart';
 
@@ -9,62 +14,68 @@ class TripCard extends StatelessWidget {
 
   const TripCard({super.key, required this.trip});
 
-  static const Color _accent = Color(0xFF2563EB);
-
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors = _TripCardColors.of(isDark);
+    final colors = AppColors.of(context);
+    final title = trip.name.trim().isNotEmpty
+        ? trip.name.trim()
+        : _TripFormat.date(trip.startTime ?? trip.createdAt);
 
-    return Material(
-      color: colors.cardColor,
-      borderRadius: BorderRadius.circular(20),
-      elevation: 0,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () {
-          // Navigation placeholder
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: colors.borderColor, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _RouteThumbnail(colors: colors, accent: _accent),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _TripTitle(trip: trip, colors: colors),
-                    const SizedBox(height: 3),
-                    _TripSubtitle(trip: trip, colors: colors),
-                    const SizedBox(height: 12),
-                    _StatsRow(trip: trip, colors: colors, accent: _accent),
-                  ],
+    return Semantics(
+      button: true,
+      label: 'Trip $title',
+      child: Material(
+        color: colors.surfaceBase,
+        borderRadius: AppRadii.cardBR,
+        elevation: 0,
+        child: InkWell(
+          borderRadius: AppRadii.cardBR,
+          onTap: () {
+            // Navigation placeholder
+          },
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: AppRadii.cardBR,
+              border: Border.all(color: colors.border, width: 1),
+              boxShadow: AppShadows.level1,
+            ),
+            padding: AppSpacing.card,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _RouteThumbnail(colors: colors),
+                const SizedBox(width: AppSpacing.buttonCardGap),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: AppTypography.labelLarge.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: AppSpacing.inline),
+                      _TripSubtitle(trip: trip, colors: colors),
+                      const SizedBox(height: AppSpacing.buttonCardGap),
+                      _StatsRow(trip: trip, colors: colors),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  color: colors.subtitle,
-                  size: 22,
+                const SizedBox(width: AppSpacing.inline),
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.inline),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.textTertiary,
+                    size: AppSpacing.iconMd,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -72,51 +83,28 @@ class TripCard extends StatelessWidget {
   }
 }
 
-/// Compact route icon in a light blue tint.
+/// Compact route icon on a soft brand tint.
 class _RouteThumbnail extends StatelessWidget {
-  final _TripCardColors colors;
-  final Color accent;
+  final AppColorsData colors;
 
-  const _RouteThumbnail({required this.colors, required this.accent});
+  const _RouteThumbnail({required this.colors});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 52,
-      height: 52,
+      width: AppSpacing.avatarLg,
+      height: AppSpacing.avatarLg,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        color: accent.withOpacity(colors.isDark ? 0.16 : 0.09),
+        borderRadius: AppRadii.mdBR,
+        color: colors.brandSoft,
       ),
-      child: Center(child: Icon(Icons.route_rounded, color: accent, size: 24)),
-    );
-  }
-}
-
-/// Primary line: the user-defined trip name, falling back to a
-/// formatted date if the name is empty.
-class _TripTitle extends StatelessWidget {
-  final Trip trip;
-  final _TripCardColors colors;
-
-  const _TripTitle({required this.trip, required this.colors});
-
-  @override
-  Widget build(BuildContext context) {
-    final title = trip.name.trim().isNotEmpty
-        ? trip.name.trim()
-        : _TripFormat.date(trip.startTime ?? trip.createdAt);
-
-    return Text(
-      title,
-      style: TextStyle(
-        fontSize: 15.5,
-        fontWeight: FontWeight.w700,
-        color: colors.textPrimary,
-        letterSpacing: -0.2,
+      child: Center(
+        child: Icon(
+          Icons.route_rounded,
+          color: colors.brand,
+          size: AppSpacing.iconLg,
+        ),
       ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
     );
   }
 }
@@ -126,7 +114,7 @@ class _TripTitle extends StatelessWidget {
 /// the timestamp here instead of a start -> end route string.)
 class _TripSubtitle extends StatelessWidget {
   final Trip trip;
-  final _TripCardColors colors;
+  final AppColorsData colors;
 
   const _TripSubtitle({required this.trip, required this.colors});
 
@@ -139,10 +127,9 @@ class _TripSubtitle extends StatelessWidget {
 
     return Text(
       text,
-      style: TextStyle(
-        fontSize: 13,
+      style: AppTypography.bodySmall.copyWith(
+        color: colors.textSecondary,
         fontWeight: FontWeight.w500,
-        color: colors.subtitle,
       ),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -150,87 +137,85 @@ class _TripSubtitle extends StatelessWidget {
   }
 }
 
-/// Distance / duration / max speed, with values emphasized in blue.
+/// Distance / duration / average speed, with values emphasized in brand color.
 /// All source fields are nullable on [Trip], so each stat falls back
 /// to a placeholder rather than crashing or showing "0".
 class _StatsRow extends StatelessWidget {
   final Trip trip;
-  final _TripCardColors colors;
-  final Color accent;
+  final AppColorsData colors;
 
-  const _StatsRow({
-    required this.trip,
-    required this.colors,
-    required this.accent,
-  });
+  const _StatsRow({required this.trip, required this.colors});
 
   @override
   Widget build(BuildContext context) {
     return Wrap(
-      spacing: 10,
-      runSpacing: 6,
+      spacing: AppSpacing.tight,
+      runSpacing: AppSpacing.xs,
       children: [
         _StatChip(
           icon: Icons.straighten_rounded,
+          label: 'Distance',
           value: _TripFormat.distance(trip.totalDistance),
           colors: colors,
-          accent: accent,
         ),
         _StatChip(
           icon: Icons.schedule_rounded,
+          label: 'Duration',
           value: _TripFormat.duration(trip.totalDuration),
           colors: colors,
-          accent: accent,
         ),
         _StatChip(
           icon: Icons.speed_rounded,
+          label: 'Average speed',
           value: _TripFormat.speed(trip.averageSpeed),
           colors: colors,
-          accent: accent,
         ),
       ],
     );
   }
 }
 
-/// A single icon + value pair, value styled in the accent color.
+/// A single icon + value pair, value styled in the brand color.
 class _StatChip extends StatelessWidget {
   final IconData icon;
+  final String label;
   final String value;
-  final _TripCardColors colors;
-  final Color accent;
+  final AppColorsData colors;
 
   const _StatChip({
     required this.icon,
+    required this.label,
     required this.value,
     required this.colors,
-    required this.accent,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: colors.subtitle),
-        const SizedBox(width: 4),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: accent,
+    return Semantics(
+      label: '$label: $value',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: AppSpacing.iconXs, color: colors.textTertiary),
+          const SizedBox(width: AppSpacing.inline),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: AppTypography.labelMedium.copyWith(
+                  color: colors.brand,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -288,41 +273,5 @@ abstract final class _TripFormat {
     if (metersPerSecond == null) return _placeholder;
     final kmh = metersPerSecond * 3.6;
     return '${kmh.toStringAsFixed(0)} km/h';
-  }
-}
-
-/// Centralized color tokens for light/dark handling.
-class _TripCardColors {
-  final bool isDark;
-  final Color cardColor;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color subtitle;
-
-  const _TripCardColors._({
-    required this.isDark,
-    required this.cardColor,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.subtitle,
-  });
-
-  factory _TripCardColors.of(bool isDark) {
-    if (isDark) {
-      return const _TripCardColors._(
-        isDark: true,
-        cardColor: Color(0xFF1C1C1E),
-        borderColor: Color(0x14FFFFFF),
-        textPrimary: Colors.white,
-        subtitle: Colors.white60,
-      );
-    }
-    return _TripCardColors._(
-      isDark: false,
-      cardColor: Colors.white,
-      borderColor: Colors.black.withOpacity(0.05),
-      textPrimary: const Color(0xFF111318),
-      subtitle: Colors.black54,
-    );
   }
 }

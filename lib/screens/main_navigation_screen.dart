@@ -35,6 +35,29 @@ class _SpringCurve extends Curve {
   }
 }
 
+/// Exposes tab switching to the screens inside the shell.
+///
+/// Without this, a child screen wanting to send the user to another tab has to
+/// push a new route (e.g. `pushReplacement(HomeScreen())`), which replaces the
+/// shell itself and destroys the nav bar and page state.
+class MainNavigationScope extends InheritedWidget {
+  const MainNavigationScope({
+    super.key,
+    required this.goTo,
+    required super.child,
+  });
+
+  /// Switches the shell to [page], animating the PageView.
+  final void Function(NavigationPage page) goTo;
+
+  /// Returns null when used outside the shell (e.g. a screen shown standalone).
+  static MainNavigationScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MainNavigationScope>();
+
+  @override
+  bool updateShouldNotify(MainNavigationScope oldWidget) => false;
+}
+
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
 
@@ -110,19 +133,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      body: Stack(
-        children: [
-          PageView(
-            controller: _pageController,
-            onPageChanged: _onPageChanged,
-            physics: const ClampingScrollPhysics(),
-            children: _screens,
-          ),
-          SpringNavBar(
-            currentPage: _currentPage,
-            onTap: _navigateTo,
-          ),
-        ],
+      body: MainNavigationScope(
+        goTo: _navigateTo,
+        child: Stack(
+          children: [
+            PageView(
+              controller: _pageController,
+              onPageChanged: _onPageChanged,
+              physics: const ClampingScrollPhysics(),
+              children: _screens,
+            ),
+            SpringNavBar(
+              currentPage: _currentPage,
+              onTap: _navigateTo,
+            ),
+          ],
+        ),
       ),
     );
   }

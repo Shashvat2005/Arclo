@@ -1,66 +1,102 @@
 // lib/screens/trip_history/widgets/empty_state.dart
 
-import 'package:car_tracker/screens/home/home_screen.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/enums/navigation_page.dart';
+import 'package:car_tracker/screens/main_navigation_screen.dart';
 import 'package:flutter/material.dart';
 
+/// Shown when the trip list has nothing to display.
+///
+/// Distinguishes "no trips recorded yet" from "filters matched nothing", since
+/// the recovery action is different for each.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key});
+  const EmptyState({super.key, this.isFiltered = false, this.onClearFilters});
+
+  /// Whether the list is empty because of active filters rather than because
+  /// no trips exist.
+  final bool isFiltered;
+
+  /// Clears the active filters. Required when [isFiltered] is true.
+  final VoidCallback? onClearFilters;
+
+  void _startRecording(BuildContext context) {
+    // Switch the shell to the Home tab. Pushing HomeScreen as a route here
+    // would replace the navigation shell and strip the nav bar.
+    MainNavigationScope.maybeOf(context)?.goTo(NavigationPage.home);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white70 : Colors.black87;
-    final subtitleColor = isDark ? Colors.white38 : Colors.black45;
-    const primaryBlue = Color(0xFF2563EB);
+    final colors = AppColors.of(context);
+
+    final title = isFiltered ? 'No Matching Trips' : 'No Trips Yet';
+    final message = isFiltered
+        ? 'No trips match the current filters. Try widening the date range or clearing them.'
+        : 'Start recording your first drive to begin building your journey.';
 
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.section,
+          vertical: AppSpacing.relaxed,
+        ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.directions_car_outlined, size: 80, color: subtitleColor),
-            const SizedBox(height: 24),
-            Text(
-              'No Trips Yet',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: textColor,
+            Container(
+              width: AppSpacing.avatarXl,
+              height: AppSpacing.avatarXl,
+              decoration: BoxDecoration(
+                color: colors.brandSoft,
+                borderRadius: AppRadii.cardBR,
+              ),
+              child: Icon(
+                isFiltered
+                    ? Icons.filter_list_off_rounded
+                    : Icons.directions_car_outlined,
+                size: AppSpacing.iconXxl,
+                color: colors.brand,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.relaxed),
             Text(
-              'Start recording your first drive to begin building your journey.',
-              style: TextStyle(fontSize: 16, color: subtitleColor),
+              title,
+              style: AppTypography.headlineLarge.copyWith(
+                color: colors.textPrimary,
+              ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(builder: (_) => const HomeScreen()),
-                );
-              },
-              icon: const Icon(Icons.circle, color: Colors.white, size: 18),
-              label: const Text('Start Recording'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primaryBlue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 16,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                ),
+            const SizedBox(height: AppSpacing.tight),
+            Text(
+              message,
+              style: AppTypography.bodyMedium.copyWith(
+                color: colors.textSecondary,
               ),
+              textAlign: TextAlign.center,
             ),
+            const SizedBox(height: AppSpacing.section),
+            if (isFiltered)
+              SpringButton(
+                onPressed: onClearFilters,
+                label: 'Clear Filters',
+                variant: SpringButtonVariant.secondary,
+                leadingIcon: const Icon(Icons.clear_all_rounded),
+                hapticType: HapticType.lightImpact,
+              )
+            else
+              SpringButton(
+                onPressed: () => _startRecording(context),
+                label: 'Start Recording',
+                leadingIcon: const Icon(Icons.fiber_manual_record_rounded),
+                semanticLabel: 'Start recording a drive on the Home tab',
+                hapticType: HapticType.mediumImpact,
+              ),
           ],
         ),
       ),

@@ -1,5 +1,11 @@
 // lib/screens/trip_history/trip_history_screen.dart
 
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
@@ -29,6 +35,17 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   List<Vehicle> _vehicles = [];
 
   final FocusNode _searchFocusNode = FocusNode();
+  final TextEditingController _searchController = TextEditingController();
+
+  /// Bottom padding so the last card clears the floating nav bar.
+  static const double _listBottomInset =
+      AppSpacing.navBarBottomInset + AppSpacing.navBarHeight + AppSpacing.lg;
+
+  bool get _hasActiveFilters =>
+      _selectedVehicleId != null ||
+      _startDate != null ||
+      _endDate != null ||
+      _sortOption != TripSortOption.dateDesc;
 
   Future<void> _loadData() async {
     final trips = await TripService.instance.getTrips();
@@ -110,23 +127,45 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     });
   }
 
+  void _clearFilters() {
+    setState(() {
+      _selectedVehicleId = null;
+      _startDate = null;
+      _endDate = null;
+      _sortOption = TripSortOption.dateDesc;
+      _applyFilters();
+    });
+  }
+
   Future<bool> _deleteTrip(Trip trip) async {
+    final colors = AppColors.of(context);
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete Trip'),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.dialogBR),
+        title: Text('Delete Trip', style: AppTypography.headlineSmall),
         content: Text(
           'Delete "${trip.name.isNotEmpty ? trip.name : 'Unnamed trip'}"? This cannot be undone.',
+          style: AppTypography.bodyMedium.copyWith(
+            color: colors.textSecondary,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text('Cancel', style: AppTypography.labelLarge),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.error,
+              foregroundColor: colors.textOnBrand,
+              shape: const RoundedRectangleBorder(
+                borderRadius: AppRadii.buttonBR,
+              ),
+            ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text('Delete', style: AppTypography.labelLarge),
           ),
         ],
       ),
@@ -146,30 +185,42 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
         _applyFilters();
       });
 
-      scaffoldMessenger.showSnackBar(
-        const SnackBar(content: Text('Trip deleted')),
-      );
+      scaffoldMessenger.showSnackBar(_snackBar('Trip deleted'));
       return true;
     } catch (e) {
       if (!mounted) return false;
-      scaffoldMessenger.showSnackBar(
-        SnackBar(content: Text('Failed to delete: $e')),
-      );
+      scaffoldMessenger.showSnackBar(_snackBar('Failed to delete: $e'));
       return false;
     }
   }
 
+  SnackBar _snackBar(String message) {
+    return SnackBar(
+      content: Text(message, style: AppTypography.bodyMedium),
+      behavior: SnackBarBehavior.floating,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadii.buttonBR),
+      margin: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.md,
+        _listBottomInset,
+      ),
+    );
+  }
+
   void _showFilterSheet() {
     if (_vehicles.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No vehicles available for filtering')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(_snackBar('No vehicles available for filtering'));
       return;
     }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // The sheet paints its own translucent surface.
+      barrierColor: Colors.black.withValues(alpha: 0.35),
       builder: (context) => _FilterSheet(
         vehicles: _vehicles,
         selectedVehicleId: _selectedVehicleId,
@@ -185,15 +236,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
             _applyFilters();
           });
         },
-      onClear: () {
-          setState(() {
-            _selectedVehicleId = null;
-            _startDate = null;
-            _endDate = null;
-            _sortOption = TripSortOption.dateDesc;
-            _applyFilters();
-          });
-        },
+        onClear: _clearFilters,
       ),
     );
   }
@@ -212,177 +255,298 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   @override
   void dispose() {
     _searchFocusNode.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDark
-        ? const Color(0xFF121212)
-        : const Color(0xFFF8FAFC);
-    final textColor = isDark ? Colors.white : Colors.black;
+    final colors = AppColors.of(context);
 
     return Scaffold(
-      backgroundColor: backgroundColor,
+      backgroundColor: colors.background,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
+        bottom: false,
         child: GestureDetector(
           onTap: _dismissKeyboard,
           behavior: HitTestBehavior.opaque,
-          child: _buildBody(isDark, textColor),
+          child: _buildBody(colors),
         ),
       ),
     );
   }
 
-  Widget _buildBody(bool isDark, Color textColor) {
+  Widget _buildBody(AppColorsData colors) {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (_filteredTrips.isEmpty) {
+    // A search query or filter that matches nothing is a different situation
+    // from having no trips at all, and needs a different recovery action.
+    if (_allTrips.isEmpty) {
       return const EmptyState();
     }
 
     return Column(
       children: [
-        // --------------------------------------------------
-        // Search
-        // --------------------------------------------------
+        _Header(
+          count: _filteredTrips.length,
+          hasActiveFilters: _hasActiveFilters,
+          onFilter: _showFilterSheet,
+          onClearFilters: _clearFilters,
+        ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: TextField(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: _SearchField(
+            controller: _searchController,
             focusNode: _searchFocusNode,
-            decoration: InputDecoration(
-              hintText: 'Search trips...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        setState(() {
-                          _searchQuery = '';
-                          _applyFilters();
-                        });
-                      },
-                    )
-                  : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF1C1C1E) : Colors.white,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 12,
-              ),
-            ),
             onChanged: (value) {
               _searchQuery = value;
               _applyFilters();
             },
-          ),
-        ),
-
-        // --------------------------------------------------
-        // Header
-        // --------------------------------------------------
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Trip History (${_filteredTrips.length})',
-                style: TextStyle(
-                  color: textColor,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              Row(
-                children: [
-                  IconButton(
-                    icon: Icon(Icons.filter_list, color: textColor),
-                    onPressed: _showFilterSheet,
-                    tooltip: 'Filter',
-                  ),
-
-                  if (_selectedVehicleId != null ||
-                      _startDate != null ||
-                      _endDate != null ||
-                      _sortOption != TripSortOption.dateDesc)
-                    IconButton(
-                      icon: Icon(Icons.clear_all, color: textColor),
-                      onPressed: () {
-                        setState(() {
-                          _selectedVehicleId = null;
-                          _startDate = null;
-                          _endDate = null;
-                          _sortOption = TripSortOption.dateDesc;
-                          _applyFilters();
-                        });
-                      },
-                      tooltip: 'Clear filters',
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 12),
-
-        // --------------------------------------------------
-        // Summary
-        // --------------------------------------------------
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: TripSummaryCard(trips: _filteredTrips),
-        ),
-
-        const SizedBox(height: 16),
-
-        // --------------------------------------------------
-        // Trip List
-        // --------------------------------------------------
-        Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
-            itemCount: _filteredTrips.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final trip = _filteredTrips[index];
-
-              return Dismissible(
-                key: ValueKey(trip.id),
-                direction: DismissDirection.endToStart,
-
-                background: Container(
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 20),
-                  decoration: BoxDecoration(
-                    color: Colors.red,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Icon(
-                    Icons.delete_outline,
-                    color: Colors.white,
-                    size: 28,
-                  ),
-                ),
-
-                confirmDismiss: (direction) => _deleteTrip(trip),
-
-                child: TripCard(trip: trip),
-              );
+            onClear: () {
+              _searchController.clear();
+              setState(() {
+                _searchQuery = '';
+                _applyFilters();
+              });
             },
           ),
         ),
+        Expanded(
+          child: _filteredTrips.isEmpty
+              ? EmptyState(
+                  isFiltered: true,
+                  onClearFilters: () {
+                    _searchController.clear();
+                    _searchQuery = '';
+                    _clearFilters();
+                  },
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    _listBottomInset,
+                  ),
+                  children: [
+                    TripSummaryCard(trips: _filteredTrips),
+                    const SizedBox(height: AppSpacing.lg),
+                    _SectionLabel(
+                      label: _filteredTrips.length == 1
+                          ? '1 TRIP'
+                          : '${_filteredTrips.length} TRIPS',
+                    ),
+                    const SizedBox(height: AppSpacing.buttonCardGap),
+                    for (final trip in _filteredTrips) ...[
+                      Dismissible(
+                        key: ValueKey(trip.id),
+                        direction: DismissDirection.endToStart,
+                        background: _DeleteBackground(colors: colors),
+                        confirmDismiss: (direction) => _deleteTrip(trip),
+                        child: TripCard(trip: trip),
+                      ),
+                      const SizedBox(height: AppSpacing.buttonCardGap),
+                    ],
+                  ],
+                ),
+        ),
       ],
+    );
+  }
+}
+
+/// Screen title, visible trip count, and the filter controls.
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.count,
+    required this.hasActiveFilters,
+    required this.onFilter,
+    required this.onClearFilters,
+  });
+
+  final int count;
+  final bool hasActiveFilters;
+  final VoidCallback onFilter;
+  final VoidCallback onClearFilters;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.md,
+        0,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Trips',
+                  style: AppTypography.displaySmall.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  hasActiveFilters
+                      ? '$count shown · filtered'
+                      : '$count recorded',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SpringIconButton(
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: onFilter,
+            selected: hasActiveFilters,
+            tooltip: 'Filter and sort',
+            semanticLabel: 'Filter and sort trips',
+            hapticType: HapticType.lightImpact,
+          ),
+          if (hasActiveFilters) ...[
+            const SizedBox(width: AppSpacing.tight),
+            SpringIconButton(
+              icon: const Icon(Icons.clear_all_rounded),
+              onPressed: onClearFilters,
+              tooltip: 'Clear filters',
+              semanticLabel: 'Clear all filters',
+              hapticType: HapticType.lightImpact,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Grouped, rounded search field on an elevated surface.
+class _SearchField extends StatelessWidget {
+  const _SearchField({
+    required this.controller,
+    required this.focusNode,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      style: AppTypography.bodyMedium.copyWith(color: colors.textPrimary),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Search trips',
+        hintStyle: AppTypography.bodyMedium.copyWith(
+          color: colors.textTertiary,
+        ),
+        prefixIcon: Icon(
+          Icons.search_rounded,
+          color: colors.textTertiary,
+          size: AppSpacing.iconMd,
+        ),
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (context, value, _) {
+            if (value.text.isEmpty) return const SizedBox.shrink();
+            return IconButton(
+              icon: const Icon(Icons.cancel_rounded),
+              iconSize: AppSpacing.iconSm,
+              color: colors.textTertiary,
+              tooltip: 'Clear search',
+              onPressed: onClear,
+            );
+          },
+        ),
+        border: const OutlineInputBorder(
+          borderRadius: AppRadii.inputBR,
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: AppRadii.inputBR,
+          borderSide: BorderSide(color: colors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: AppRadii.inputBR,
+          borderSide: BorderSide(color: colors.brand, width: 1.5),
+        ),
+        filled: true,
+        fillColor: colors.surfaceBase,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.buttonCardGap,
+        ),
+      ),
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// Small-caps section marker above the trip list.
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.only(left: AppSpacing.xs),
+      child: Text(
+        label,
+        style: AppTypography.overline.copyWith(color: colors.textTertiary),
+      ),
+    );
+  }
+}
+
+/// Swipe-to-delete affordance behind a trip card.
+class _DeleteBackground extends StatelessWidget {
+  const _DeleteBackground({required this.colors});
+
+  final AppColorsData colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: colors.error,
+        borderRadius: AppRadii.cardBR,
+      ),
+      child: Icon(
+        Icons.delete_outline_rounded,
+        color: colors.textOnBrand,
+        size: AppSpacing.iconXl,
+      ),
     );
   }
 }
@@ -440,202 +604,197 @@ class _FilterSheetState extends State<_FilterSheet> {
     _sortOption = widget.sortOption;
   }
 
+  String _formatDate(DateTime date) =>
+      '${date.day}/${date.month}/${date.year}';
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppColors.of(context);
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 40,
-            height: 4,
-            margin: const EdgeInsets.only(top: 12),
-            decoration: BoxDecoration(
-              color: Colors.grey,
-              borderRadius: BorderRadius.circular(2),
+    return TranslucentSurface(
+      material: TranslucentMaterial.thick,
+      borderRadius: AppRadii.sheetBR,
+      child: Container(
+        height: MediaQuery.of(context).size.height * 0.75,
+        color: colors.surfaceOverlay.withValues(alpha: 0.92),
+        child: Column(
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.only(top: AppSpacing.buttonCardGap),
+              decoration: BoxDecoration(
+                color: colors.borderStrong,
+                borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Filters',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : Colors.black,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    widget.onClear();
-                    Navigator.pop(context);
-                  },
-                  child: const Text('Clear All'),
-                ),
-              ],
-            ),
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                AppSpacing.tight,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Vehicle',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black,
+                    'Filters',
+                    style: AppTypography.headlineLarge.copyWith(
+                      color: colors.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilterChip(
-                        label: const Text('All Vehicles'),
-                        selected: _vehicleId == null,
-                        onSelected: (selected) =>
-                            setState(() => _vehicleId = null),
-                      ),
-                      ...widget.vehicles.map(
-                        (v) => FilterChip(
-                          label: Text(v.name, overflow: TextOverflow.ellipsis),
-                          selected: _vehicleId == v.id,
-                          onSelected: (selected) => setState(
-                            () => _vehicleId = selected ? v.id : null,
-                          ),
-                        ),
-                      ),
-                    ],
+                  SpringIconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(context),
+                    tooltip: 'Close',
+                    semanticLabel: 'Close filters',
+                    showBackground: false,
                   ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Date Range',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final date = await showDatePicker(
-                              context: context,
-                              initialDate: _startDate ?? DateTime.now(),
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime.now(),
-                            );
-                            if (date != null) setState(() => _startDate = date);
-                          },
-                          child: Text(
-                            _startDate != null
-                                ? '${_startDate!.day}/${_startDate!.month}/${_startDate!.year}'
-                                : 'Start Date',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final date = await showDatePicker(
-                              context: context,
-                              initialDate: _endDate ?? DateTime.now(),
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime.now(),
-                            );
-                            if (date != null) setState(() => _endDate = date);
-                          },
-                          child: Text(
-                            _endDate != null
-                                ? '${_endDate!.day}/${_endDate!.month}/${_endDate!.year}'
-                                : 'End Date',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Sort By',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: TripSortOption.values
-                        .map(
-                          (option) => FilterChip(
-                            label: Text(_sortOptionLabel(option)),
-                            selected: _sortOption == option,
-                            onSelected: (selected) =>
-                                setState(() => _sortOption = option),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 32),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            widget.onClear();
-                            Navigator.pop(context);
-                          },
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                          ),
-                          child: const Text('Clear All'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () {
-                            widget.onApply(
-                              _vehicleId,
-                              _startDate,
-                              _endDate,
-                              _sortOption,
-                            );
-                            Navigator.pop(context);
-                          },
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                          ),
-                          child: const Text('Apply'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
                 ],
               ),
             ),
-          ),
-        ],
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _FilterSectionLabel(label: 'Vehicle'),
+                    const SizedBox(height: AppSpacing.buttonCardGap),
+                    Wrap(
+                      spacing: AppSpacing.tight,
+                      runSpacing: AppSpacing.tight,
+                      children: [
+                        _FilterOptionChip(
+                          label: 'All Vehicles',
+                          selected: _vehicleId == null,
+                          onSelected: () => setState(() => _vehicleId = null),
+                        ),
+                        ...widget.vehicles.map(
+                          (v) => _FilterOptionChip(
+                            label: v.name,
+                            selected: _vehicleId == v.id,
+                            onSelected: () => setState(
+                              () => _vehicleId = _vehicleId == v.id ? null : v.id,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    _FilterSectionLabel(label: 'Date Range'),
+                    const SizedBox(height: AppSpacing.buttonCardGap),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _DateFieldButton(
+                            label: _startDate != null
+                                ? _formatDate(_startDate!)
+                                : 'Start Date',
+                            isSet: _startDate != null,
+                            onPressed: () async {
+                              final date = await showDatePicker(
+                                context: context,
+                                initialDate: _startDate ?? DateTime.now(),
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime.now(),
+                              );
+                              if (date != null) {
+                                setState(() => _startDate = date);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.buttonCardGap),
+                        Expanded(
+                          child: _DateFieldButton(
+                            label: _endDate != null
+                                ? _formatDate(_endDate!)
+                                : 'End Date',
+                            isSet: _endDate != null,
+                            onPressed: () async {
+                              final date = await showDatePicker(
+                                context: context,
+                                initialDate: _endDate ?? DateTime.now(),
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime.now(),
+                              );
+                              if (date != null) {
+                                setState(() => _endDate = date);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    _FilterSectionLabel(label: 'Sort By'),
+                    const SizedBox(height: AppSpacing.buttonCardGap),
+                    Wrap(
+                      spacing: AppSpacing.tight,
+                      runSpacing: AppSpacing.tight,
+                      children: TripSortOption.values
+                          .map(
+                            (option) => _FilterOptionChip(
+                              label: _sortOptionLabel(option),
+                              selected: _sortOption == option,
+                              onSelected: () =>
+                                  setState(() => _sortOption = option),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                    const SizedBox(height: AppSpacing.section),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.tight,
+                AppSpacing.lg,
+                AppSpacing.md + MediaQuery.of(context).padding.bottom,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SpringButton(
+                      onPressed: () {
+                        widget.onClear();
+                        Navigator.pop(context);
+                      },
+                      label: 'Clear All',
+                      variant: SpringButtonVariant.secondary,
+                      fullWidth: true,
+                      hapticType: HapticType.lightImpact,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.buttonCardGap),
+                  Expanded(
+                    child: SpringButton(
+                      onPressed: () {
+                        widget.onApply(
+                          _vehicleId,
+                          _startDate,
+                          _endDate,
+                          _sortOption,
+                        );
+                        Navigator.pop(context);
+                      },
+                      label: 'Apply',
+                      fullWidth: true,
+                      hapticType: HapticType.mediumImpact,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -655,5 +814,129 @@ class _FilterSheetState extends State<_FilterSheet> {
       case TripSortOption.durationAsc:
         return 'Duration (Shortest)';
     }
+  }
+}
+
+class _FilterSectionLabel extends StatelessWidget {
+  const _FilterSectionLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Text(
+      label.toUpperCase(),
+      style: AppTypography.overline.copyWith(color: colors.textTertiary),
+    );
+  }
+}
+
+/// Selectable chip using brand tokens rather than the Material default.
+class _FilterOptionChip extends StatelessWidget {
+  const _FilterOptionChip({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? colors.brand : colors.surfaceBase,
+        borderRadius: AppRadii.chipBR,
+        child: InkWell(
+          borderRadius: AppRadii.chipBR,
+          onTap: onSelected,
+          child: Container(
+            padding: AppSpacing.buttonSmall,
+            decoration: BoxDecoration(
+              borderRadius: AppRadii.chipBR,
+              border: Border.all(
+                color: selected ? colors.brand : colors.borderStrong,
+              ),
+            ),
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.labelMedium.copyWith(
+                color: selected ? colors.textOnBrand : colors.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Date range picker trigger, styled as a grouped field.
+class _DateFieldButton extends StatelessWidget {
+  const _DateFieldButton({
+    required this.label,
+    required this.isSet,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool isSet;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Material(
+      color: colors.surfaceBase,
+      borderRadius: AppRadii.buttonBR,
+      child: InkWell(
+        borderRadius: AppRadii.buttonBR,
+        onTap: onPressed,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.buttonCardGap,
+            vertical: AppSpacing.buttonCardGap,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: AppRadii.buttonBR,
+            border: Border.all(
+              color: isSet ? colors.brand : colors.borderStrong,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.calendar_today_rounded,
+                size: AppSpacing.iconXs,
+                color: isSet ? colors.brand : colors.textTertiary,
+              ),
+              const SizedBox(width: AppSpacing.tight),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.labelMedium.copyWith(
+                    color: isSet ? colors.textPrimary : colors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
