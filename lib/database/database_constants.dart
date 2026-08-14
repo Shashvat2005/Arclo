@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 2;
+  static const int databaseVersion = 3;
 
   // ===========================
   // Table Names
@@ -53,6 +53,12 @@ class DatabaseConstants {
 
   static const String vehicleId = "id";
   static const String vehicleName = "name";
+
+  /// Optional, user-configured. Litres per 100 km.
+  static const String vehicleFuelEconomy = "fuelEconomy";
+
+  /// Optional, user-configured. Currency units per litre.
+  static const String vehicleFuelPrice = "fuelPricePerLitre";
 
   // ===========================
   // Location Point Columns

@@ -1,0 +1,315 @@
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/models/location_point.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+
+/// Which polylines the route map draws.
+enum RouteLayer { filtered, raw, both }
+
+/// Overrides the map's single corner control.
+///
+/// Lets each host decide what that button does — expand to full screen, or
+/// return from it — without the map itself knowing about navigation.
+class MapCornerAction {
+  const MapCornerAction({
+    required this.icon,
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final String semanticLabel;
+  final VoidCallback onPressed;
+}
+
+/// Interactive route map for a completed trip.
+///
+/// Reuses flutter_map and the shared map colour tokens; it does not touch the
+/// recording pipeline or the live map used by Home.
+class TripRouteMap extends StatefulWidget {
+  const TripRouteMap({
+    super.key,
+    required this.rawPoints,
+    required this.filteredPoints,
+    required this.layer,
+    this.height = 280,
+    this.cornerAction,
+    this.controlPadding = const EdgeInsets.all(AppSpacing.tight),
+    this.fitPadding = const EdgeInsets.all(AppSpacing.xl),
+  });
+
+  /// Every stored point for the trip, in order.
+  final List<LocationPoint> rawPoints;
+
+  /// The subset the location filter accepted.
+  final List<LocationPoint> filteredPoints;
+
+  final RouteLayer layer;
+
+  /// Fixed height for the embedded map. Null lets the map fill its parent,
+  /// which is what the full-screen presentation needs.
+  final double? height;
+
+  /// Replaces the default fit-route corner control. Navigation is owned by the
+  /// host through this, never by the map surface, so tapping the map only ever
+  /// interacts with the map.
+  final MapCornerAction? cornerAction;
+
+  /// Inset for the corner control. Full screen passes the safe-area top so the
+  /// button clears the status bar and notch.
+  final EdgeInsets controlPadding;
+
+  /// Padding used when framing the route, for both the initial camera and the
+  /// fit-route action. Full screen widens it so the track is not hidden behind
+  /// the corner control or the stats card.
+  final EdgeInsets fitPadding;
+
+  @override
+  State<TripRouteMap> createState() => TripRouteMapState();
+}
+
+class TripRouteMapState extends State<TripRouteMap> {
+  final MapController _controller = MapController();
+  bool _ready = false;
+
+  /// The live map camera, for hosts and tests that need to inspect framing.
+  MapController get mapController => _controller;
+
+  List<LatLng> get _rawLatLngs =>
+      widget.rawPoints.map((p) => p.latLng).toList(growable: false);
+
+  List<LatLng> get _filteredLatLngs =>
+      widget.filteredPoints.map((p) => p.latLng).toList(growable: false);
+
+  /// Prefers the filtered track for framing; falls back to raw.
+  List<LatLng> get _framingPoints =>
+      _filteredLatLngs.isNotEmpty ? _filteredLatLngs : _rawLatLngs;
+
+  LatLngBounds? get _bounds {
+    final points = _framingPoints;
+    if (points.isEmpty) return null;
+    if (points.length == 1) {
+      return LatLngBounds(points.first, points.first);
+    }
+    return LatLngBounds.fromPoints(points);
+  }
+
+  /// Frames the whole route. Exposed so the section header button can call it.
+  void fitRoute() {
+    final bounds = _bounds;
+    if (bounds == null || !_ready) return;
+
+    _controller.fitCamera(
+      CameraFit.bounds(
+        bounds: bounds,
+        padding: widget.fitPadding,
+        maxZoom: 17,
+      ),
+    );
+  }
+
+  @override
+  void didUpdateWidget(TripRouteMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Re-frame when the visible track changes, so switching to Raw still
+    // shows the whole thing.
+    if (oldWidget.layer != widget.layer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => fitRoute());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final bounds = _bounds;
+
+    final showRaw =
+        widget.layer == RouteLayer.raw || widget.layer == RouteLayer.both;
+    final showFiltered =
+        widget.layer == RouteLayer.filtered || widget.layer == RouteLayer.both;
+
+    final start = _framingPoints.isNotEmpty ? _framingPoints.first : null;
+    final end = _framingPoints.length > 1 ? _framingPoints.last : null;
+    final action = widget.cornerAction;
+
+    final map = Stack(
+      children: [
+        Positioned.fill(
+          child: FlutterMap(
+              mapController: _controller,
+              options: MapOptions(
+                initialCameraFit: bounds == null
+                    ? null
+                    : CameraFit.bounds(
+                        bounds: bounds,
+                        padding: widget.fitPadding,
+                        maxZoom: 17,
+                      ),
+                initialCenter: start ?? const LatLng(25.2048, 55.2708),
+                initialZoom: 14,
+                onMapReady: () {
+                  if (mounted) setState(() => _ready = true);
+                },
+                interactionOptions: const InteractionOptions(
+                  // Pan and zoom only; rotation would fight the page scroll.
+                  flags: InteractiveFlag.pinchZoom |
+                      InteractiveFlag.drag |
+                      InteractiveFlag.doubleTapZoom |
+                      InteractiveFlag.pinchMove,
+                ),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.shashvat.carTracker',
+                ),
+                PolylineLayer(
+                  polylines: [
+                    if (showRaw && _rawLatLngs.length >= 2)
+                      Polyline(
+                        points: _rawLatLngs,
+                        strokeWidth: widget.layer == RouteLayer.both ? 5 : 4,
+                        color: colors.mapPolylineRaw.withValues(
+                          alpha: widget.layer == RouteLayer.both ? 0.55 : 0.9,
+                        ),
+                      ),
+                    if (showFiltered && _filteredLatLngs.length >= 2)
+                      Polyline(
+                        points: _filteredLatLngs,
+                        strokeWidth: 3.5,
+                        color: colors.mapPolylineFiltered,
+                      ),
+                  ],
+                ),
+                if (start != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: start,
+                        width: 18,
+                        height: 18,
+                        child: _EndpointDot(color: colors.success),
+                      ),
+                      if (end != null)
+                        Marker(
+                          point: end,
+                          width: 18,
+                          height: 18,
+                          child: _EndpointDot(color: colors.error),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        // A single corner control. Defaults to fit-route; hosts can swap in
+        // expand or close without changing its styling or position.
+        Positioned.fill(
+          child: Padding(
+            padding: widget.controlPadding,
+            child: Align(
+              alignment: Alignment.topRight,
+              child: MapFloatButton(
+                icon: Icon(action?.icon ?? Icons.crop_free_rounded),
+                tooltip: action?.tooltip ?? 'Fit route',
+                semanticLabel:
+                    action?.semanticLabel ?? 'Zoom to fit the whole route',
+                hapticType: HapticType.selectionClick,
+                onPressed: action?.onPressed ?? fitRoute,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    final height = widget.height;
+    return height == null ? map : SizedBox(height: height, child: map);
+  }
+}
+
+/// Start/end marker.
+class _EndpointDot extends StatelessWidget {
+  const _EndpointDot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color,
+        border: Border.all(color: Colors.white, width: 3),
+        boxShadow: [
+          BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 6),
+        ],
+      ),
+    );
+  }
+}
+
+/// Legend explaining the raw vs filtered colours.
+class RouteMapLegend extends StatelessWidget {
+  const RouteMapLegend({super.key, required this.layer});
+
+  final RouteLayer layer;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.buttonCardGap),
+      child: Wrap(
+        spacing: AppSpacing.md,
+        runSpacing: AppSpacing.tight,
+        children: [
+          if (layer != RouteLayer.filtered)
+            _LegendItem(color: colors.mapPolylineRaw, label: 'Raw'),
+          if (layer != RouteLayer.raw)
+            _LegendItem(color: colors.mapPolylineFiltered, label: 'Filtered'),
+          _LegendItem(color: colors.success, label: 'Start'),
+          _LegendItem(color: colors.error, label: 'End'),
+        ],
+      ),
+    );
+  }
+}
+
+class _LegendItem extends StatelessWidget {
+  const _LegendItem({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: AppSpacing.xs + 2),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: colors.textSecondary,
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -16,5 +16,8 @@ export 'widgets/spring_sheet.dart'
 export 'widgets/live_stat.dart'
     show LiveStat, LiveStatVariant, LiveStatTrend;
 
+export 'widgets/expandable_stats_card.dart'
+    show ExpandableStatsCard, StatsCardItem;
+
 export 'widgets/map_float_button.dart'
     show MapFloatButton;

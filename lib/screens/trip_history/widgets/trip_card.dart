@@ -1,11 +1,13 @@
 // lib/screens/trip_history/widgets/trip_card.dart
 
 import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/shadows.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/models/trip.dart';
+import 'package:car_tracker/screens/trip_details/trip_details_screen.dart';
 import 'package:flutter/material.dart';
 
 /// A single trip row for the Trip History list.
@@ -30,8 +32,15 @@ class TripCard extends StatelessWidget {
         elevation: 0,
         child: InkWell(
           borderRadius: AppRadii.cardBR,
+          // Pushes onto the existing Navigator, so the shell stays mounted
+          // beneath and popping returns to the Trips tab unchanged.
           onTap: () {
-            // Navigation placeholder
+            triggerHaptic(HapticType.lightImpact);
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => TripDetailsScreen(trip: trip),
+              ),
+            );
           },
           child: Container(
             decoration: BoxDecoration(

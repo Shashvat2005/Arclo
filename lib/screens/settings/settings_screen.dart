@@ -345,9 +345,24 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
         if (id != null) await repo.deleteVehicle(id);
       case _VehicleAction.save:
         if (isEditing) {
-          await repo.updateVehicle(vehicle.copyWith(name: result.name));
+          await repo.updateVehicle(
+            vehicle.copyWith(
+              name: result.name,
+              fuelEconomy: result.fuelEconomy,
+              fuelPricePerLitre: result.fuelPrice,
+              // Blank input clears the value rather than keeping the old one.
+              clearFuelEconomy: result.fuelEconomy == null,
+              clearFuelPrice: result.fuelPrice == null,
+            ),
+          );
         } else {
-          await repo.addVehicle(Vehicle(name: result.name));
+          await repo.addVehicle(
+            Vehicle(
+              name: result.name,
+              fuelEconomy: result.fuelEconomy,
+              fuelPricePerLitre: result.fuelPrice,
+            ),
+          );
         }
     }
 
@@ -393,10 +408,19 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
 enum _VehicleAction { save, delete }
 
 class _VehicleDialogResult {
-  const _VehicleDialogResult(this.action, this.name);
+  const _VehicleDialogResult(
+    this.action,
+    this.name, {
+    this.fuelEconomy,
+    this.fuelPrice,
+  });
 
   final _VehicleAction action;
   final String name;
+
+  /// Null means the user left the field blank, which clears any stored value.
+  final double? fuelEconomy;
+  final double? fuelPrice;
 }
 
 /// Add/edit vehicle prompt. Owns its text controller so it is disposed with the
@@ -412,6 +436,8 @@ class _VehicleDialog extends StatefulWidget {
 
 class _VehicleDialogState extends State<_VehicleDialog> {
   late final TextEditingController _controller;
+  late final TextEditingController _economyController;
+  late final TextEditingController _priceController;
 
   bool get _isEditing => widget.vehicle != null;
 
@@ -419,18 +445,99 @@ class _VehicleDialogState extends State<_VehicleDialog> {
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.vehicle?.name ?? '');
+    _economyController = TextEditingController(
+      text: _initialNumber(widget.vehicle?.fuelEconomy),
+    );
+    _priceController = TextEditingController(
+      text: _initialNumber(widget.vehicle?.fuelPricePerLitre),
+    );
+  }
+
+  static String _initialNumber(double? value) {
+    if (value == null || !value.isFinite) return '';
+    return value == value.roundToDouble()
+        ? value.toStringAsFixed(0)
+        : value.toString();
+  }
+
+  /// Blank or unparseable input becomes null, which clears the stored value
+  /// and makes Trip Details report fuel as unavailable rather than guessing.
+  static double? _parsePositive(TextEditingController controller) {
+    final text = controller.text.trim();
+    if (text.isEmpty) return null;
+    final value = double.tryParse(text.replaceAll(',', '.'));
+    if (value == null || !value.isFinite || value <= 0) return null;
+    return value;
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _economyController.dispose();
+    _priceController.dispose();
     super.dispose();
   }
 
   void _submit() {
     final name = _controller.text.trim();
     if (name.isEmpty) return;
-    Navigator.pop(context, _VehicleDialogResult(_VehicleAction.save, name));
+    Navigator.pop(
+      context,
+      _VehicleDialogResult(
+        _VehicleAction.save,
+        name,
+        fuelEconomy: _parsePositive(_economyController),
+        fuelPrice: _parsePositive(_priceController),
+      ),
+    );
+  }
+
+  Widget _field({
+    required AppColorsData colors,
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    bool autofocus = false,
+    bool capitalize = false,
+    bool numeric = false,
+  }) {
+    return TextField(
+      controller: controller,
+      autofocus: autofocus,
+      textCapitalization: capitalize
+          ? TextCapitalization.words
+          : TextCapitalization.none,
+      keyboardType: numeric
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : TextInputType.text,
+      textInputAction: TextInputAction.done,
+      style: AppTypography.bodyMedium.copyWith(color: colors.textPrimary),
+      onSubmitted: (_) => _submit(),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: AppTypography.bodySmall.copyWith(
+          color: colors.textSecondary,
+        ),
+        hintText: hint,
+        hintStyle: AppTypography.bodyMedium.copyWith(
+          color: colors.textTertiary,
+        ),
+        filled: true,
+        fillColor: colors.surfaceHover,
+        border: const OutlineInputBorder(
+          borderRadius: AppRadii.inputBR,
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: AppRadii.inputBR,
+          borderSide: BorderSide(color: colors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: AppRadii.inputBR,
+          borderSide: BorderSide(color: colors.brand, width: 1.5),
+        ),
+      ),
+    );
   }
 
   @override
@@ -444,36 +551,51 @@ class _VehicleDialogState extends State<_VehicleDialog> {
         _isEditing ? 'Edit Vehicle' : 'Add Vehicle',
         style: AppTypography.headlineSmall.copyWith(color: colors.textPrimary),
       ),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        textCapitalization: TextCapitalization.words,
-        textInputAction: TextInputAction.done,
-        style: AppTypography.bodyMedium.copyWith(color: colors.textPrimary),
-        onSubmitted: (_) => _submit(),
-        decoration: InputDecoration(
-          labelText: 'Vehicle Name',
-          labelStyle: AppTypography.bodySmall.copyWith(
-            color: colors.textSecondary,
-          ),
-          hintText: 'e.g., Toyota Camry, Honda Civic',
-          hintStyle: AppTypography.bodyMedium.copyWith(
-            color: colors.textTertiary,
-          ),
-          filled: true,
-          fillColor: colors.surfaceHover,
-          border: const OutlineInputBorder(
-            borderRadius: AppRadii.inputBR,
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: AppRadii.inputBR,
-            borderSide: BorderSide(color: colors.border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: AppRadii.inputBR,
-            borderSide: BorderSide(color: colors.brand, width: 1.5),
-          ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _field(
+              colors: colors,
+              controller: _controller,
+              label: 'Vehicle Name',
+              hint: 'e.g., Toyota Camry, Honda Civic',
+              autofocus: true,
+              capitalize: true,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'FUEL (OPTIONAL)',
+              style: AppTypography.overline.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.tight),
+            Text(
+              'Used only to estimate fuel use in Trip Details. Leave blank to '
+              'keep fuel figures unavailable.',
+              style: AppTypography.bodySmall.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.buttonCardGap),
+            _field(
+              colors: colors,
+              controller: _economyController,
+              label: 'Fuel economy (L/100 km)',
+              hint: 'e.g., 7.5',
+              numeric: true,
+            ),
+            const SizedBox(height: AppSpacing.buttonCardGap),
+            _field(
+              colors: colors,
+              controller: _priceController,
+              label: 'Fuel price (per litre)',
+              hint: 'e.g., 3.05',
+              numeric: true,
+            ),
+          ],
         ),
       ),
       actions: [

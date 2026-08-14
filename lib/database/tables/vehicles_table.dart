@@ -7,7 +7,9 @@ class VehiclesTable {
       '''
     CREATE TABLE ${DatabaseConstants.vehiclesTable} (
       ${DatabaseConstants.vehicleId} INTEGER PRIMARY KEY AUTOINCREMENT,
-      ${DatabaseConstants.vehicleName} TEXT NOT NULL
+      ${DatabaseConstants.vehicleName} TEXT NOT NULL,
+      ${DatabaseConstants.vehicleFuelEconomy} REAL,
+      ${DatabaseConstants.vehicleFuelPrice} REAL
     );
   ''';
 }

@@ -1,0 +1,1000 @@
+import 'package:car_tracker/database/dao/vehicle_dao.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/trip.dart';
+import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/repository/trip_repository.dart';
+import 'package:car_tracker/database/dao/trip_dao.dart';
+import 'package:car_tracker/repository/vehicle_repository.dart';
+import 'package:car_tracker/screens/trip_details/trip_map_screen.dart';
+import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_detail_hero.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_line_chart.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_route_map.dart';
+import 'package:car_tracker/services/trip/trip_analyzer.dart';
+import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:flutter/material.dart';
+
+/// X-axis basis shared by the speed and elevation charts.
+enum ChartAxis { distance, time }
+
+/// What the elevation section plots.
+enum ElevationMode { elevation, gradient }
+
+class TripDetailsScreen extends StatefulWidget {
+  const TripDetailsScreen({super.key, required this.trip});
+
+  final Trip trip;
+
+  @override
+  State<TripDetailsScreen> createState() => _TripDetailsScreenState();
+}
+
+class _TripDetailsScreenState extends State<TripDetailsScreen> {
+  /// Analysis is computed once when the route loads and then held, so no
+  /// statistics run during build.
+  TripAnalysis? _analysis;
+  List<LocationPoint> _route = const [];
+  bool _loading = true;
+  Object? _error;
+
+  RouteLayer _routeLayer = RouteLayer.filtered;
+  ChartAxis _speedAxis = ChartAxis.distance;
+  ChartAxis _elevationAxis = ChartAxis.distance;
+  ElevationMode _elevationMode = ElevationMode.elevation;
+
+  /// Cap on plotted vertices. Long drives are downsampled to this before paint.
+  static const int _maxChartPoints = 240;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final tripId = widget.trip.id;
+
+    try {
+      final route = tripId == null
+          ? <LocationPoint>[]
+          : await TripService.instance.getRoute(tripId);
+
+      final vehicleRepo = VehicleRepository(VehicleDao());
+      final vehicle = await vehicleRepo.getVehicle(widget.trip.vehicleId);
+
+      // Lifetime context for the vehicle section.
+      final vehicleTrips = vehicle == null
+          ? <Trip>[]
+          : await TripRepository(
+              TripDao(),
+            ).getTripsForVehicle(widget.trip.vehicleId);
+
+      if (!mounted) return;
+
+      setState(() {
+        _route = route;
+        _analysis = const TripAnalyzer().analyze(
+          trip: widget.trip,
+          route: route,
+          vehicle: vehicle,
+          vehicleTrips: vehicleTrips,
+        );
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Scaffold(
+      backgroundColor: colors.background,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _DetailHeader(trip: widget.trip, analysis: _analysis),
+            Expanded(child: _buildBody(colors)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(AppColorsData colors) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: DetailUnavailable(
+            icon: Icons.error_outline_rounded,
+            message: 'Could not load this trip: $_error',
+          ),
+        ),
+      );
+    }
+
+    final analysis = _analysis;
+    if (analysis == null) return const SizedBox.shrink();
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: TripDetailHero(analysis: analysis),
+        ),
+        _buildOverview(analysis),
+        if (analysis.hasRoute) _buildMap(analysis),
+        if (analysis.hasChartableData) _buildSpeedSection(analysis),
+        if (analysis.hasChartableData) _buildElevationSection(analysis),
+        _buildClimbSection(analysis),
+        if (analysis.stops.count > 0) _buildStopsSection(analysis),
+        _buildGpsSection(analysis),
+        _buildVehicleSection(analysis),
+      ],
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Overview
+  // ───────────────────────────────────────────────────────────────
+
+  Widget _buildOverview(TripAnalysis analysis) {
+    final trip = widget.trip;
+    final start = trip.startTime;
+    final end = trip.endTime;
+
+    return DetailSection(
+      title: 'Overview',
+      child: Column(
+        children: [
+          DetailMetricRow(
+            label: 'Date',
+            value: start == null
+                ? TripDetailFormat.unavailable
+                : TripDetailFormat.fullDate(start),
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Start time',
+            value: start == null
+                ? TripDetailFormat.unavailable
+                : TripDetailFormat.time(start),
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'End time',
+            value: end == null
+                ? TripDetailFormat.unavailable
+                : TripDetailFormat.time(end),
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Elapsed duration',
+            value: TripDetailFormat.duration(analysis.elapsedDuration),
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Recording duration',
+            value: TripDetailFormat.duration(analysis.recordingDuration),
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Moving duration',
+            value: TripDetailFormat.duration(analysis.movingDuration),
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Stopped duration',
+            value: TripDetailFormat.duration(analysis.stoppedDuration),
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Recorded points',
+            value: TripDetailFormat.count(analysis.pointCount),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Map
+  // ───────────────────────────────────────────────────────────────
+
+  /// Opens the route full screen. Passes the already-loaded points and the
+  /// currently selected layer straight through, so nothing is recalculated.
+  void _openFullScreenMap({
+    required List<LocationPoint> filtered,
+    required RouteLayer layer,
+    required TripAnalysis analysis,
+  }) {
+    triggerHaptic(HapticType.lightImpact);
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TripMapScreen(
+          rawPoints: _route,
+          filteredPoints: filtered,
+          layer: layer,
+          analysis: analysis,
+          title: widget.trip.name.trim().isNotEmpty
+              ? widget.trip.name.trim()
+              : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMap(TripAnalysis analysis) {
+    final filtered = _route.where((p) => p.isFiltered == 0).toList();
+
+    // Recording persists only the fixes the filter accepted, so for trips
+    // captured by the current pipeline the two tracks are the same points.
+    // Offering a Raw/Filtered switch there would imply a comparison the data
+    // cannot make, so the control only appears when the sets genuinely differ.
+    final hasDistinctTracks =
+        filtered.isNotEmpty && filtered.length != _route.length;
+    final layer = hasDistinctTracks ? _routeLayer : RouteLayer.filtered;
+
+    return DetailSection(
+      title: 'Route',
+      padded: false,
+      trailing: hasDistinctTracks
+          ? DetailSegmentedControl<RouteLayer>(
+              values: const [
+                RouteLayer.filtered,
+                RouteLayer.raw,
+                RouteLayer.both,
+              ],
+              labels: const ['Filtered', 'Raw', 'Both'],
+              selected: _routeLayer,
+              onChanged: (value) {
+                triggerHaptic(HapticType.selectionClick);
+                setState(() => _routeLayer = value);
+              },
+            )
+          : null,
+      child: Column(
+        children: [
+          TripRouteMap(
+            rawPoints: _route,
+            filteredPoints: filtered.isEmpty ? _route : filtered,
+            layer: layer,
+            cornerAction: MapCornerAction(
+              icon: Icons.crop_free_rounded,
+              tooltip: 'Open full-screen map',
+              semanticLabel: 'Open full-screen map',
+              onPressed: () => _openFullScreenMap(
+                filtered: filtered.isEmpty ? _route : filtered,
+                layer: layer,
+                analysis: analysis,
+              ),
+            ),
+          ),
+          RouteMapLegend(layer: layer),
+          if (!hasDistinctTracks)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.buttonCardGap,
+                0,
+                AppSpacing.buttonCardGap,
+                AppSpacing.buttonCardGap,
+              ),
+              child: DetailUnavailable(
+                message:
+                    'Raw and filtered tracks are identical: only accepted fixes '
+                    'are stored, so there are no rejected points to compare.',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Charts
+  // ───────────────────────────────────────────────────────────────
+
+  /// Long trips switch the time axis from minutes to hours so tick labels stay
+  /// short instead of running to "180", "210", "240".
+  bool _useHours(TripAnalysis analysis) =>
+      analysis.recordingDuration.inMinutes >= 100;
+
+  ({double divisor, String unit}) _timeAxis(TripAnalysis analysis) =>
+      _useHours(analysis)
+      ? (divisor: 3600.0, unit: 'h')
+      : (divisor: 60.0, unit: 'min');
+
+  /// Converts a sample's position to the current x axis, in display units.
+  double _xValue(TripSample sample, ChartAxis axis, double timeDivisor) {
+    return axis == ChartAxis.distance
+        ? sample.cumulativeDistance / 1000.0
+        : sample.elapsedSeconds / timeDivisor;
+  }
+
+  String _xPointLabel(TripSample sample, ChartAxis axis) {
+    return axis == ChartAxis.distance
+        ? '${(sample.cumulativeDistance / 1000.0).toStringAsFixed(1)} km'
+        : TripDetailFormat.clock(
+            Duration(seconds: sample.elapsedSeconds.round()),
+          );
+  }
+
+  ChartSeries _buildSeries({
+    required TripAnalysis analysis,
+    required ChartAxis axis,
+    required double Function(TripSample) valueOf,
+    required String unit,
+  }) {
+    final time = _timeAxis(analysis);
+    final points = <ChartPoint>[];
+
+    for (final sample in analysis.samples) {
+      final value = valueOf(sample);
+      if (!value.isFinite) continue;
+
+      final x = _xValue(sample, axis, time.divisor);
+      if (!x.isFinite) continue;
+
+      points.add(
+        ChartPoint(x: x, y: value, label: _xPointLabel(sample, axis)),
+      );
+    }
+
+    return ChartSeries(
+      points: ChartSeries.downsample(points, _maxChartPoints),
+      unit: unit,
+      xUnit: axis == ChartAxis.distance ? 'km' : time.unit,
+      xLabel: axis == ChartAxis.distance ? 'Distance' : 'Time',
+    );
+  }
+
+  Widget _buildAxisControl(ChartAxis value, ValueChanged<ChartAxis> onChanged) {
+    return DetailSegmentedControl<ChartAxis>(
+      values: const [ChartAxis.distance, ChartAxis.time],
+      labels: const ['Distance', 'Time'],
+      selected: value,
+      onChanged: (next) {
+        triggerHaptic(HapticType.selectionClick);
+        onChanged(next);
+      },
+    );
+  }
+
+  Widget _buildSpeedSection(TripAnalysis analysis) {
+    final colors = AppColors.of(context);
+
+    final series = _buildSeries(
+      analysis: analysis,
+      axis: _speedAxis,
+      valueOf: (s) => s.speed * 3.6,
+      unit: 'km/h',
+    );
+
+    return DetailSection(
+      title: 'Speed',
+      subtitle: 'Tap or drag the chart to inspect',
+      trailing: _buildAxisControl(
+        _speedAxis,
+        (value) => setState(() => _speedAxis = value),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TripLineChart(
+            series: series,
+            lineColor: colors.brand,
+            showMovingAverage: true,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Median speed',
+            value: TripDetailFormat.speedValue(analysis.speed.median),
+            unit: 'km/h',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: '85th percentile',
+            value: TripDetailFormat.speedValue(analysis.speed.percentile85),
+            unit: 'km/h',
+            source: MetricSource.calculated,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildElevationSection(TripAnalysis analysis) {
+    final colors = AppColors.of(context);
+    final isGradient = _elevationMode == ElevationMode.gradient;
+
+    if (!analysis.elevation.isReliable) {
+      return const DetailSection(
+        title: 'Elevation',
+        child: DetailUnavailable(
+          message:
+              'Not enough points to build a reliable elevation profile for this trip.',
+        ),
+      );
+    }
+
+    final series = isGradient
+        ? _buildGradientSeries(analysis)
+        : _buildSeries(
+            analysis: analysis,
+            axis: _elevationAxis,
+            valueOf: (s) => s.smoothedAltitude,
+            unit: 'm',
+          );
+
+    return DetailSection(
+      title: 'Elevation',
+      subtitle: isGradient
+          ? 'Grade smoothed over ${TripAnalyzer.minGradientDistance.round()} m segments'
+          : 'Altitude smoothed to suppress GPS noise',
+      trailing: _buildAxisControl(
+        _elevationAxis,
+        (value) => setState(() => _elevationAxis = value),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (analysis.gradient.isReliable)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.buttonCardGap),
+              child: DetailSegmentedControl<ElevationMode>(
+                values: const [
+                  ElevationMode.elevation,
+                  ElevationMode.gradient,
+                ],
+                labels: const ['Elevation', 'Gradient'],
+                selected: _elevationMode,
+                onChanged: (value) {
+                  triggerHaptic(HapticType.selectionClick);
+                  setState(() => _elevationMode = value);
+                },
+              ),
+            ),
+          TripLineChart(
+            series: series,
+            lineColor: isGradient ? colors.warning : colors.success,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Start elevation',
+            value: TripDetailFormat.metres(analysis.elevation.start),
+            unit: 'm',
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'End elevation',
+            value: TripDetailFormat.metres(analysis.elevation.end),
+            unit: 'm',
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Minimum',
+            value: TripDetailFormat.metres(analysis.elevation.min),
+            unit: 'm',
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Maximum',
+            value: TripDetailFormat.metres(analysis.elevation.max),
+            unit: 'm',
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Net change',
+            value: TripDetailFormat.signedMetres(analysis.elevation.net),
+            unit: 'm',
+            source: MetricSource.calculated,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Per-segment grade, computed off the smoothed altitude series.
+  ChartSeries _buildGradientSeries(TripAnalysis analysis) {
+    final samples = analysis.samples;
+    final time = _timeAxis(analysis);
+    final points = <ChartPoint>[];
+
+    var anchor = 0;
+    for (var i = 1; i < samples.length; i++) {
+      final run =
+          samples[i].cumulativeDistance - samples[anchor].cumulativeDistance;
+      if (run < TripAnalyzer.minGradientDistance) continue;
+
+      final rise =
+          samples[i].smoothedAltitude - samples[anchor].smoothedAltitude;
+      final grade = (rise / run) * 100;
+      anchor = i;
+
+      if (!grade.isFinite ||
+          grade.abs() > TripAnalyzer.maxPlausibleGradient) {
+        continue;
+      }
+
+      final x = _xValue(samples[i], _elevationAxis, time.divisor);
+      if (!x.isFinite) continue;
+
+      points.add(
+        ChartPoint(
+          x: x,
+          y: grade,
+          label: _xPointLabel(samples[i], _elevationAxis),
+        ),
+      );
+    }
+
+    return ChartSeries(
+      points: ChartSeries.downsample(points, _maxChartPoints),
+      unit: '%',
+      xUnit: _elevationAxis == ChartAxis.distance ? 'km' : time.unit,
+      xLabel: _elevationAxis == ChartAxis.distance ? 'Distance' : 'Time',
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Climb / descent
+  // ───────────────────────────────────────────────────────────────
+
+  Widget _buildClimbSection(TripAnalysis analysis) {
+    final colors = AppColors.of(context);
+    final elevation = analysis.elevation;
+    final gradient = analysis.gradient;
+
+    if (!elevation.isReliable) {
+      return const DetailSection(
+        title: 'Climb & descent',
+        child: DetailUnavailable(
+          message: 'Too few points to separate real climbs from GPS drift.',
+        ),
+      );
+    }
+
+    return DetailSection(
+      title: 'Climb & descent',
+      child: Column(
+        children: [
+          DetailMetricRow(
+            label: 'Total ascent',
+            value: TripDetailFormat.metres(elevation.ascent),
+            unit: 'm',
+            source: MetricSource.calculated,
+            valueColor: colors.success,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Total descent',
+            value: TripDetailFormat.metres(elevation.descent),
+            unit: 'm',
+            source: MetricSource.calculated,
+            valueColor: colors.error,
+          ),
+          const DetailDivider(),
+          if (gradient.isReliable) ...[
+            DetailMetricRow(
+              label: 'Max uphill grade',
+              value: TripDetailFormat.percent(gradient.maxUphill),
+              unit: '%',
+              source: MetricSource.calculated,
+            ),
+            const DetailDivider(),
+            DetailMetricRow(
+              label: 'Max downhill grade',
+              value: TripDetailFormat.percent(gradient.maxDownhill),
+              unit: '%',
+              source: MetricSource.calculated,
+            ),
+            const DetailDivider(),
+            DetailMetricRow(
+              label: 'Avg uphill grade',
+              value: TripDetailFormat.percent(gradient.averageUphill),
+              unit: '%',
+              source: MetricSource.calculated,
+            ),
+            const DetailDivider(),
+            DetailMetricRow(
+              label: 'Avg downhill grade',
+              value: TripDetailFormat.percent(gradient.averageDownhill),
+              unit: '%',
+              source: MetricSource.calculated,
+            ),
+          ] else
+            const DetailUnavailable(
+              message:
+                  'No segment was long enough to measure a trustworthy gradient.',
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Stops
+  // ───────────────────────────────────────────────────────────────
+
+  Widget _buildStopsSection(TripAnalysis analysis) {
+    final stops = analysis.stops;
+
+    return DetailSection(
+      title: 'Stops',
+      subtitle:
+          'Pauses of at least ${TripAnalyzer.minStopDuration.inSeconds} seconds',
+      child: Column(
+        children: [
+          DetailMetricRow(
+            label: 'Stop count',
+            value: TripDetailFormat.count(stops.count),
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Total stopped',
+            value: TripDetailFormat.duration(stops.totalStopped),
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Longest stop',
+            value: TripDetailFormat.duration(stops.longest),
+            source: MetricSource.calculated,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // GPS quality
+  // ───────────────────────────────────────────────────────────────
+
+  Widget _buildGpsSection(TripAnalysis analysis) {
+    final gps = analysis.gps;
+
+    if (gps.storedPoints == 0) {
+      return const DetailSection(
+        title: 'GPS quality',
+        child: DetailUnavailable(message: 'No points were stored for this trip.'),
+      );
+    }
+
+    return DetailSection(
+      title: 'GPS quality',
+      child: Column(
+        children: [
+          DetailMetricRow(
+            label: 'Stored points',
+            value: TripDetailFormat.count(gps.storedPoints),
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Average accuracy',
+            value: TripDetailFormat.metres(gps.averageAccuracy, decimals: 1),
+            unit: 'm',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Best accuracy',
+            value: TripDetailFormat.metres(gps.bestAccuracy, decimals: 1),
+            unit: 'm',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Worst accuracy',
+            value: TripDetailFormat.metres(gps.worstAccuracy, decimals: 1),
+            unit: 'm',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          if (gps.averageVerticalAccuracy != null)
+            DetailMetricRow(
+              label: 'Avg vertical accuracy',
+              value: TripDetailFormat.metres(
+                gps.averageVerticalAccuracy!,
+                decimals: 1,
+              ),
+              unit: 'm',
+              source: MetricSource.calculated,
+            )
+          else
+            const DetailUnavailable(
+              message: 'This device did not report vertical accuracy.',
+            ),
+          const DetailDivider(),
+          const Padding(
+            padding: EdgeInsets.only(top: AppSpacing.buttonCardGap),
+            child: DetailUnavailable(
+              message:
+                  'Rejected points are not retained: recording stores only the '
+                  'fixes the filter accepted, so rejection counts and retention '
+                  'cannot be reported for past trips.',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Vehicle
+  // ───────────────────────────────────────────────────────────────
+
+  Widget _buildVehicleSection(TripAnalysis analysis) {
+    final vehicle = analysis.vehicle;
+
+    if (vehicle == null) {
+      return const DetailSection(
+        title: 'Vehicle',
+        child: DetailUnavailable(
+          message: 'The vehicle for this trip is no longer available.',
+        ),
+      );
+    }
+
+    return DetailSection(
+      title: 'Vehicle',
+      subtitle: vehicle.vehicle.name,
+      child: Column(
+        children: [
+          DetailMetricRow(
+            label: 'Distance this trip',
+            value: TripDetailFormat.distanceValue(analysis.totalDistance),
+            unit: 'km',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Lifetime distance',
+            value: TripDetailFormat.distanceValue(vehicle.lifetimeDistance),
+            unit: 'km',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Total trips',
+            value: TripDetailFormat.count(vehicle.tripCount),
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Lifetime driving time',
+            value: TripDetailFormat.duration(vehicle.lifetimeDrivingTime),
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Average trip distance',
+            value: TripDetailFormat.distanceValue(vehicle.averageTripDistance),
+            unit: 'km',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Longest trip',
+            value: TripDetailFormat.distanceValue(
+              vehicle.longestTripDistance,
+            ),
+            unit: 'km',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Lifetime average speed',
+            value: TripDetailFormat.speedValue(vehicle.lifetimeAverageSpeed),
+            unit: 'km/h',
+            source: MetricSource.calculated,
+          ),
+          const DetailDivider(),
+          _buildFuel(vehicle),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFuel(VehicleAnalysis vehicle) {
+    if (!vehicle.hasFuelEconomy) {
+      return const Padding(
+        padding: EdgeInsets.only(top: AppSpacing.buttonCardGap),
+        child: DetailUnavailable(
+          icon: Icons.local_gas_station_outlined,
+          message:
+              'Fuel data not available. Add a fuel economy for this vehicle in '
+              'Settings to see estimated consumption.',
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        DetailMetricRow(
+          label: 'Fuel this trip',
+          value: TripDetailFormat.litres(vehicle.tripFuelLitres!),
+          unit: 'L',
+          source: MetricSource.estimated,
+        ),
+        const DetailDivider(),
+        DetailMetricRow(
+          label: 'Lifetime fuel',
+          value: TripDetailFormat.litres(vehicle.lifetimeFuelLitres!),
+          unit: 'L',
+          source: MetricSource.estimated,
+        ),
+        const DetailDivider(),
+        if (vehicle.hasFuelCost) ...[
+          DetailMetricRow(
+            label: 'Fuel cost this trip',
+            value: TripDetailFormat.currency(vehicle.tripFuelCost!),
+            source: MetricSource.estimated,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Lifetime fuel cost',
+            value: TripDetailFormat.currency(vehicle.lifetimeFuelCost!),
+            source: MetricSource.estimated,
+          ),
+        ] else
+          const Padding(
+            padding: EdgeInsets.only(top: AppSpacing.buttonCardGap),
+            child: DetailUnavailable(
+              icon: Icons.payments_outlined,
+              message:
+                  'Fuel cost not available. Add a fuel price for this vehicle '
+                  'in Settings.',
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Back control plus trip identity. Stays pinned while the body scrolls.
+class _DetailHeader extends StatelessWidget {
+  const _DetailHeader({required this.trip, required this.analysis});
+
+  final Trip trip;
+  final TripAnalysis? analysis;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final start = trip.startTime ?? trip.createdAt;
+    final end = trip.endTime;
+
+    final title = trip.name.trim().isNotEmpty
+        ? trip.name.trim()
+        : TripDetailFormat.fullDate(start);
+
+    final timeRange = end != null
+        ? '${TripDetailFormat.time(start)} – ${TripDetailFormat.time(end)}'
+        : TripDetailFormat.time(start);
+
+    final vehicleName = analysis?.vehicle?.vehicle.name;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.tight,
+        AppSpacing.tight,
+        AppSpacing.md,
+        AppSpacing.buttonCardGap,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SpringIconButton(
+            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+            iconSize: AppSpacing.iconSm,
+            tooltip: 'Back to Trips',
+            semanticLabel: 'Back to Trips',
+            showBackground: false,
+            hapticType: HapticType.lightImpact,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: AppTypography.headlineLarge.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${TripDetailFormat.fullDate(start)} · $timeRange',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+                if (vehicleName != null) ...[
+                  const SizedBox(height: AppSpacing.tight),
+                  _VehicleChip(name: vehicleName),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VehicleChip extends StatelessWidget {
+  const _VehicleChip({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.tight,
+        vertical: 3,
+      ),
+      decoration: BoxDecoration(
+        color: colors.brandSoft,
+        borderRadius: AppRadii.chipBR,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.directions_car_rounded,
+            size: AppSpacing.iconXs,
+            color: colors.brand,
+          ),
+          const SizedBox(width: AppSpacing.xs + 2),
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.labelSmall.copyWith(color: colors.brand),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
