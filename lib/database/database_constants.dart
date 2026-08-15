@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 4;
+  static const int databaseVersion = 5;
 
   // ===========================
   // Table Names
@@ -86,6 +86,32 @@ class DatabaseConstants {
 
   /// Optional, user-configured. Currency units per litre.
   static const String vehicleFuelPrice = "fuelPricePerLitre";
+
+  // Identity
+  static const String vehicleMake = "make";
+  static const String vehicleModel = "model";
+  static const String vehicleVariant = "variant";
+  static const String vehicleModelYear = "modelYear";
+  static const String vehicleRegistration = "registration";
+  static const String vehicleColor = "color";
+
+  // Specifications. Stored as enum names so the values stay readable in the
+  // database and unknown values degrade to null rather than corrupting a row.
+  static const String vehicleFuelType = "fuelType";
+  static const String vehicleTransmission = "transmission";
+  static const String vehicleDriveType = "driveType";
+
+  /// Display unit only. [vehicleFuelEconomy] is always stored as L/100 km.
+  static const String vehicleFuelEconomyUnit = "fuelEconomyUnit";
+
+  /// Litres.
+  static const String vehicleTankCapacity = "tankCapacity";
+
+  /// Kilometres. Optional context; never used for trip distance.
+  static const String vehicleOdometer = "odometer";
+
+  /// 0 or 1. Uniqueness is enforced in the DAO transaction, not the schema.
+  static const String vehicleIsDefault = "isDefault";
 
   // ===========================
   // Location Point Columns

@@ -19,6 +19,46 @@ class DatabaseMigrations {
     if (oldVersion < 4) {
       await _migrationV4(db);
     }
+
+    if (oldVersion < 5) {
+      await _migrationV5(db);
+    }
+  }
+
+  /// Expands vehicles into a full profile.
+  ///
+  /// Every new column is nullable except isDefault, which defaults to 0, so
+  /// existing vehicles keep their name and fuel settings and simply report the
+  /// new fields as unset. fuelEconomy keeps its existing meaning (L/100 km);
+  /// the new unit column only affects how it is displayed.
+  static Future<void> _migrationV5(Database db) async {
+    const columns = <String, String>{
+      DatabaseConstants.vehicleMake: 'TEXT',
+      DatabaseConstants.vehicleModel: 'TEXT',
+      DatabaseConstants.vehicleVariant: 'TEXT',
+      DatabaseConstants.vehicleModelYear: 'INTEGER',
+      DatabaseConstants.vehicleRegistration: 'TEXT',
+      DatabaseConstants.vehicleColor: 'TEXT',
+      DatabaseConstants.vehicleFuelType: 'TEXT',
+      DatabaseConstants.vehicleTransmission: 'TEXT',
+      DatabaseConstants.vehicleDriveType: 'TEXT',
+      DatabaseConstants.vehicleFuelEconomyUnit: 'TEXT',
+      DatabaseConstants.vehicleTankCapacity: 'REAL',
+      DatabaseConstants.vehicleOdometer: 'REAL',
+    };
+
+    for (final entry in columns.entries) {
+      await db.execute(
+        'ALTER TABLE ${DatabaseConstants.vehiclesTable} '
+        'ADD COLUMN ${entry.key} ${entry.value};',
+      );
+    }
+
+    await db.execute(
+      'ALTER TABLE ${DatabaseConstants.vehiclesTable} '
+      'ADD COLUMN ${DatabaseConstants.vehicleIsDefault} INTEGER NOT NULL '
+      'DEFAULT 0;',
+    );
   }
 
   static Future<void> _migrationV2(Database db) async {

@@ -223,6 +223,8 @@ class VehicleAnalysis {
     required this.lifetimeFuelLitres,
     required this.tripFuelCost,
     required this.lifetimeFuelCost,
+    this.topSpeed,
+    this.highestElevation,
   });
 
   final Vehicle vehicle;
@@ -243,6 +245,17 @@ class VehicleAnalysis {
   /// Null when the vehicle has no configured fuel price.
   final double? tripFuelCost;
   final double? lifetimeFuelCost;
+
+  /// Fastest speed across all this vehicle's trips, m/s. Null when no trip
+  /// recorded one.
+  final double? topSpeed;
+
+  /// Highest elevation across all this vehicle's trips, metres. Null when no
+  /// trip recorded one.
+  final double? highestElevation;
+
+  /// True once at least one trip has been recorded for this vehicle.
+  bool get hasTrips => tripCount > 0;
 
   double get averageTripDistance =>
       tripCount == 0 ? 0 : lifetimeDistance / tripCount;

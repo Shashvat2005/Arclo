@@ -5,14 +5,13 @@ import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/vehicle.dart';
-import 'package:car_tracker/repository/vehicle_repository.dart';
-import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
 import 'package:car_tracker/screens/home/widgets/vehicle/vehicle_select_dialog.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
+import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:flutter/material.dart';
@@ -270,16 +269,22 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// Asks which vehicle to record with.
+  ///
+  /// Returns null when the user cancels, which [_startTracking] already treats
+  /// as "do not start". The sheet pre-selects the default vehicle so the usual
+  /// case is a single confirming tap.
   Future<Vehicle?> _showVehicleSelectionDialog() async {
-    final repo = VehicleRepository(VehicleDao());
-    final vehicles = await repo.getAllVehicles();
+    final service = VehicleService.instance;
+    final vehicles = await service.getVehicles();
+    final suggested = await service.suggestedVehicle();
 
     if (!mounted) return null;
 
-    return showDialog<Vehicle>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => VehicleSelectionDialog(vehicles: vehicles),
+    return showVehicleSelector(
+      context,
+      vehicles: vehicles,
+      initialSelection: suggested,
     );
   }
 

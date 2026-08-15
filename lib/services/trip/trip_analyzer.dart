@@ -4,6 +4,7 @@ import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/models/vehicle.dart';
+import 'package:car_tracker/services/vehicle/vehicle_analyzer.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -405,54 +406,17 @@ class TripAnalyzer {
   // Vehicle
   // ───────────────────────────────────────────────────────────────
 
+  /// Delegates to [VehicleAnalyzer] so vehicle numbers have one implementation
+  /// shared with the vehicle screens.
   VehicleAnalysis _analyzeVehicle({
     required Vehicle vehicle,
     required List<Trip> trips,
     required double tripDistance,
   }) {
-    var lifetimeDistance = 0.0;
-    var longest = 0.0;
-    var drivingSeconds = 0.0;
-
-    for (final trip in trips) {
-      final distance = FiniteValue.doubleValue(trip.totalDistance, min: 0);
-      lifetimeDistance += distance;
-      if (distance > longest) longest = distance;
-      drivingSeconds += FiniteValue.doubleValue(trip.movingDuration, min: 0);
-    }
-
-    // Fuel is only ever inferred from what the user configured. With no
-    // economy on the vehicle these stay null and the UI shows an empty state.
-    final economy = vehicle.fuelEconomy;
-    final price = vehicle.fuelPricePerLitre;
-
-    double? litresFor(double metres) {
-      if (economy == null || economy <= 0 || !economy.isFinite) return null;
-      return (metres / 1000.0) * (economy / 100.0);
-    }
-
-    double? costFor(double? litres) {
-      if (litres == null) return null;
-      if (price == null || price <= 0 || !price.isFinite) return null;
-      return litres * price;
-    }
-
-    final tripLitres = litresFor(tripDistance);
-    final lifetimeLitres = litresFor(lifetimeDistance);
-
-    return VehicleAnalysis(
+    return const VehicleAnalyzer().analyze(
       vehicle: vehicle,
-      tripCount: trips.length,
-      lifetimeDistance: lifetimeDistance,
-      lifetimeDrivingTime: Duration(seconds: drivingSeconds.round()),
-      longestTripDistance: longest,
-      lifetimeAverageSpeed: drivingSeconds > 0
-          ? lifetimeDistance / drivingSeconds
-          : 0,
-      tripFuelLitres: tripLitres,
-      lifetimeFuelLitres: lifetimeLitres,
-      tripFuelCost: costFor(tripLitres),
-      lifetimeFuelCost: costFor(lifetimeLitres),
+      trips: trips,
+      tripDistance: tripDistance,
     );
   }
 

@@ -9,8 +9,19 @@ import 'package:car_tracker/models/trip.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// Schema as it existed at v3, used to prove the v4 migration is non-destructive
-/// for a library that already has trips.
+/// Vehicles as they existed at v3: name plus the two fuel columns.
+const String _vehiclesTableV3 =
+    '''
+CREATE TABLE ${DatabaseConstants.vehiclesTable} (
+  ${DatabaseConstants.vehicleId} INTEGER PRIMARY KEY AUTOINCREMENT,
+  ${DatabaseConstants.vehicleName} TEXT NOT NULL,
+  ${DatabaseConstants.vehicleFuelEconomy} REAL,
+  ${DatabaseConstants.vehicleFuelPrice} REAL
+);
+''';
+
+/// Schema as it existed at v3, used to prove the later migrations are
+/// non-destructive for a library that already has trips.
 const String _tripsTableV3 =
     '''
 CREATE TABLE ${DatabaseConstants.tripsTable} (
@@ -107,7 +118,7 @@ Future<int> countRows(Database db, String table) async {
 void main() {
   sqfliteFfiInit();
 
-  group('v4 migration', () {
+  group('migration from v3', () {
     late Database db;
 
     setUp(() async {
@@ -118,7 +129,7 @@ void main() {
           version: 3,
           onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON;'),
           onCreate: (db, _) async {
-            await db.execute(VehiclesTable.createTable);
+            await db.execute(_vehiclesTableV3);
             await db.execute(_tripsTableV3);
             await db.execute(LocationPointsTable.createTable);
           },
@@ -139,7 +150,7 @@ void main() {
         DatabaseConstants.tripTotalDistance: 4321.0,
       });
 
-      await DatabaseMigrations.run(db, 3, 4);
+      await DatabaseMigrations.run(db, 3, DatabaseConstants.databaseVersion);
 
       final rows = await db.query(DatabaseConstants.tripsTable);
       expect(rows, hasLength(1));
@@ -153,7 +164,7 @@ void main() {
     });
 
     test('creates the collection tables empty', () async {
-      await DatabaseMigrations.run(db, 3, 4);
+      await DatabaseMigrations.run(db, 3, DatabaseConstants.databaseVersion);
 
       expect(await countRows(db, DatabaseConstants.collectionsTable), 0);
       expect(await countRows(db, DatabaseConstants.tripCollectionsTable), 0);
@@ -161,7 +172,7 @@ void main() {
 
     test('migrated database accepts favourites and notes', () async {
       final vehicleId = await insertVehicle(db);
-      await DatabaseMigrations.run(db, 3, 4);
+      await DatabaseMigrations.run(db, 3, DatabaseConstants.databaseVersion);
 
       final tripId = await insertTrip(
         db,
