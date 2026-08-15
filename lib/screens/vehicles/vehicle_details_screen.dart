@@ -4,12 +4,16 @@ import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/models/fuel_entry.dart';
+import 'package:car_tracker/models/odometer_reading.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_editor_screen.dart';
+import 'package:car_tracker/screens/vehicles/widgets/add_fuel_sheet.dart';
 import 'package:car_tracker/screens/vehicles/widgets/vehicle_stat_grid.dart';
+import 'package:car_tracker/services/vehicle/fuel_service.dart';
 import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 
@@ -42,6 +46,14 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   late bool _loading = widget.analysis == null;
   Object? _error;
 
+  /// Recorded fuel history, newest first. Loaded once, never in build.
+  List<FuelEntry> _fuelEntries = const [];
+  List<OdometerReading> _odometerReadings = const [];
+  double? _odometerFloor;
+
+  /// How many rows each history section shows before it gets noisy.
+  static const int _historyLimit = 5;
+
   /// True when anything changed, so Settings knows to reload on pop.
   bool _changed = false;
 
@@ -63,10 +75,22 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
           : (await service.getVehicle(id) ?? _vehicle);
       final analysis = await service.analyze(refreshed);
 
+      final fuel = FuelService.instance;
+      final entries = id == null
+          ? <FuelEntry>[]
+          : await fuel.getFuelEntries(id, limit: _historyLimit);
+      final readings = id == null
+          ? <OdometerReading>[]
+          : await fuel.getOdometerReadings(id, limit: _historyLimit);
+      final floor = id == null ? null : await fuel.currentOdometerFloor(id);
+
       if (!mounted) return;
       setState(() {
         _vehicle = refreshed;
         _analysis = analysis;
+        _fuelEntries = entries;
+        _odometerReadings = readings;
+        _odometerFloor = floor;
         _error = null;
         _loading = false;
       });
@@ -165,6 +189,8 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
         _buildLifetimeStatistics(analysis),
         _buildRecords(analysis),
         _buildFuelAndEfficiency(analysis),
+        _buildFuelLog(),
+        _buildOdometer(),
         _buildInformation(),
         _buildPreferences(),
       ],
@@ -344,6 +370,115 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               label: 'Fuel cost',
               source: MetricSource.estimated,
             ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Fuel log
+  // ───────────────────────────────────────────────────────────────
+
+  Future<void> _addFuel() async {
+    final saved = await showAddFuelSheet(
+      context,
+      vehicle: _vehicle,
+      odometerFloor: _odometerFloor,
+    );
+    if (saved != true || !mounted) return;
+
+    _changed = true;
+    await _load();
+  }
+
+  Widget _buildFuelLog() {
+    final colors = AppColors.of(context);
+
+    return DetailSection(
+      title: 'Fuel log',
+      subtitle: 'Recorded fill-ups',
+      trailing: SpringIconButton(
+        icon: const Icon(Icons.add_rounded),
+        iconSize: AppSpacing.iconSm,
+        tooltip: 'Add fuel',
+        semanticLabel: 'Add a fuel fill-up',
+        showBackground: false,
+        hapticType: HapticType.lightImpact,
+        onPressed: _addFuel,
+      ),
+      child: _fuelEntries.isEmpty
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const DetailUnavailable(
+                  icon: Icons.local_gas_station_outlined,
+                  message:
+                      'No fill-ups recorded yet. Add one to start building '
+                      'real fuel history.',
+                ),
+                const SizedBox(height: AppSpacing.buttonCardGap),
+                SpringButton(
+                  onPressed: _addFuel,
+                  label: 'Add Fuel',
+                  variant: SpringButtonVariant.secondary,
+                  leadingIcon: const Icon(Icons.add_rounded),
+                  fullWidth: true,
+                  hapticType: HapticType.lightImpact,
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                for (var i = 0; i < _fuelEntries.length; i++) ...[
+                  if (i > 0) const DetailDivider(),
+                  _FuelRow(entry: _fuelEntries[i], colors: colors),
+                ],
+              ],
+            ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Odometer
+  // ───────────────────────────────────────────────────────────────
+
+  Widget _buildOdometer() {
+    final current = _vehicle.odometer;
+    final colors = AppColors.of(context);
+
+    return DetailSection(
+      title: 'Odometer',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (current == null)
+            const DetailUnavailable(
+              message:
+                  'No reading yet. It is set when you edit the vehicle or log '
+                  'a fill-up.',
+            )
+          else
+            VehicleHeroStat(
+              stat: VehicleStat(
+                value: TripDetailFormat.metres(current, decimals: 0),
+                unit: 'km',
+                label: 'Current',
+                source: MetricSource.recorded,
+              ),
+            ),
+          if (_odometerReadings.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            const DetailDivider(),
+            const SizedBox(height: AppSpacing.tight),
+            Text(
+              'HISTORY',
+              style: AppTypography.overline.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
+            for (final reading in _odometerReadings)
+              _OdometerRow(reading: reading, colors: colors),
+          ],
         ],
       ),
     );
@@ -553,6 +688,165 @@ class _Header extends StatelessWidget {
             onPressed: onEdit,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One recorded fill-up.
+class _FuelRow extends StatelessWidget {
+  const _FuelRow({required this.entry, required this.colors});
+
+  final FuelEntry entry;
+  final AppColorsData colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = entry.effectiveTotalCost;
+
+    return Semantics(
+      label:
+          '${TripDetailFormat.fullDate(entry.recordedAt)}, '
+          '${entry.litres.toStringAsFixed(1)} litres at '
+          '${entry.odometer.toStringAsFixed(0)} kilometres'
+          '${entry.isFullTank ? ', full tank' : ''}',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.tight),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          TripDetailFormat.fullDate(entry.recordedAt),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.labelLarge.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (entry.isFullTank) ...[
+                        const SizedBox(width: AppSpacing.tight),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.successSoft,
+                            borderRadius: AppRadii.xsBR,
+                          ),
+                          child: Text(
+                            'FULL',
+                            style: AppTypography.labelSmall.copyWith(
+                              color: colors.success,
+                              fontSize: 9,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${TripDetailFormat.metres(entry.odometer, decimals: 0)} km',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.buttonCardGap),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${entry.litres.toStringAsFixed(1)} L',
+                  style: AppTypography.monoMedium.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+                if (total != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    total.toStringAsFixed(2),
+                    style: AppTypography.bodySmall.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One odometer history row, tagged with where the reading came from.
+class _OdometerRow extends StatelessWidget {
+  const _OdometerRow({required this.reading, required this.colors});
+
+  final OdometerReading reading;
+  final AppColorsData colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label:
+          '${TripDetailFormat.fullDate(reading.recordedAt)}, '
+          '${reading.reading.toStringAsFixed(0)} kilometres, '
+          '${reading.source.label}',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.tight),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                TripDetailFormat.fullDate(reading.recordedAt),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.tight),
+            Text(
+              '${TripDetailFormat.metres(reading.reading, decimals: 0)} km',
+              style: AppTypography.monoMedium.copyWith(
+                color: colors.textPrimary,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.tight),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: colors.brandSoft,
+                borderRadius: AppRadii.xsBR,
+              ),
+              child: Text(
+                reading.source.label.toUpperCase(),
+                style: AppTypography.labelSmall.copyWith(
+                  color: colors.brand,
+                  fontSize: 9,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

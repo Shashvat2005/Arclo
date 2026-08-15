@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'database_constants.dart';
 import 'tables/app_settings_table.dart';
 import 'tables/collections_table.dart';
+import 'tables/fuel_tables.dart';
 
 class DatabaseMigrations {
   DatabaseMigrations._();
@@ -23,6 +24,46 @@ class DatabaseMigrations {
     if (oldVersion < 5) {
       await _migrationV5(db);
     }
+
+    if (oldVersion < 6) {
+      await _migrationV6(db);
+    }
+  }
+
+  /// Real fuel records and odometer history.
+  ///
+  /// Purely additive: two new tables and their indexes. Nothing on Vehicles or
+  /// Trips is altered, so configured economy, price, and the current odometer
+  /// all survive untouched.
+  static Future<void> _migrationV6(Database db) async {
+    await db.execute(FuelEntriesTable.createTable);
+    await db.execute(OdometerReadingsTable.createTable);
+
+    await createFuelIndexes(db);
+  }
+
+  /// Indexes for the fuel and odometer tables.
+  ///
+  /// Shared by the migration and fresh installs so both produce the same
+  /// schema. Each is keyed by vehicle and time, which is how both are read.
+  static Future<void> createFuelIndexes(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_fuel_entry_vehicle
+      ON ${DatabaseConstants.fuelEntriesTable}
+      (
+        ${DatabaseConstants.fuelEntryVehicleId},
+        ${DatabaseConstants.fuelEntryRecordedAt}
+      );
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_odometer_reading_vehicle
+      ON ${DatabaseConstants.odometerReadingsTable}
+      (
+        ${DatabaseConstants.odometerReadingVehicleId},
+        ${DatabaseConstants.odometerReadingRecordedAt}
+      );
+    ''');
   }
 
   /// Expands vehicles into a full profile.

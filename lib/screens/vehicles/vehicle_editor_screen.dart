@@ -6,6 +6,7 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/vehicle.dart';
+import 'package:car_tracker/services/vehicle/fuel_service.dart';
 import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -116,27 +117,77 @@ class _VehicleEditorScreenState extends State<VehicleEditorScreen> {
     );
 
     final service = VehicleService.instance;
-    final ok = _isEditing
-        ? await service.updateVehicle(updated)
-        : (await service.createVehicle(updated)) != null;
+    final fuel = FuelService.instance;
+
+    // The odometer is written through FuelService so the change lands in the
+    // append-only history as a manual reading, rather than silently
+    // overwriting the vehicle's current value.
+    final enteredOdometer = VehicleService.parsePositive(
+      _fields['odometer']!.text,
+    );
+    final odometerChanged =
+        enteredOdometer != null && enteredOdometer != widget.vehicle?.odometer;
+
+    // Check the reading before writing anything. Clearing the column first and
+    // validating afterwards would lose the stored odometer on rejection.
+    if (odometerChanged && base.id != null) {
+      final floor = await fuel.currentOdometerFloor(base.id!);
+      if (floor != null && enteredOdometer < floor) {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        _showError(FuelValidationError.odometerBelowCurrent.message);
+        return;
+      }
+    }
+
+    final int? savedId;
+    if (_isEditing) {
+      // Hand the odometer column to FuelService when it changed, so the value
+      // and its history row are written together.
+      final ok = await service.updateVehicle(
+        odometerChanged ? updated.copyWith(clearOdometer: true) : updated,
+      );
+      savedId = ok ? base.id : null;
+    } else {
+      savedId = await service.createVehicle(updated);
+    }
+
+    final ok = savedId != null;
+
+    if (ok && odometerChanged) {
+      final result = await fuel.addManualOdometerReading(
+        vehicleId: savedId,
+        reading: enteredOdometer,
+      );
+
+      if (!result.isSuccess && mounted) {
+        setState(() => _saving = false);
+        _showError(result.error!.message);
+        return;
+      }
+    }
 
     if (!mounted) return;
 
     if (!ok) {
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not save vehicle', style: AppTypography.bodyMedium),
-          behavior: SnackBarBehavior.floating,
-          shape: const RoundedRectangleBorder(borderRadius: AppRadii.buttonBR),
-          margin: const EdgeInsets.all(AppSpacing.md),
-        ),
-      );
+      _showError('Could not save vehicle');
       return;
     }
 
     triggerHaptic(HapticType.success);
     Navigator.of(context).pop(true);
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message, style: AppTypography.bodyMedium),
+        behavior: SnackBarBehavior.floating,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.buttonBR),
+        margin: const EdgeInsets.all(AppSpacing.md),
+      ),
+    );
   }
 
   @override

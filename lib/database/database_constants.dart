@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 5;
+  static const int databaseVersion = 6;
 
   // ===========================
   // Table Names
@@ -18,6 +18,13 @@ class DatabaseConstants {
   /// Join table. Kept many-to-many from the start so a trip can sit in several
   /// collections without a schema change later.
   static const String tripCollectionsTable = "TripCollections";
+
+  /// One row per refuelling event.
+  static const String fuelEntriesTable = "VehicleFuelEntries";
+
+  /// Append-only odometer history. Vehicles keep their latest reading in
+  /// [vehicleOdometer]; this table records how it got there.
+  static const String odometerReadingsTable = "VehicleOdometerReadings";
 
   // ===========================
   // Trips Columns
@@ -112,6 +119,42 @@ class DatabaseConstants {
 
   /// 0 or 1. Uniqueness is enforced in the DAO transaction, not the schema.
   static const String vehicleIsDefault = "isDefault";
+
+  // ===========================
+  // Fuel Entry Columns
+  // ===========================
+
+  static const String fuelEntryId = "id";
+  static const String fuelEntryVehicleId = "vehicleId";
+  static const String fuelEntryRecordedAt = "recordedAt";
+
+  /// Kilometres on the dash at the time of the fill.
+  static const String fuelEntryOdometer = "odometer";
+
+  /// Litres dispensed.
+  static const String fuelEntryLitres = "litres";
+
+  /// Optional. Currency units per litre.
+  static const String fuelEntryPricePerLitre = "pricePerLitre";
+
+  /// Optional. Stored when supplied or derived, so a future manual-total
+  /// feature can override the derived figure without losing it.
+  static const String fuelEntryTotalCost = "totalCost";
+
+  /// 0 or 1. Needed later to compute real economy between full fills.
+  static const String fuelEntryIsFullTank = "isFullTank";
+
+  // ===========================
+  // Odometer Reading Columns
+  // ===========================
+
+  static const String odometerReadingId = "id";
+  static const String odometerReadingVehicleId = "vehicleId";
+  static const String odometerReadingValue = "reading";
+  static const String odometerReadingRecordedAt = "recordedAt";
+
+  /// Enum name: manual or fuelFill.
+  static const String odometerReadingSource = "source";
 
   // ===========================
   // Location Point Columns
