@@ -17,6 +17,14 @@ class TripRepository {
     return await _tripDao.update(trip);
   }
 
+  /// Persists changes to an existing trip.
+  ///
+  /// Same write as [finishTrip], named for metadata edits so callers do not
+  /// have to pretend they are ending a recording.
+  Future<bool> updateTrip(Trip trip) async {
+    return await _tripDao.update(trip);
+  }
+
   /// Permanently deletes a trip.
   Future<bool> deleteTrip(int tripId) async {
     return await _tripDao.delete(tripId);

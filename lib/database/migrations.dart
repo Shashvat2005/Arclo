@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'database_constants.dart';
 import 'tables/app_settings_table.dart';
+import 'tables/collections_table.dart';
 
 class DatabaseMigrations {
   DatabaseMigrations._();
@@ -39,5 +40,49 @@ class DatabaseMigrations {
     );
   }
 
-  static Future<void> _migrationV4(Database db) async {}
+  /// Trip management: favourites, notes, and collections.
+  ///
+  /// Additive only. The new trip columns carry defaults so rows written before
+  /// this migration stay valid, and the collection tables start empty, which is
+  /// the correct state for an existing library.
+  static Future<void> _migrationV4(Database db) async {
+    await db.execute(
+      'ALTER TABLE ${DatabaseConstants.tripsTable} '
+      'ADD COLUMN ${DatabaseConstants.tripIsFavorite} INTEGER NOT NULL '
+      'DEFAULT 0;',
+    );
+    await db.execute(
+      'ALTER TABLE ${DatabaseConstants.tripsTable} '
+      'ADD COLUMN ${DatabaseConstants.tripNotes} TEXT;',
+    );
+
+    await db.execute(CollectionsTable.createTable);
+    await db.execute(TripCollectionsTable.createTable);
+
+    await createCollectionIndexes(db);
+  }
+
+  /// Indexes for the collection join table.
+  ///
+  /// Shared by the migration and by fresh installs so both paths end up with an
+  /// identical schema.
+  static Future<void> createCollectionIndexes(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_trip_collection_trip
+      ON ${DatabaseConstants.tripCollectionsTable}
+      (${DatabaseConstants.tripCollectionTripId});
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_trip_collection_collection
+      ON ${DatabaseConstants.tripCollectionsTable}
+      (${DatabaseConstants.tripCollectionCollectionId});
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_trip_favorite
+      ON ${DatabaseConstants.tripsTable}
+      (${DatabaseConstants.tripIsFavorite});
+    ''');
+  }
 }

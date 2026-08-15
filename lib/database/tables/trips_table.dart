@@ -39,6 +39,9 @@ class TripsTable {
 
       ${DatabaseConstants.tripPointCount} INTEGER,
 
+      ${DatabaseConstants.tripIsFavorite} INTEGER NOT NULL DEFAULT 0,
+      ${DatabaseConstants.tripNotes} TEXT,
+
       FOREIGN KEY (${DatabaseConstants.tripVehicleId})
       REFERENCES ${DatabaseConstants.vehiclesTable}(${DatabaseConstants.vehicleId})
       ON DELETE RESTRICT

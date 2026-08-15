@@ -14,7 +14,11 @@ import 'package:flutter/material.dart';
 class TripCard extends StatelessWidget {
   final Trip trip;
 
-  const TripCard({super.key, required this.trip});
+  /// Called after Trip Details closes, so metadata edits made there show up
+  /// here without the user having to leave and come back.
+  final VoidCallback? onReturn;
+
+  const TripCard({super.key, required this.trip, this.onReturn});
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +29,7 @@ class TripCard extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: 'Trip $title',
+      label: trip.isFavorite ? 'Trip $title, favorite' : 'Trip $title',
       child: Material(
         color: colors.surfaceBase,
         borderRadius: AppRadii.cardBR,
@@ -34,13 +38,14 @@ class TripCard extends StatelessWidget {
           borderRadius: AppRadii.cardBR,
           // Pushes onto the existing Navigator, so the shell stays mounted
           // beneath and popping returns to the Trips tab unchanged.
-          onTap: () {
+          onTap: () async {
             triggerHaptic(HapticType.lightImpact);
-            Navigator.of(context).push(
+            await Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => TripDetailsScreen(trip: trip),
               ),
             );
+            onReturn?.call();
           },
           child: Container(
             decoration: BoxDecoration(
@@ -58,14 +63,29 @@ class TripCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        style: AppTypography.labelLarge.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              style: AppTypography.labelLarge.copyWith(
+                                color: colors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (trip.isFavorite) ...[
+                            const SizedBox(width: AppSpacing.inline),
+                            Icon(
+                              Icons.star_rounded,
+                              size: AppSpacing.iconXs,
+                              color: colors.warning,
+                              semanticLabel: 'Favorite',
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: AppSpacing.inline),
                       _TripSubtitle(trip: trip, colors: colors),

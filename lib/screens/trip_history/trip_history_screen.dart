@@ -6,12 +6,15 @@ import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/models/collection.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/screens/trip_history/widgets/trip_card.dart';
+import 'package:car_tracker/services/trip/trip_management_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/screens/trip_history/widgets/collections_view.dart';
 import 'package:flutter/material.dart';
 import 'widgets/trip_summary_card.dart';
 import 'widgets/empty_state.dart';
@@ -34,6 +37,11 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   TripSortOption _sortOption = TripSortOption.dateDesc;
   List<Vehicle> _vehicles = [];
 
+  /// Which slice of the library the list is showing.
+  TripScope _scope = TripScope.all;
+
+  List<Collection> _collections = const [];
+
   final FocusNode _searchFocusNode = FocusNode();
   final TextEditingController _searchController = TextEditingController();
 
@@ -51,12 +59,14 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     final trips = await TripService.instance.getTrips();
     final repo = VehicleRepository(VehicleDao());
     final vehicles = await repo.getAllVehicles();
+    final collections = await TripManagementService.instance.getCollections();
 
     if (!mounted) return;
 
     setState(() {
       _allTrips = trips;
       _vehicles = vehicles;
+      _collections = collections;
       _applyFilters();
       _loading = false;
     });
@@ -101,6 +111,10 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
       filtered = filtered
           .where((t) => t.vehicleId == _selectedVehicleId)
           .toList();
+    }
+
+    if (_scope == TripScope.favorites) {
+      filtered = filtered.where((t) => t.isFavorite).toList();
     }
 
     filtered.sort((a, b) {
@@ -319,6 +333,30 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
             },
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.buttonCardGap,
+          ),
+          child: TripScopeSelector(
+            scope: _scope,
+            onChanged: (value) => setState(() {
+              _scope = value;
+              _applyFilters();
+            }),
+          ),
+        ),
+        if (_scope == TripScope.collections)
+          Expanded(
+            child: CollectionsList(
+              collections: _collections,
+              bottomInset: _listBottomInset,
+              onChanged: _loadData,
+            ),
+          )
+        else
         Expanded(
           child: _filteredTrips.isEmpty
               ? EmptyState(
@@ -351,7 +389,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
                         direction: DismissDirection.endToStart,
                         background: _DeleteBackground(colors: colors),
                         confirmDismiss: (direction) => _deleteTrip(trip),
-                        child: TripCard(trip: trip),
+                        child: TripCard(trip: trip, onReturn: _loadData),
                       ),
                       const SizedBox(height: AppSpacing.buttonCardGap),
                     ],

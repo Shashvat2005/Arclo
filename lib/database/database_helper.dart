@@ -7,6 +7,7 @@ import 'tables/location_points_table.dart';
 import 'tables/trips_table.dart';
 import 'tables/vehicles_table.dart';
 import 'tables/app_settings_table.dart';
+import 'tables/collections_table.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
@@ -56,9 +57,14 @@ class DatabaseHelper {
     await db.execute(TripsTable.createTable);
     await db.execute(LocationPointsTable.createTable);
     await db.execute(AppSettingsTable.createTable);
+    await db.execute(CollectionsTable.createTable);
+    await db.execute(TripCollectionsTable.createTable);
 
     // Create indexes
     await _createIndexes(db);
+
+    // Shared with the v4 migration so both paths produce the same schema.
+    await DatabaseMigrations.createCollectionIndexes(db);
   }
 
   /// Called whenever the database version increases.

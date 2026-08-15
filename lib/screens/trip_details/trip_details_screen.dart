@@ -13,13 +13,22 @@ import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/screens/trip_details/trip_map_screen.dart';
 import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_action_sheets.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_export_sheet.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_hero.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_line_chart.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_route_map.dart';
 import 'package:car_tracker/services/trip/trip_analyzer.dart';
+import 'package:car_tracker/services/trip/trip_management_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:flutter/material.dart';
+
+/// What Trip Details reports back when it closes.
+///
+/// Trip History reloads on return regardless, so this only distinguishes a
+/// deletion for callers that care.
+enum TripDetailsResult { deleted }
 
 /// X-axis basis shared by the speed and elevation charts.
 enum ChartAxis { distance, time }
@@ -37,6 +46,13 @@ class TripDetailsScreen extends StatefulWidget {
 }
 
 class _TripDetailsScreenState extends State<TripDetailsScreen> {
+  /// The trip as currently shown. Metadata edits replace this without
+  /// touching the route or re-running the analyzer.
+  late Trip _trip = widget.trip;
+
+  /// Collection ids this trip belongs to.
+  Set<int> _collectionIds = <int>{};
+
   /// Analysis is computed once when the route loads and then held, so no
   /// statistics run during build.
   TripAnalysis? _analysis;
@@ -76,12 +92,17 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
               TripDao(),
             ).getTripsForVehicle(widget.trip.vehicleId);
 
+      final collectionIds = tripId == null
+          ? <int>[]
+          : await TripManagementService.instance.getCollectionIdsForTrip(tripId);
+
       if (!mounted) return;
 
       setState(() {
         _route = route;
+        _collectionIds = collectionIds.toSet();
         _analysis = const TripAnalyzer().analyze(
-          trip: widget.trip,
+          trip: _trip,
           route: route,
           vehicle: vehicle,
           vehicleTrips: vehicleTrips,
@@ -107,7 +128,12 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         bottom: false,
         child: Column(
           children: [
-            _DetailHeader(trip: widget.trip, analysis: _analysis),
+            _DetailHeader(
+              trip: _trip,
+              analysis: _analysis,
+              onToggleFavorite: _toggleFavorite,
+              onShowActions: _showActions,
+            ),
             Expanded(child: _buildBody(colors)),
           ],
         ),
@@ -143,6 +169,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           child: TripDetailHero(analysis: analysis),
         ),
         _buildOverview(analysis),
+        _buildNotesSection(),
         if (analysis.hasRoute) _buildMap(analysis),
         if (analysis.hasChartableData) _buildSpeedSection(analysis),
         if (analysis.hasChartableData) _buildElevationSection(analysis),
@@ -155,11 +182,184 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   }
 
   // ───────────────────────────────────────────────────────────────
+  // Trip management
+  // ───────────────────────────────────────────────────────────────
+
+  /// Applies a metadata change. The analysis is intentionally left alone:
+  /// none of these operations touch the route or any statistic.
+  void _applyTrip(Trip? updated) {
+    if (updated == null || !mounted) return;
+    setState(() {
+      _trip = updated;
+    });
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message, style: AppTypography.bodyMedium),
+        behavior: SnackBarBehavior.floating,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.buttonBR),
+        margin: const EdgeInsets.all(AppSpacing.md),
+      ),
+    );
+  }
+
+  Future<void> _toggleFavorite() async {
+    final next = !_trip.isFavorite;
+    triggerHaptic(next ? HapticType.success : HapticType.lightImpact);
+
+    final updated = await TripManagementService.instance.setFavorite(
+      _trip,
+      next,
+    );
+    _applyTrip(updated);
+  }
+
+  Future<void> _showActions() async {
+    triggerHaptic(HapticType.lightImpact);
+
+    final action = await showTripActionSheet(
+      context,
+      hasNotes: (_trip.notes ?? '').isNotEmpty,
+      collectionCount: _collectionIds.length,
+    );
+    if (action == null || !mounted) return;
+
+    switch (action) {
+      case TripAction.share:
+        await _shareTrip();
+      case TripAction.rename:
+        await _renameTrip();
+      case TripAction.collections:
+        await _editCollections();
+      case TripAction.notes:
+        await _editNotes();
+      case TripAction.delete:
+        await _deleteTrip();
+    }
+  }
+
+  Future<void> _shareTrip() async {
+    // The sheet owns format choice and the share/save split.
+    await showTripExportSheet(context, trip: _trip);
+  }
+
+  Future<void> _renameTrip() async {
+    final name = await showRenameTripDialog(context, currentName: _trip.name);
+    if (name == null || !mounted) return;
+
+    final updated = await TripManagementService.instance.rename(_trip, name);
+    if (updated == null) {
+      _showMessage('Trip name cannot be empty');
+      return;
+    }
+    _applyTrip(updated);
+  }
+
+  Future<void> _editNotes() async {
+    final result = await showNotesEditor(context, initialNotes: _trip.notes);
+    if (result == null || !mounted) return;
+
+    final updated = await TripManagementService.instance.setNotes(
+      _trip,
+      result.notes,
+    );
+    _applyTrip(updated);
+  }
+
+  Future<void> _editCollections() async {
+    final tripId = _trip.id;
+    if (tripId == null) return;
+
+    final service = TripManagementService.instance;
+    final collections = await service.getCollections();
+    if (!mounted) return;
+
+    final selected = await showCollectionPicker(
+      context,
+      collections: collections,
+      selectedIds: _collectionIds,
+    );
+    if (selected == null || !mounted) return;
+
+    await service.setCollectionsForTrip(
+      tripId: tripId,
+      collectionIds: selected,
+    );
+    if (!mounted) return;
+
+    setState(() {
+      _collectionIds = selected;
+    });
+  }
+
+  Future<void> _deleteTrip() async {
+    final tripId = _trip.id;
+    if (tripId == null) return;
+
+    final confirmed = await showDeleteConfirmation(
+      context,
+      title: 'Delete Trip',
+      message:
+          'Delete "${_trip.name.trim().isNotEmpty ? _trip.name.trim() : 'this trip'}"? '
+          'Its route and statistics will be removed. This cannot be undone.',
+    );
+    if (!confirmed || !mounted) return;
+
+    // Same service call the swipe-to-delete in Trip History uses, so the
+    // deletion semantics stay identical.
+    await TripService.instance.deleteTrip(tripId);
+    if (!mounted) return;
+
+    Navigator.of(context).pop(TripDetailsResult.deleted);
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Notes
+  // ───────────────────────────────────────────────────────────────
+
+  Widget _buildNotesSection() {
+    final colors = AppColors.of(context);
+    final notes = _trip.notes;
+    final hasNotes = notes != null && notes.trim().isNotEmpty;
+
+    return DetailSection(
+      title: 'Note',
+      trailing: SpringIconButton(
+        icon: Icon(hasNotes ? Icons.edit_outlined : Icons.add_rounded),
+        iconSize: AppSpacing.iconSm,
+        tooltip: hasNotes ? 'Edit note' : 'Add note',
+        semanticLabel: hasNotes ? 'Edit trip note' : 'Add trip note',
+        showBackground: false,
+        hapticType: HapticType.lightImpact,
+        onPressed: _editNotes,
+      ),
+      child: hasNotes
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                notes.trim(),
+                // Line breaks the user typed are preserved.
+                style: AppTypography.bodyMedium.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+            )
+          : const DetailUnavailable(
+              icon: Icons.sticky_note_2_outlined,
+              message: 'No note yet. Add one to remember this drive.',
+            ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
   // Overview
   // ───────────────────────────────────────────────────────────────
 
   Widget _buildOverview(TripAnalysis analysis) {
-    final trip = widget.trip;
+    final trip = _trip;
     final start = trip.startTime;
     final end = trip.endTime;
 
@@ -241,8 +441,8 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           filteredPoints: filtered,
           layer: layer,
           analysis: analysis,
-          title: widget.trip.name.trim().isNotEmpty
-              ? widget.trip.name.trim()
+          title: _trip.name.trim().isNotEmpty
+              ? _trip.name.trim()
               : null,
         ),
       ),
@@ -881,9 +1081,16 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
 
 /// Back control plus trip identity. Stays pinned while the body scrolls.
 class _DetailHeader extends StatelessWidget {
-  const _DetailHeader({required this.trip, required this.analysis});
+  const _DetailHeader({
+    required this.trip,
+    required this.analysis,
+    required this.onToggleFavorite,
+    required this.onShowActions,
+  });
 
   final Trip trip;
+  final VoidCallback onToggleFavorite;
+  final VoidCallback onShowActions;
   final TripAnalysis? analysis;
 
   @override
@@ -951,6 +1158,31 @@ class _DetailHeader extends StatelessWidget {
                 ],
               ],
             ),
+          ),
+          // Favourite is a first-class control; everything else lives behind
+          // the overflow so the header stays quiet.
+          SpringIconButton(
+            icon: Icon(
+              trip.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+            ),
+            iconSize: AppSpacing.iconMd,
+            tooltip: trip.isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
+            semanticLabel: trip.isFavorite
+                ? 'Remove from Favorites'
+                : 'Add to Favorites',
+            selected: trip.isFavorite,
+            showBackground: false,
+            foregroundColor: trip.isFavorite ? colors.warning : null,
+            selectedForegroundColor: colors.warning,
+            onPressed: onToggleFavorite,
+          ),
+          SpringIconButton(
+            icon: const Icon(Icons.more_horiz_rounded),
+            iconSize: AppSpacing.iconMd,
+            tooltip: 'Trip options',
+            semanticLabel: 'Trip options',
+            showBackground: false,
+            onPressed: onShowActions,
           ),
         ],
       ),

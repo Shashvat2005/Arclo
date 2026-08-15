@@ -69,6 +69,16 @@ class Trip {
   /// Number of GPS points recorded
   final int? pointCount;
 
+  // ---------------------------------------------------------------------------
+  // User Metadata
+  // ---------------------------------------------------------------------------
+
+  /// Whether the user starred this trip.
+  final bool isFavorite;
+
+  /// Free-form user note. Null when never written.
+  final String? notes;
+
   const Trip({
     this.id,
     required this.name,
@@ -97,6 +107,9 @@ class Trip {
     this.minElevation,
 
     this.pointCount,
+
+    this.isFavorite = false,
+    this.notes,
   });
 
   Map<String, dynamic> toMap() {
@@ -121,6 +134,8 @@ class Trip {
       DatabaseConstants.tripMaxElevation: maxElevation,
       DatabaseConstants.tripMinElevation: minElevation,
       DatabaseConstants.tripPointCount: pointCount,
+      DatabaseConstants.tripIsFavorite: isFavorite ? 1 : 0,
+      DatabaseConstants.tripNotes: notes,
     };
   }
 
@@ -159,6 +174,9 @@ class Trip {
       maxElevation: _toDouble(map[DatabaseConstants.tripMaxElevation]),
       minElevation: _toDouble(map[DatabaseConstants.tripMinElevation]),
       pointCount: map[DatabaseConstants.tripPointCount] as int?,
+      // Rows written before the v4 migration have no value for these.
+      isFavorite: (map[DatabaseConstants.tripIsFavorite] as int? ?? 0) == 1,
+      notes: map[DatabaseConstants.tripNotes] as String?,
     );
   }
 
@@ -190,6 +208,10 @@ class Trip {
     double? maxElevation,
     double? minElevation,
     int? pointCount,
+    bool? isFavorite,
+    String? notes,
+    /// Clears the note, since a null [notes] means "leave unchanged".
+    bool clearNotes = false,
   }) {
     return Trip(
       id: id ?? this.id,
@@ -212,6 +234,8 @@ class Trip {
       maxElevation: maxElevation ?? this.maxElevation,
       minElevation: minElevation ?? this.minElevation,
       pointCount: pointCount ?? this.pointCount,
+      isFavorite: isFavorite ?? this.isFavorite,
+      notes: clearNotes ? null : (notes ?? this.notes),
     );
   }
 }

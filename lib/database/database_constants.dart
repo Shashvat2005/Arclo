@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 3;
+  static const int databaseVersion = 4;
 
   // ===========================
   // Table Names
@@ -13,6 +13,11 @@ class DatabaseConstants {
   static const String vehiclesTable = "Vehicles";
   static const String locationPointsTable = "LocationPoints";
   static const String appSettingsTable = "AppSettings";
+  static const String collectionsTable = "Collections";
+
+  /// Join table. Kept many-to-many from the start so a trip can sit in several
+  /// collections without a schema change later.
+  static const String tripCollectionsTable = "TripCollections";
 
   // ===========================
   // Trips Columns
@@ -46,6 +51,28 @@ class DatabaseConstants {
   static const String tripMinElevation = "minElevation";
 
   static const String tripPointCount = "pointCount";
+
+  /// 0 or 1. Not null with a default so pre-existing rows migrate cleanly.
+  static const String tripIsFavorite = "isFavorite";
+
+  /// Free-form user note. Nullable.
+  static const String tripNotes = "notes";
+
+  // ===========================
+  // Collections Columns
+  // ===========================
+
+  static const String collectionId = "id";
+  static const String collectionName = "name";
+  static const String collectionCreatedAt = "createdAt";
+  static const String collectionUpdatedAt = "updatedAt";
+
+  // ===========================
+  // TripCollections Columns
+  // ===========================
+
+  static const String tripCollectionTripId = "tripId";
+  static const String tripCollectionCollectionId = "collectionId";
 
   // ===========================
   // Vehicles Columns
