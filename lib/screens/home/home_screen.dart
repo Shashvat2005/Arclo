@@ -27,7 +27,20 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+/// Home is also the live tracking screen: it owns the single GPS subscription
+/// and drives [TripService] for the whole recording.
+///
+/// That makes staying mounted a correctness requirement, not an optimisation.
+/// The shell is a [PageView], which destroys the page you swipe away from, and
+/// destroying this one cancels the location subscription and closes the
+/// location stream — ending an active recording without telling anyone.
+/// [AutomaticKeepAliveClientMixin] pins it so switching to Trips or Settings
+/// mid-drive leaves the recording running.
+class _HomeScreenState extends State<HomeScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   final MapController _mapController = MapController();
 
   final LocationService _locationService = LocationService();
@@ -183,21 +196,25 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _startTracking() async {
     if (_tracking || _starting || _stopping) return;
 
+    // Claimed before the first await, not after it. The vehicle selector is
+    // asynchronous, so a guard set afterwards leaves the whole dialog open as
+    // a re-entry window: a second tap would raise a second selector and, once
+    // both were confirmed, start two trips.
+    _starting = true;
+
     //----------------------------------------------------------
     // Select vehicle first
     //----------------------------------------------------------
 
     final vehicle = await _showVehicleSelectionDialog();
-    if (!mounted || vehicle == null) {
-      setState(() {
-        _starting = false;
-        _statusMessage = 'Ready';
-      });
+    if (vehicle == null || !mounted) {
+      // Cancelled: no trip, no tracking, still on Home.
+      _starting = false;
+      if (mounted) setState(() => _statusMessage = 'Ready');
       return;
     }
 
     setState(() {
-      _starting = true;
       _statusMessage = 'Preparing GPS';
 
       _rawPoints.clear();
@@ -548,6 +565,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Required by AutomaticKeepAliveClientMixin.
+    super.build(context);
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final mediaQuery = MediaQuery.of(context);

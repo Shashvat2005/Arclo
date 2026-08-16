@@ -8,6 +8,19 @@ import 'package:car_tracker/screens/tracking/widgets/tracking_map_placeholder.da
 import 'package:car_tracker/screens/tracking/widgets/tracking_top_bar.dart';
 import 'package:flutter/material.dart';
 
+/// A design study for a dedicated tracking screen. **Not wired up, and not
+/// reachable from anywhere in the app.**
+///
+/// Every readout below is a hard-coded string and the map is an illustration,
+/// so nothing here reflects a real drive. Live tracking currently runs on
+/// [HomeScreen], which owns the one location subscription and drives
+/// TripService directly.
+///
+/// Kept because it is the intended look of a future pushed tracking screen.
+/// Connecting it is not a UI job: the recording lifecycle would first have to
+/// move out of HomeScreen into a session object owned above the navigation
+/// shell, so that pushing and popping a route cannot start or stop a trip.
+/// Until that happens, do not route to this screen.
 class LiveTrackingScreen extends StatefulWidget {
   const LiveTrackingScreen({super.key});
 

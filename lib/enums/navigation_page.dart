@@ -1,14 +1,9 @@
+/// The tabs in the main navigation shell.
+///
+/// Declaration order is the shell's page order, and the built-in `index` is
+/// what everything reads. An extension used to redefine `index` as
+/// settings=0, trips=1, home=2 — the reverse — but an extension member never
+/// wins over a real one, so `NavigationPage.home.index` was always 0 and the
+/// contradiction stayed dormant. It has been removed rather than corrected:
+/// two orderings for one enum is the bug, whichever way round they are.
 enum NavigationPage { home, trips, settings }
-
-extension NavigationPageIndex on NavigationPage {
-  int get index {
-    switch (this) {
-      case NavigationPage.settings:
-        return 0;
-      case NavigationPage.trips:
-        return 1;
-      case NavigationPage.home:
-        return 2;
-    }
-  }
-}

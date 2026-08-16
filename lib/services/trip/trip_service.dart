@@ -106,11 +106,25 @@ class TripService {
     }
   }
 
+  /// True while a trip is being recorded.
+  ///
+  /// The service is the single source of truth for this; a screen's own flag
+  /// is a mirror of it, and can be checked against it.
+  bool get isRecording => _currentTripId != null;
+
   Future<void> startTrip({
     required String name,
     required LocationPoint startPoint,
     required int vehicleId,
   }) async {
+    // Starting on top of a live recording used to overwrite the current trip
+    // id, abandoning a half-written trip in the database with no end time and
+    // leaking its flush timer. Refusing is the honest outcome: the caller is
+    // the only one that knows whether it meant to finish the first trip.
+    if (isRecording) {
+      throw StateError('A trip is already being recorded.');
+    }
+
     final trip = Trip(
       name: name,
       vehicleId: vehicleId,
