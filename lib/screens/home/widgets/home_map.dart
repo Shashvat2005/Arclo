@@ -1,3 +1,4 @@
+import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ class HomeMap extends StatelessWidget {
     this.initialLocation,
     this.isTracking = false,
     this.accuracy = 0.0,
+    this.markerBearing,
   });
 
   final MapController mapController;
@@ -24,13 +26,23 @@ class HomeMap extends StatelessWidget {
   final bool isTracking;
   final double accuracy;
 
+  /// Direction of travel for the vehicle marker, in degrees. Null when there
+  /// is no trustworthy course — at a standstill the marker holds still rather
+  /// than spinning on GPS noise.
+  final double? markerBearing;
+
   @override
   Widget build(BuildContext context) {
     final center =
         _safeLatLng(initialLocation) ?? const LatLng(25.2048, 55.2708);
     final markerPoint = _safeLatLng(currentPoint);
     final safeAccuracy = FiniteValue.doubleValue(accuracy, min: 0);
-    final safeBearing = FiniteValue.doubleValue(currentPoint?.bearing, min: 0);
+
+    // The marker turns with the map layer, so this is the true bearing and
+    // carries no correction for the camera's own rotation.
+    final safeBearing = MapOrientationController.normalizeDegrees(
+      FiniteValue.doubleValue(markerBearing, min: 0),
+    );
 
     return FlutterMap(
       mapController: mapController,
@@ -73,7 +85,7 @@ class HomeMap extends StatelessWidget {
                 width: 48,
                 height: 48,
                 child: Transform.rotate(
-                  angle: safeBearing * 3.141592653589793 / 180,
+                  angle: MapOrientationController.toRadians(safeBearing),
                   child: const Icon(
                     Icons.navigation_rounded,
                     color: Color(0xFF2563EB),

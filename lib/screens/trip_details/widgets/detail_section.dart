@@ -3,7 +3,9 @@ import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/shadows.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/screens/trip_details/widgets/metric_info.dart';
 import 'package:flutter/material.dart';
 
 /// A titled group on the Trip Details page.
@@ -107,11 +109,15 @@ class DetailMetricRow extends StatelessWidget {
     this.unit,
     this.source,
     this.valueColor,
+    this.metric,
   });
 
   final String label;
   final String value;
   final String? unit;
+
+  /// When set, a subtle info control appears beside the label.
+  final MetricId? metric;
 
   /// Shown as a small tag when the value is not directly recorded.
   final MetricSource? source;
@@ -122,8 +128,8 @@ class DetailMetricRow extends StatelessWidget {
     final colors = AppColors.of(context);
 
     return Semantics(
+      // Not excluding descendants, so the info control keeps its own label.
       label: '$label: $value${unit != null ? ' $unit' : ''}',
-      excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.tight),
         child: Row(
@@ -140,6 +146,7 @@ class DetailMetricRow extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (metric != null) MetricInfoButton(metric: metric!),
                   if (source != null && source != MetricSource.recorded) ...[
                     const SizedBox(width: AppSpacing.tight),
                     MetricSourceTag(source: source!),
@@ -148,25 +155,29 @@ class DetailMetricRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.buttonCardGap),
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: value,
-                    style: AppTypography.monoMedium.copyWith(
-                      color: valueColor ?? colors.textPrimary,
-                    ),
-                  ),
-                  if (unit != null)
+            // Flexible so a long value — coordinates at a large text size —
+            // wraps rather than running off the row.
+            Flexible(
+              child: Text.rich(
+                TextSpan(
+                  children: [
                     TextSpan(
-                      text: ' $unit',
-                      style: AppTypography.labelSmall.copyWith(
-                        color: colors.textTertiary,
+                      text: value,
+                      style: AppTypography.monoMedium.copyWith(
+                        color: valueColor ?? colors.textPrimary,
                       ),
                     ),
-                ],
+                    if (unit != null)
+                      TextSpan(
+                        text: ' $unit',
+                        style: AppTypography.labelSmall.copyWith(
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                  ],
+                ),
+                textAlign: TextAlign.right,
               ),
-              textAlign: TextAlign.right,
             ),
           ],
         ),

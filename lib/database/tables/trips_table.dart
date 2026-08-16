@@ -29,6 +29,7 @@ class TripsTable {
       ${DatabaseConstants.tripTotalDuration} INTEGER,
       ${DatabaseConstants.tripMovingDuration} INTEGER,
       ${DatabaseConstants.tripStopDuration} INTEGER,
+      ${DatabaseConstants.tripPausedDuration} INTEGER,
 
       ${DatabaseConstants.tripAverageSpeed} REAL,
       ${DatabaseConstants.tripMovingAverageSpeed} REAL,
@@ -38,6 +39,7 @@ class TripsTable {
       ${DatabaseConstants.tripMinElevation} REAL,
 
       ${DatabaseConstants.tripPointCount} INTEGER,
+      ${DatabaseConstants.tripObservedPointCount} INTEGER,
 
       ${DatabaseConstants.tripIsFavorite} INTEGER NOT NULL DEFAULT 0,
       ${DatabaseConstants.tripNotes} TEXT,

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/vehicle.dart';
@@ -11,6 +11,7 @@ import 'package:car_tracker/screens/home/widgets/record_button.dart';
 import 'package:car_tracker/screens/home/widgets/vehicle/vehicle_select_dialog.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
+import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:car_tracker/utils/finite_value.dart';
@@ -31,7 +32,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final LocationService _locationService = LocationService();
   final PermissionService _permissionService = PermissionService();
-  final LocationFilter _locationFilter = LocationFilter();
+
+  /// Map and marker orientation. One object holds the compass link, the
+  /// movement bearing, and the precedence between them, so the screen never
+  /// has to work out which one wins.
+  final MapOrientationController _orientation = MapOrientationController();
 
   StreamSubscription<LocationPoint>? _subscription;
 
@@ -51,14 +56,20 @@ class _HomeScreenState extends State<HomeScreen> {
   String _statusMessage = 'Ready';
 
   StreamSubscription<double>? _compassSubscription;
-  double _heading = 0;
+
+  double get _heading => _orientation.compassHeading;
 
   @override
   void initState() {
     super.initState();
 
+    _orientation.addListener(_onOrientationChanged);
     _loadCurrentLocation();
     _startCompass();
+    // Cached so the recorder can read the user's thresholds without waiting
+    // on SQLite once a trip is under way.
+    TrackingSettingsService.instance.loadStopThreshold();
+    TrackingSettingsService.instance.loadAccuracyMode();
   }
 
   @override
@@ -66,18 +77,30 @@ class _HomeScreenState extends State<HomeScreen> {
     _subscription?.cancel();
     _compassSubscription?.cancel();
 
+    _orientation.removeListener(_onOrientationChanged);
+    _orientation.dispose();
+
     _locationService.dispose();
     super.dispose();
+  }
+
+  /// Applies the orientation to the map, and repaints the compass.
+  void _onOrientationChanged() {
+    if (!mounted) return;
+
+    if (_orientation.source != OrientationSource.north ||
+        _mapController.camera.rotation != 0) {
+      _mapController.rotate(_orientation.mapRotation);
+    }
+
+    setState(() {});
   }
 
   void _startCompass() {
     _compassSubscription =
         CompassService.instance.headingStream.listen((heading) {
       if (!mounted) return;
-
-      setState(() {
-        _heading = heading;
-      });
+      _orientation.updateCompass(heading);
     });
   }
 
@@ -107,8 +130,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _onLocationReceived(LocationPoint point) async {
-    final result = _locationFilter.process(point);
-
     if (!mounted) return;
 
     //----------------------------------------------------------
@@ -121,21 +142,32 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     //----------------------------------------------------------
-    // Save accepted point
+    // Direction of travel, for the marker and for map follow mode
     //----------------------------------------------------------
 
-    if (result.accepted) {
-      try {
-        final savedPoint = await TripService.instance.savePoint(result.point!);
+    _orientation.updateMovement(
+      bearingDegrees: point.bearing,
+      speed: point.speed,
+      at: point.timestamp,
+    );
 
-        if (!mounted) return;
+    //----------------------------------------------------------
+    // Filtering, route storage and stop detection all live in TripService:
+    // the screen feeds it the fix and reflects what came back.
+    //----------------------------------------------------------
 
+    try {
+      final update = await TripService.instance.recordPoint(point);
+
+      if (!mounted) return;
+
+      if (update.savedPoint != null) {
         setState(() {
-          _filteredPoints.add(savedPoint);
+          _filteredPoints.add(update.savedPoint!);
         });
-      } catch (e) {
-        debugPrint('Failed to save point: $e');
       }
+    } catch (e) {
+      debugPrint('Failed to record point: $e');
     }
 
     //----------------------------------------------------------
@@ -171,7 +203,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _rawPoints.clear();
       _filteredPoints.clear();
 
-      _locationFilter.reset();
       _paused = false;
     });
 
@@ -258,6 +289,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted) return;
 
+    _orientation.setTracking(true);
+
     setState(() {
       _tracking = true;
       _starting = false;
@@ -292,6 +325,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_tracking || _stopping) return;
 
     if (!_paused) {
+      // Recorded before the stream is torn down, so the paused interval
+      // covers exactly the time the user was paused.
+      TripService.instance.pauseTrip();
       await _subscription?.cancel();
       _subscription = null;
       await _locationService.stopTracking();
@@ -311,9 +347,12 @@ class _HomeScreenState extends State<HomeScreen> {
       await _subscription?.cancel();
       _subscription = null;
       if (!mounted) return;
+      // Still paused: the pause stays open so its time keeps accruing.
       setState(() => _statusMessage = 'Unable to resume GPS');
       return;
     }
+
+    TripService.instance.resumeTrip();
 
     if (!mounted) return;
     setState(() {
@@ -324,6 +363,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _stopAndSaveTracking() async {
     if (!_tracking || _stopping) return;
+
+    // The trip ends when STOP is pressed, not when the naming dialog is
+    // dismissed. Capture the end fix now; the stream stays live behind the
+    // dialog and would otherwise push the end time minutes later.
+    final endPoint = _currentPoint;
 
     // Show dialog to get trip name before saving
     final tripName = await _showTripNameDialog();
@@ -340,9 +384,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     var saved = false;
     try {
-      if (_rawPoints.isNotEmpty) {
+      if (_rawPoints.isNotEmpty && endPoint != null) {
         await TripService.instance.finishTrip(
-          endPoint: _currentPoint!,
+          endPoint: endPoint,
           tripName: tripName,
         );
         saved = true;
@@ -357,6 +401,10 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       return;
     }
+
+    // Movement bearing is gone, so the map returns to the compass link or to
+    // north-up, whichever the user last chose.
+    _orientation.setTracking(false);
 
     if (!mounted) return;
     setState(() {
@@ -537,6 +585,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 initialLocation: _currentLocation,
                 isTracking: _tracking,
                 accuracy: safeAccuracy,
+                markerBearing: _orientation.markerBearing,
               ),
             ),
           ),
@@ -545,6 +594,10 @@ class _HomeScreenState extends State<HomeScreen> {
             right: 16,
             child: CompassWidget(
               heading: _heading,
+              isLinked: _orientation.compassLinked,
+              isOverridden:
+                  _orientation.source == OrientationSource.movement,
+              onTap: _orientation.toggleCompassLink,
             ),
           ),
           // Anchored above the nav bar. The column is bottom-aligned and sized

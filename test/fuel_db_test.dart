@@ -9,6 +9,7 @@ import 'package:car_tracker/models/fuel_entry.dart';
 import 'package:car_tracker/models/odometer_reading.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/legacy_schema.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Local time, matching what a user actually enters and what
@@ -24,7 +25,7 @@ Future<Database> openV5() {
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON;'),
       onCreate: (db, _) async {
         await db.execute(VehiclesTable.createTable);
-        await db.execute(TripsTable.createTable);
+        await db.execute(tripsTablePreV7);
         await db.execute(LocationPointsTable.createTable);
         await db.execute(CollectionsTable.createTable);
         await db.execute(TripCollectionsTable.createTable);

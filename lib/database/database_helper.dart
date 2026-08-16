@@ -9,6 +9,7 @@ import 'tables/vehicles_table.dart';
 import 'tables/app_settings_table.dart';
 import 'tables/collections_table.dart';
 import 'tables/fuel_tables.dart';
+import 'tables/stops_table.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
@@ -62,6 +63,7 @@ class DatabaseHelper {
     await db.execute(TripCollectionsTable.createTable);
     await db.execute(FuelEntriesTable.createTable);
     await db.execute(OdometerReadingsTable.createTable);
+    await db.execute(StopsTable.createTable);
 
     // Create indexes
     await _createIndexes(db);
@@ -69,6 +71,7 @@ class DatabaseHelper {
     // Shared with the v4 migration so both paths produce the same schema.
     await DatabaseMigrations.createCollectionIndexes(db);
     await DatabaseMigrations.createFuelIndexes(db);
+    await DatabaseMigrations.createStopIndexes(db);
   }
 
   /// Called whenever the database version increases.

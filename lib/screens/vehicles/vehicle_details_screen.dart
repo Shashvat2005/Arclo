@@ -4,6 +4,7 @@ import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/fuel_entry.dart';
 import 'package:car_tracker/models/odometer_reading.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
@@ -236,6 +237,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               value: TripDetailFormat.distanceValue(a.lifetimeDistance),
               unit: 'km',
               label: 'Distance',
+              metric: MetricId.lifetimeDistance,
               source: MetricSource.calculated,
             ),
           ),
@@ -245,22 +247,26 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               VehicleStat(
                 value: TripDetailFormat.count(a.tripCount),
                 label: a.tripCount == 1 ? 'Trip' : 'Trips',
+                metric: MetricId.lifetimeTripCount,
               ),
               VehicleStat(
                 value: TripDetailFormat.clock(a.lifetimeDrivingTime),
                 label: 'Driving time',
+                metric: MetricId.lifetimeDrivingTime,
                 source: MetricSource.calculated,
               ),
               VehicleStat(
                 value: TripDetailFormat.distanceValue(a.averageTripDistance),
                 unit: 'km',
                 label: 'Average trip',
+                metric: MetricId.averageTripDistance,
                 source: MetricSource.calculated,
               ),
               VehicleStat(
                 value: TripDetailFormat.speedValue(a.lifetimeAverageSpeed),
                 unit: 'km/h',
                 label: 'Average speed',
+                metric: MetricId.lifetimeAverageSpeed,
                 source: MetricSource.calculated,
               ),
             ],
@@ -288,6 +294,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             value: TripDetailFormat.distanceValue(a.longestTripDistance),
             unit: 'km',
             label: 'Longest trip',
+            metric: MetricId.longestTrip,
             source: MetricSource.calculated,
           ),
           VehicleStat(
@@ -297,6 +304,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 : TripDetailFormat.speedValue(a.topSpeed!),
             unit: a.topSpeed == null ? null : 'km/h',
             label: 'Top speed',
+            metric: MetricId.vehicleTopSpeed,
             source: MetricSource.recorded,
           ),
           VehicleStat(
@@ -305,6 +313,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 : TripDetailFormat.metres(a.highestElevation!),
             unit: a.highestElevation == null ? null : 'm',
             label: 'Highest elevation',
+            metric: MetricId.vehicleHighestElevation,
             source: MetricSource.recorded,
           ),
         ],
@@ -350,24 +359,28 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             value: economy.toStringAsFixed(1),
             unit: v.fuelEconomyUnit.label,
             label: 'Configured economy',
+            metric: MetricId.configuredEconomy,
           ),
           if (v.tankCapacity != null)
             VehicleStat(
               value: TripDetailFormat.metres(v.tankCapacity!, decimals: 0),
               unit: 'L',
               label: 'Tank capacity',
+              metric: MetricId.tankCapacity,
             ),
           if (a.lifetimeFuelLitres != null)
             VehicleStat(
               value: TripDetailFormat.litres(a.lifetimeFuelLitres!),
               unit: 'L',
               label: 'Fuel consumed',
+              metric: MetricId.estimatedFuelConsumed,
               source: MetricSource.estimated,
             ),
           if (a.lifetimeFuelCost != null)
             VehicleStat(
               value: TripDetailFormat.currency(a.lifetimeFuelCost!),
               label: 'Fuel cost',
+              metric: MetricId.estimatedFuelCost,
               source: MetricSource.estimated,
             ),
         ],
@@ -463,6 +476,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 value: TripDetailFormat.metres(current, decimals: 0),
                 unit: 'km',
                 label: 'Current',
+                metric: MetricId.odometerReading,
                 source: MetricSource.recorded,
               ),
             ),
@@ -502,12 +516,14 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       if (v.fuelPricePerLitre != null)
         DetailMetricRow(
           label: 'Fuel price',
+          metric: MetricId.configuredFuelPrice,
           value: TripDetailFormat.currency(v.fuelPricePerLitre!),
           unit: 'per L',
         ),
       if (v.odometer != null)
         DetailMetricRow(
           label: 'Odometer',
+          metric: MetricId.odometerReading,
           value: TripDetailFormat.metres(v.odometer!, decimals: 0),
           unit: 'km',
           source: MetricSource.recorded,

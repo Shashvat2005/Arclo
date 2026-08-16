@@ -1,7 +1,8 @@
+import 'package:car_tracker/core/location/location_quality.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:geolocator/geolocator.dart';
 
-/// Result of processing a location point.
+/// Why a fix was or was not added to the stored route.
 enum FilterResultType {
   accepted,
   poorAccuracy,
@@ -11,36 +12,61 @@ enum FilterResultType {
   unrealisticSpeed,
 }
 
-/// Result returned after filtering a location point.
+/// The outcome of processing one fix.
+///
+/// Two separate questions, deliberately kept apart:
+///
+///  * [accepted] — should this become a stored route point? Only points that
+///    advance the route qualify, because the route is what distance is
+///    measured from.
+///  * [isUsableObservation] — does this fix tell us anything at all? A fix
+///    taken while parked is rejected for the route yet is exactly what stop
+///    detection, GPS quality, and heading need.
+///
+/// Discarding the second because of the first is how stationary time used to
+/// vanish from a trip.
 class FilterResult {
-  final FilterResultType type;
-  final LocationPoint? point;
+  const FilterResult({
+    required this.type,
+    required this.observation,
+    required this.assessment,
+  });
 
-  const FilterResult({required this.type, this.point});
+  final FilterResultType type;
+
+  /// The fix, always present, whether or not it joined the route.
+  final LocationPoint observation;
+
+  /// What the app can trust about this fix.
+  final LocationAssessment assessment;
 
   bool get accepted => type == FilterResultType.accepted;
 
-  factory FilterResult.accepted(LocationPoint point) {
-    return FilterResult(type: FilterResultType.accepted, point: point);
-  }
+  /// The stored route point, or null when the fix did not join the route.
+  LocationPoint? get point => accepted ? observation : null;
 
-  factory FilterResult.rejected(FilterResultType type) {
-    return FilterResult(type: type);
-  }
+  /// True when the fix carries usable position information, regardless of
+  /// whether it advanced the route.
+  bool get isUsableObservation => assessment.isUsable;
+
+  LocationQuality get quality => assessment.quality;
 }
 
 /// Configuration used by the location filter.
 class FilterSettings {
-  /// Maximum allowed horizontal accuracy (meters).
+  /// Maximum horizontal accuracy, in metres, for a fix to join the route.
+  ///
+  /// Only gates route membership. A fix beyond it is still reported as an
+  /// observation and still feeds stop detection and quality reporting.
   final double maxAccuracy;
 
-  /// Minimum movement required before accepting a point (meters).
+  /// Minimum movement required before a fix joins the route (metres).
   final double minMovementDistance;
 
-  /// Maximum allowed speed (m/s).
+  /// Maximum plausible speed (m/s).
   final double maxSpeed;
 
-  /// Minimum time between accepted points.
+  /// Minimum time between accepted route points.
   final Duration minTimeBetweenPoints;
 
   const FilterSettings({
@@ -49,9 +75,28 @@ class FilterSettings {
     this.maxSpeed = 70.0,
     this.minTimeBetweenPoints = const Duration(milliseconds: 500),
   });
+
+  FilterSettings copyWith({
+    double? maxAccuracy,
+    double? minMovementDistance,
+    double? maxSpeed,
+    Duration? minTimeBetweenPoints,
+  }) {
+    return FilterSettings(
+      maxAccuracy: maxAccuracy ?? this.maxAccuracy,
+      minMovementDistance: minMovementDistance ?? this.minMovementDistance,
+      maxSpeed: maxSpeed ?? this.maxSpeed,
+      minTimeBetweenPoints: minTimeBetweenPoints ?? this.minTimeBetweenPoints,
+    );
+  }
 }
 
-/// Filters noisy GPS data before it reaches the tracking engine.
+/// Decides which fixes become route points, and grades every fix on the way
+/// through.
+///
+/// One pipeline: everything downstream — the route, stop detection, GPS
+/// quality, the map — reads this filter's results rather than opening its own
+/// location stream.
 class LocationFilter {
   final FilterSettings settings;
 
@@ -59,18 +104,40 @@ class LocationFilter {
 
   LocationFilter({this.settings = const FilterSettings()});
 
-  /// Processes a GPS point.
-  ///
-  /// Returns a [FilterResult] indicating whether the point
-  /// should be accepted or rejected.
+  /// The most recent fix that joined the route, or null before the first.
+  LocationPoint? get lastAcceptedPoint => _lastAcceptedPoint;
+
+  /// Processes a GPS fix.
   FilterResult process(LocationPoint point) {
+    final assessment = LocationQualityRating.assess(point);
+
+    FilterResult reject(FilterResultType type) => FilterResult(
+      type: type,
+      observation: point,
+      assessment: assessment,
+    );
+
+    FilterResult accept() {
+      _lastAcceptedPoint = point;
+      return FilterResult(
+        type: FilterResultType.accepted,
+        observation: point,
+        assessment: assessment,
+      );
+    }
+
+    // --------------------------------------------------------
+    // A fix with no usable position cannot join the route, and
+    // cannot be trusted as a baseline for the next comparison.
+    // --------------------------------------------------------
+    if (!assessment.isUsable) {
+      return reject(FilterResultType.poorAccuracy);
+    }
+
     // --------------------------------------------------------
     // First point is always accepted.
     // --------------------------------------------------------
-    if (_lastAcceptedPoint == null) {
-      _lastAcceptedPoint = point;
-      return FilterResult.accepted(point);
-    }
+    if (_lastAcceptedPoint == null) return accept();
 
     final previous = _lastAcceptedPoint!;
 
@@ -78,7 +145,7 @@ class LocationFilter {
     // Horizontal accuracy filter.
     // --------------------------------------------------------
     if (point.accuracy > settings.maxAccuracy) {
-      return FilterResult.rejected(FilterResultType.poorAccuracy);
+      return reject(FilterResultType.poorAccuracy);
     }
 
     // --------------------------------------------------------
@@ -86,14 +153,14 @@ class LocationFilter {
     // Reject points older than the previous accepted point.
     // --------------------------------------------------------
     if (!point.timestamp.isAfter(previous.timestamp)) {
-      return FilterResult.rejected(FilterResultType.invalidTimestamp);
+      return reject(FilterResultType.invalidTimestamp);
     }
 
     // --------------------------------------------------------
     // Speed filter.
     // --------------------------------------------------------
     if (point.speed > settings.maxSpeed) {
-      return FilterResult.rejected(FilterResultType.unrealisticSpeed);
+      return reject(FilterResultType.unrealisticSpeed);
     }
 
     // --------------------------------------------------------
@@ -110,14 +177,14 @@ class LocationFilter {
     // Duplicate point.
     // --------------------------------------------------------
     if (distance == 0) {
-      return FilterResult.rejected(FilterResultType.duplicate);
+      return reject(FilterResultType.duplicate);
     }
 
     // --------------------------------------------------------
     // Ignore tiny GPS drift.
     // --------------------------------------------------------
     if (distance < settings.minMovementDistance) {
-      return FilterResult.rejected(FilterResultType.tooClose);
+      return reject(FilterResultType.tooClose);
     }
 
     // --------------------------------------------------------
@@ -125,15 +192,10 @@ class LocationFilter {
     // --------------------------------------------------------
     if (point.timestamp.difference(previous.timestamp) <
         settings.minTimeBetweenPoints) {
-      return FilterResult.rejected(FilterResultType.tooClose);
+      return reject(FilterResultType.tooClose);
     }
 
-    // --------------------------------------------------------
-    // Accept point.
-    // --------------------------------------------------------
-    _lastAcceptedPoint = point;
-
-    return FilterResult.accepted(point);
+    return accept();
   }
 
   /// Clears the filter state.

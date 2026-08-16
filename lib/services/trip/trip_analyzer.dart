@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/models/vehicle.dart';
@@ -20,8 +21,9 @@ class TripAnalyzer {
   /// [TripStatisticsService] already uses so the two agree.
   static const double movingSpeedThreshold = 0.5;
 
-  /// A stop must last at least this long to be reported, so brief GPS dropouts
-  /// and traffic-light creep do not each become a "stop".
+  /// Fallback threshold for reconstructing stops on trips recorded before the
+  /// app detected them live. Trips recorded since carry their own stops,
+  /// found against whatever threshold the user had configured at the time.
   static const Duration minStopDuration = Duration(seconds: 20);
 
   /// Window (in samples) used to smooth altitude before any climb maths.
@@ -48,6 +50,8 @@ class TripAnalyzer {
     required List<LocationPoint> route,
     Vehicle? vehicle,
     List<Trip> vehicleTrips = const [],
+    List<RecordedStop> recordedStops = const [],
+    Duration? stopThreshold,
   }) {
     final samples = _buildSamples(route);
 
@@ -55,15 +59,14 @@ class TripAnalyzer {
       trip: trip,
       samples: samples,
       pointCount: samples.length,
-      elapsedDuration: _elapsedDuration(trip, samples),
-      recordingDuration: _recordingDuration(samples),
-      movingDuration: _movingDuration(samples),
-      stoppedDuration: _stoppedDuration(samples),
+      totalDuration: _totalDuration(trip, samples),
+      movingDuration: _movingDuration(trip, samples),
+      stoppedDuration: _stoppedDuration(trip, samples),
       totalDistance: samples.isEmpty ? 0 : samples.last.cumulativeDistance,
-      speed: _analyzeSpeed(samples),
+      speed: _analyzeSpeed(trip, samples),
       elevation: _analyzeElevation(samples),
       gradient: _analyzeGradient(samples),
-      stops: _analyzeStops(samples),
+      stops: _analyzeStopsFor(trip, samples, recordedStops, stopThreshold),
       gps: _analyzeGpsQuality(samples),
     );
 
@@ -157,21 +160,40 @@ class TripAnalyzer {
   // Durations
   // ───────────────────────────────────────────────────────────────
 
-  Duration _elapsedDuration(Trip trip, List<TripSample> samples) {
-    final start = trip.startTime;
-    final end = trip.endTime;
-    if (start != null && end != null && !end.isBefore(start)) {
-      return end.difference(start);
-    }
-    return _recordingDuration(samples);
+  /// The trip: from pressing start to pressing stop.
+  ///
+  /// Deliberately not the span of the stored points. Points are only stored
+  /// once the GPS stream delivers them and only when the filter accepts them,
+  /// so a span-based figure silently loses the seconds before the first fix
+  /// and — much larger in practice — every minute spent stationary at the end
+  /// of a drive, when the movement filter rejects everything.
+  ///
+  /// Falls back to the point span only when the trip has no usable start/end
+  /// pair, e.g. a session that was never finished.
+  Duration _totalDuration(Trip trip, List<TripSample> samples) {
+    return _sessionDuration(trip) ?? _pointSpan(samples);
   }
 
-  Duration _recordingDuration(List<TripSample> samples) {
+  /// START to STOP, or null when the trip does not record both.
+  Duration? _sessionDuration(Trip trip) {
+    final start = trip.startTime;
+    final end = trip.endTime;
+    if (start == null || end == null || end.isBefore(start)) return null;
+    return end.difference(start);
+  }
+
+  Duration _pointSpan(List<TripSample> samples) {
     if (samples.length < 2) return Duration.zero;
     return samples.last.timestamp.difference(samples.first.timestamp);
   }
 
-  Duration _movingDuration(List<TripSample> samples) {
+  /// Time the vehicle was moving.
+  ///
+  /// Summed over the gaps between consecutive stored points, counting a gap as
+  /// movement when the average of its two reported speeds clears the
+  /// threshold. Capped at the trip's own length, so a GPS clock that runs
+  /// ahead of the session cannot claim more movement than there was time for.
+  Duration _movingDuration(Trip trip, List<TripSample> samples) {
     if (samples.length < 2) return Duration.zero;
 
     var millis = 0;
@@ -184,13 +206,21 @@ class TripAnalyzer {
       final mean = (samples[i - 1].speed + samples[i].speed) / 2;
       if (mean > movingSpeedThreshold) millis += gap;
     }
-    return Duration(milliseconds: millis);
+
+    final total = _totalDuration(trip, samples).inMilliseconds;
+    return Duration(milliseconds: millis > total ? total : millis);
   }
 
-  Duration _stoppedDuration(List<TripSample> samples) {
-    final recording = _recordingDuration(samples);
-    final moving = _movingDuration(samples);
-    final stopped = recording - moving;
+  /// Everything in the trip that was not movement.
+  ///
+  /// Keeping this as the remainder is what preserves
+  /// `moving + stopped == total`. Traffic, waiting and parking land here, and
+  /// so do the intervals the user paused and any time the GPS could not speak
+  /// for — before the first fix, during an outage — rather than disappearing
+  /// from the trip altogether.
+  Duration _stoppedDuration(Trip trip, List<TripSample> samples) {
+    final stopped =
+        _totalDuration(trip, samples) - _movingDuration(trip, samples);
     return stopped.isNegative ? Duration.zero : stopped;
   }
 
@@ -198,17 +228,17 @@ class TripAnalyzer {
   // Speed
   // ───────────────────────────────────────────────────────────────
 
-  SpeedAnalysis _analyzeSpeed(List<TripSample> samples) {
+  SpeedAnalysis _analyzeSpeed(Trip trip, List<TripSample> samples) {
     if (samples.isEmpty) return SpeedAnalysis.empty;
 
     final distance = samples.last.cumulativeDistance;
-    final recording = _recordingDuration(samples).inMilliseconds / 1000.0;
-    final moving = _movingDuration(samples).inMilliseconds / 1000.0;
+    final total = _totalDuration(trip, samples).inMilliseconds / 1000.0;
+    final moving = _movingDuration(trip, samples).inMilliseconds / 1000.0;
 
     final speeds = samples.map((s) => s.speed).toList()..sort();
 
     return SpeedAnalysis(
-      average: recording > 0 ? distance / recording : 0,
+      average: total > 0 ? distance / total : 0,
       movingAverage: moving > 0 ? distance / moving : 0,
       max: speeds.isEmpty ? 0 : speeds.last,
       median: _percentile(speeds, 0.5),
@@ -323,8 +353,49 @@ class TripAnalyzer {
   // Stops
   // ───────────────────────────────────────────────────────────────
 
-  StopAnalysis _analyzeStops(List<TripSample> samples) {
-    if (samples.length < 2) return StopAnalysis.empty;
+  /// Prefers the stops the recorder actually observed.
+  ///
+  /// A trip recorded with stop detection carries an observation count, so an
+  /// empty stop list on such a trip means "there were none" — quite different
+  /// from an older trip, where it means "nobody was looking". Only the latter
+  /// is reconstructed from the route.
+  StopAnalysis _analyzeStopsFor(
+    Trip trip,
+    List<TripSample> samples,
+    List<RecordedStop> recordedStops,
+    Duration? stopThreshold,
+  ) {
+    final threshold = stopThreshold ?? minStopDuration;
+    final wasDetecting = trip.observedPointCount != null;
+
+    if (recordedStops.isNotEmpty || wasDetecting) {
+      final stops = recordedStops.map(TripStop.fromRecorded).toList();
+      return StopAnalysis(
+        stops: stops,
+        totalStopped: stops.fold(
+          Duration.zero,
+          (sum, stop) => sum + stop.duration,
+        ),
+        source: stops.isEmpty ? StopSource.none : StopSource.recorded,
+        threshold: threshold,
+      );
+    }
+
+    return _deriveStops(samples, threshold);
+  }
+
+  /// Reconstructs stops from a stored route, for trips that predate live
+  /// detection. Coarser by nature: it can only see the points the filter kept,
+  /// and knows nothing about the quality of the fixes in between.
+  StopAnalysis _deriveStops(List<TripSample> samples, Duration threshold) {
+    if (samples.length < 2) {
+      return StopAnalysis(
+        stops: const [],
+        totalStopped: Duration.zero,
+        source: StopSource.derived,
+        threshold: threshold,
+      );
+    }
 
     final stops = <TripStop>[];
     TripSample? stopStart;
@@ -333,7 +404,7 @@ class TripAnalyzer {
       final start = stopStart;
       if (start == null) return;
       final duration = end.timestamp.difference(start.timestamp);
-      if (duration >= minStopDuration) {
+      if (duration >= threshold) {
         stops.add(
           TripStop(
             start: start.timestamp,
@@ -360,7 +431,12 @@ class TripAnalyzer {
       (sum, stop) => sum + stop.duration,
     );
 
-    return StopAnalysis(stops: stops, totalStopped: total);
+    return StopAnalysis(
+      stops: stops,
+      totalStopped: total,
+      source: StopSource.derived,
+      threshold: threshold,
+    );
   }
 
   // ───────────────────────────────────────────────────────────────

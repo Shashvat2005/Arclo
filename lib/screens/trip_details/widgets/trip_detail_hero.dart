@@ -2,7 +2,9 @@ import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/screens/trip_details/widgets/metric_info.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
 import 'package:flutter/material.dart';
 
@@ -47,39 +49,54 @@ class TripDetailHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'TOTAL DISTANCE',
-            style: AppTypography.overline.copyWith(color: muted),
-          ),
-          const SizedBox(height: AppSpacing.buttonCardGap),
-          Semantics(
-            label:
+          MetricInfoTarget(
+            metric: MetricId.totalDistance,
+            readout:
                 'Total distance ${TripDetailFormat.distanceValue(analysis.totalDistance)} kilometres',
-            excludeSemantics: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      TripDetailFormat.distanceValue(analysis.totalDistance),
-                      maxLines: 1,
-                      style: AppTypography.displayLarge.copyWith(
-                        color: onGradient,
+                Row(
+                  children: [
+                    Text(
+                      'TOTAL DISTANCE',
+                      style: AppTypography.overline.copyWith(color: muted),
+                    ),
+                    MetricInfoGlyph(color: muted),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.buttonCardGap),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          TripDetailFormat.distanceValue(
+                            analysis.totalDistance,
+                          ),
+                          maxLines: 1,
+                          style: AppTypography.displayLarge.copyWith(
+                            color: onGradient,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.tight),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.tight),
-                  child: Text(
-                    'km',
-                    style: AppTypography.headlineSmall.copyWith(color: muted),
-                  ),
+                    const SizedBox(width: AppSpacing.tight),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.tight),
+                      child: Text(
+                        'km',
+                        style: AppTypography.headlineSmall.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -92,34 +109,40 @@ class TripDetailHero extends StatelessWidget {
             muted: muted,
             entries: [
               (
-                'Duration',
-                TripDetailFormat.clock(analysis.elapsedDuration),
+                'Total',
+                TripDetailFormat.clock(analysis.totalDuration),
                 null,
+                MetricId.totalDuration,
               ),
               (
                 'Moving',
                 TripDetailFormat.clock(analysis.movingDuration),
                 null,
+                MetricId.movingDuration,
               ),
               (
                 'Stopped',
                 TripDetailFormat.clock(analysis.stoppedDuration),
                 null,
+                MetricId.stoppedDuration,
               ),
               (
                 'Avg speed',
                 TripDetailFormat.speedValue(analysis.speed.average),
                 'km/h',
+                MetricId.averageSpeed,
               ),
               (
                 'Avg moving',
                 TripDetailFormat.speedValue(analysis.speed.movingAverage),
                 'km/h',
+                MetricId.averageMovingSpeed,
               ),
               (
                 'Max speed',
                 TripDetailFormat.speedValue(analysis.speed.max),
                 'km/h',
+                MetricId.maxSpeed,
               ),
             ],
           ),
@@ -137,7 +160,7 @@ class _HeroGrid extends StatelessWidget {
     required this.muted,
   });
 
-  final List<(String, String, String?)> entries;
+  final List<(String, String, String?, MetricId)> entries;
   final Color onGradient;
   final Color muted;
 
@@ -146,7 +169,7 @@ class _HeroGrid extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final columns = scale > 1.3 ? 2 : 3;
 
-    final rows = <List<(String, String, String?)>>[];
+    final rows = <List<(String, String, String?, MetricId)>>[];
     for (var i = 0; i < entries.length; i += columns) {
       rows.add(
         entries.sublist(i, (i + columns).clamp(0, entries.length)),
@@ -167,6 +190,7 @@ class _HeroGrid extends StatelessWidget {
                           label: rows[r][c].$1,
                           value: rows[r][c].$2,
                           unit: rows[r][c].$3,
+                          metric: rows[r][c].$4,
                           onGradient: onGradient,
                           muted: muted,
                         )
@@ -185,6 +209,7 @@ class _HeroStat extends StatelessWidget {
     required this.label,
     required this.value,
     required this.unit,
+    required this.metric,
     required this.onGradient,
     required this.muted,
   });
@@ -192,14 +217,15 @@ class _HeroStat extends StatelessWidget {
   final String label;
   final String value;
   final String? unit;
+  final MetricId metric;
   final Color onGradient;
   final Color muted;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: '$label: $value${unit != null ? ' $unit' : ''}',
-      excludeSemantics: true,
+    return MetricInfoTarget(
+      metric: metric,
+      readout: '$label: $value${unit != null ? ' $unit' : ''}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -227,11 +253,18 @@ class _HeroStat extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.labelSmall.copyWith(color: muted),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.labelSmall.copyWith(color: muted),
+                ),
+              ),
+              MetricInfoGlyph(color: muted),
+            ],
           ),
         ],
       ),

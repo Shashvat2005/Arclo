@@ -1,3 +1,4 @@
+import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:latlong2/latlong.dart';
@@ -141,25 +142,85 @@ class GradientAnalysis {
   );
 }
 
+/// One stop on a trip.
+///
+/// The accuracy fields are only present on stops the recorder observed live;
+/// a stop reconstructed from a stored route has no record of how good the
+/// fixes behind it were, and says so by leaving them null rather than
+/// inventing a figure.
 class TripStop {
   const TripStop({
     required this.start,
     required this.end,
     required this.position,
+    this.id,
+    this.horizontalAccuracy,
+    this.averageAccuracy,
+    this.sampleCount,
   });
 
+  factory TripStop.fromRecorded(RecordedStop stop) {
+    return TripStop(
+      id: stop.id,
+      start: stop.startTime,
+      // An unfinished stop is shown as ending when it was last seen, which is
+      // its start; the duration then reads zero rather than counting forever.
+      end: stop.endTime ?? stop.startTime,
+      position: stop.position,
+      horizontalAccuracy: stop.horizontalAccuracy,
+      averageAccuracy: stop.averageAccuracy,
+      sampleCount: stop.sampleCount,
+    );
+  }
+
+  final int? id;
   final DateTime start;
   final DateTime end;
   final LatLng position;
 
+  /// Accuracy of the fix the coordinates came from, in metres.
+  final double? horizontalAccuracy;
+
+  /// Mean accuracy across the fixes observed during the stop, in metres.
+  final double? averageAccuracy;
+
+  /// How many fixes the stop was observed from.
+  final int? sampleCount;
+
   Duration get duration => end.difference(start);
 }
 
+/// Where a trip's stops came from.
+enum StopSource {
+  /// Detected live while recording, against the user's configured threshold.
+  recorded,
+
+  /// Reconstructed afterwards from the stored route, for trips recorded
+  /// before the app detected stops.
+  derived,
+
+  /// The trip was recorded with stop detection and simply had no stops.
+  none,
+}
+
 class StopAnalysis {
-  const StopAnalysis({required this.stops, required this.totalStopped});
+  const StopAnalysis({
+    required this.stops,
+    required this.totalStopped,
+    required this.source,
+    required this.threshold,
+  });
 
   final List<TripStop> stops;
+
+  /// Combined length of the stops listed here. Not the trip's stopped
+  /// duration, which also counts every short wait that never became a stop.
   final Duration totalStopped;
+
+  final StopSource source;
+
+  /// The minimum stationary time a stop had to reach.
+  final Duration threshold;
 
   int get count => stops.length;
 
@@ -169,7 +230,16 @@ class StopAnalysis {
             .map((s) => s.duration)
             .reduce((a, b) => a >= b ? a : b);
 
-  static const empty = StopAnalysis(stops: [], totalStopped: Duration.zero);
+  Duration get average => stops.isEmpty
+      ? Duration.zero
+      : Duration(microseconds: totalStopped.inMicroseconds ~/ stops.length);
+
+  static const empty = StopAnalysis(
+    stops: [],
+    totalStopped: Duration.zero,
+    source: StopSource.derived,
+    threshold: Duration.zero,
+  );
 }
 
 /// GPS quality for the points that were stored.
@@ -271,8 +341,7 @@ class TripAnalysis {
     required this.trip,
     required this.samples,
     required this.pointCount,
-    required this.elapsedDuration,
-    required this.recordingDuration,
+    required this.totalDuration,
     required this.movingDuration,
     required this.stoppedDuration,
     required this.totalDistance,
@@ -291,14 +360,14 @@ class TripAnalysis {
 
   final int pointCount;
 
-  /// Wall-clock span between the trip's recorded start and end times.
-  final Duration elapsedDuration;
+  /// The trip itself: start pressed to stop pressed.
+  final Duration totalDuration;
 
-  /// Span actually covered by stored points, which can be shorter than
-  /// [elapsedDuration] if recording paused.
-  final Duration recordingDuration;
-
+  /// The part of [totalDuration] the vehicle was classified as moving.
   final Duration movingDuration;
+
+  /// Everything else — traffic, waiting, parking, and any interval the user
+  /// paused. Together with [movingDuration] it accounts for the whole trip.
   final Duration stoppedDuration;
 
   /// Metres, recomputed from the route rather than trusting the stored total.
@@ -322,8 +391,7 @@ class TripAnalysis {
     trip: trip,
     samples: samples,
     pointCount: pointCount,
-    elapsedDuration: elapsedDuration,
-    recordingDuration: recordingDuration,
+    totalDuration: totalDuration,
     movingDuration: movingDuration,
     stoppedDuration: stoppedDuration,
     totalDistance: totalDistance,

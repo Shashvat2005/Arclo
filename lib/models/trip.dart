@@ -51,6 +51,12 @@ class Trip {
   /// Time spent stationary (seconds)
   final double? stopDuration;
 
+  /// Time the user had the trip paused (seconds).
+  ///
+  /// Null on trips recorded before pause accounting existed, which is not the
+  /// same as zero: those trips simply have no pause record either way.
+  final double? pausedDuration;
+
   /// Average speed over the entire trip (m/s)
   final double? averageSpeed;
 
@@ -66,8 +72,13 @@ class Trip {
   /// Lowest elevation reached (meters)
   final double? minElevation;
 
-  /// Number of GPS points recorded
+  /// Number of GPS points stored for the route
   final int? pointCount;
+
+  /// Fixes the recorder saw, including the ones the filter kept out of the
+  /// route. Null on trips recorded before the counter existed, which is not
+  /// the same as zero.
+  final int? observedPointCount;
 
   // ---------------------------------------------------------------------------
   // User Metadata
@@ -98,6 +109,7 @@ class Trip {
     this.totalDuration,
     this.movingDuration,
     this.stopDuration,
+    this.pausedDuration,
 
     this.averageSpeed,
     this.movingAverageSpeed,
@@ -107,6 +119,7 @@ class Trip {
     this.minElevation,
 
     this.pointCount,
+    this.observedPointCount,
 
     this.isFavorite = false,
     this.notes,
@@ -128,12 +141,14 @@ class Trip {
       DatabaseConstants.tripTotalDuration: totalDuration,
       DatabaseConstants.tripMovingDuration: movingDuration,
       DatabaseConstants.tripStopDuration: stopDuration,
+      DatabaseConstants.tripPausedDuration: pausedDuration,
       DatabaseConstants.tripAverageSpeed: averageSpeed,
       DatabaseConstants.tripMovingAverageSpeed: movingAverageSpeed,
       DatabaseConstants.tripMaxSpeed: maxSpeed,
       DatabaseConstants.tripMaxElevation: maxElevation,
       DatabaseConstants.tripMinElevation: minElevation,
       DatabaseConstants.tripPointCount: pointCount,
+      DatabaseConstants.tripObservedPointCount: observedPointCount,
       DatabaseConstants.tripIsFavorite: isFavorite ? 1 : 0,
       DatabaseConstants.tripNotes: notes,
     };
@@ -166,6 +181,8 @@ class Trip {
       totalDuration: _toDouble(map[DatabaseConstants.tripTotalDuration]),
       movingDuration: _toDouble(map[DatabaseConstants.tripMovingDuration]),
       stopDuration: _toDouble(map[DatabaseConstants.tripStopDuration]),
+      // Null on rows written before the v7 migration.
+      pausedDuration: _toDouble(map[DatabaseConstants.tripPausedDuration]),
       averageSpeed: _toDouble(map[DatabaseConstants.tripAverageSpeed]),
       movingAverageSpeed: _toDouble(
         map[DatabaseConstants.tripMovingAverageSpeed],
@@ -174,6 +191,9 @@ class Trip {
       maxElevation: _toDouble(map[DatabaseConstants.tripMaxElevation]),
       minElevation: _toDouble(map[DatabaseConstants.tripMinElevation]),
       pointCount: map[DatabaseConstants.tripPointCount] as int?,
+      // Null on rows written before the v8 migration.
+      observedPointCount:
+          map[DatabaseConstants.tripObservedPointCount] as int?,
       // Rows written before the v4 migration have no value for these.
       isFavorite: (map[DatabaseConstants.tripIsFavorite] as int? ?? 0) == 1,
       notes: map[DatabaseConstants.tripNotes] as String?,
@@ -202,12 +222,14 @@ class Trip {
     double? totalDuration,
     double? movingDuration,
     double? stopDuration,
+    double? pausedDuration,
     double? averageSpeed,
     double? movingAverageSpeed,
     double? maxSpeed,
     double? maxElevation,
     double? minElevation,
     int? pointCount,
+    int? observedPointCount,
     bool? isFavorite,
     String? notes,
     /// Clears the note, since a null [notes] means "leave unchanged".
@@ -228,12 +250,14 @@ class Trip {
       totalDuration: totalDuration ?? this.totalDuration,
       movingDuration: movingDuration ?? this.movingDuration,
       stopDuration: stopDuration ?? this.stopDuration,
+      pausedDuration: pausedDuration ?? this.pausedDuration,
       averageSpeed: averageSpeed ?? this.averageSpeed,
       movingAverageSpeed: movingAverageSpeed ?? this.movingAverageSpeed,
       maxSpeed: maxSpeed ?? this.maxSpeed,
       maxElevation: maxElevation ?? this.maxElevation,
       minElevation: minElevation ?? this.minElevation,
       pointCount: pointCount ?? this.pointCount,
+      observedPointCount: observedPointCount ?? this.observedPointCount,
       isFavorite: isFavorite ?? this.isFavorite,
       notes: clearNotes ? null : (notes ?? this.notes),
     );

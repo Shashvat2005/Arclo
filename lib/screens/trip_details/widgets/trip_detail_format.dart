@@ -1,3 +1,5 @@
+import 'package:latlong2/latlong.dart';
+
 /// Display formatting for Trip Details.
 ///
 /// Kept out of the widgets so the screen never does unit conversion inline and
@@ -62,6 +64,29 @@ abstract final class TripDetailFormat {
       return '${minutes}m ${seconds.toString().padLeft(2, '0')}s';
     }
     return '${seconds}s';
+  }
+
+  /// Duration read aloud by a screen reader, which should not have to
+  /// pronounce "12m 05s".
+  static String spokenDuration(Duration value) {
+    final hours = value.inHours;
+    final minutes = value.inMinutes.remainder(60);
+    final seconds = value.inSeconds.remainder(60);
+
+    final parts = <String>[
+      if (hours > 0) '$hours ${hours == 1 ? 'hour' : 'hours'}',
+      if (minutes > 0) '$minutes ${minutes == 1 ? 'minute' : 'minutes'}',
+      if (hours == 0 && seconds > 0)
+        '$seconds ${seconds == 1 ? 'second' : 'seconds'}',
+    ];
+
+    return parts.isEmpty ? '0 seconds' : parts.join(' ');
+  }
+
+  /// "25.2048, 55.2708"
+  static String coordinates(LatLng position) {
+    return '${position.latitude.toStringAsFixed(5)}, '
+        '${position.longitude.toStringAsFixed(5)}';
   }
 
   /// Compact form for tight metric slots: "1:32:05" / "12:05".

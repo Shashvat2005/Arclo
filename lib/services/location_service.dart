@@ -1,7 +1,6 @@
 import 'dart:async';
-import 'dart:io';
-
 import 'package:car_tracker/services/permission_service.dart';
+import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/location_point.dart';
@@ -16,36 +15,18 @@ class LocationService {
   Stream<LocationPoint> get stream => _controller.stream;
 
   /// Starts listening to GPS updates.
+  ///
+  /// The platform configuration comes from the user's accuracy mode. Note
+  /// what it does not do: it never asks for a particular satellite
+  /// constellation, because Core Location computes the GNSS solution itself
+  /// and exposes no way to choose between GPS, GLONASS, Galileo and the rest.
   Future<void> startTracking() async {
     if (_positionSubscription != null) {
       return;
     }
 
-    LocationSettings settings;
-
-    if (Platform.isAndroid) {
-      settings = AndroidSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 0,
-        intervalDuration: const Duration(seconds: 1),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Car Tracker',
-          notificationText: 'Tracking your trip',
-        ),
-      );
-    } else if (Platform.isIOS) {
-      settings = AppleSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 0,
-        pauseLocationUpdatesAutomatically: false,
-        activityType: ActivityType.automotiveNavigation,
-      );
-    } else {
-      settings = const LocationSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 0,
-      );
-    }
+    final settings = TrackingSettingsService.instance.cachedAccuracyMode
+        .platformSettings();
 
     final stream = Geolocator.getPositionStream(locationSettings: settings);
 

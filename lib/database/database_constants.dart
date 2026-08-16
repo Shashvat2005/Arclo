@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 6;
+  static const int databaseVersion = 8;
 
   // ===========================
   // Table Names
@@ -13,6 +13,7 @@ class DatabaseConstants {
   static const String vehiclesTable = "Vehicles";
   static const String locationPointsTable = "LocationPoints";
   static const String appSettingsTable = "AppSettings";
+  static const String stopsTable = "Stops";
   static const String collectionsTable = "Collections";
 
   /// Join table. Kept many-to-many from the start so a trip can sit in several
@@ -49,6 +50,7 @@ class DatabaseConstants {
   static const String tripTotalDuration = "totalDuration";
   static const String tripMovingDuration = "movingDuration";
   static const String tripStopDuration = "stopDuration";
+  static const String tripPausedDuration = "pausedDuration";
 
   static const String tripAverageSpeed = "averageSpeed";
   static const String tripMovingAverageSpeed = "movingAverageSpeed";
@@ -58,6 +60,11 @@ class DatabaseConstants {
   static const String tripMinElevation = "minElevation";
 
   static const String tripPointCount = "pointCount";
+
+  /// Fixes the recorder saw, including those the filter kept out of the route.
+  /// [tripPointCount] counts only the stored route points, so the two together
+  /// give an honest retention figure.
+  static const String tripObservedPointCount = "observedPointCount";
 
   /// 0 or 1. Not null with a default so pre-existing rows migrate cleanly.
   static const String tripIsFavorite = "isFavorite";
@@ -155,6 +162,24 @@ class DatabaseConstants {
 
   /// Enum name: manual or fuelFill.
   static const String odometerReadingSource = "source";
+
+  // ===========================
+  // Location Point Columns
+  // ===========================
+
+  // ===========================
+  // Stops Columns
+  // ===========================
+
+  static const String stopId = "id";
+  static const String stopTripId = "tripId";
+  static const String stopStartTime = "startTime";
+  static const String stopEndTime = "endTime";
+  static const String stopLatitude = "latitude";
+  static const String stopLongitude = "longitude";
+  static const String stopAccuracy = "horizontalAccuracy";
+  static const String stopAverageAccuracy = "averageAccuracy";
+  static const String stopSampleCount = "sampleCount";
 
   // ===========================
   // Location Point Columns

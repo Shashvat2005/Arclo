@@ -7,6 +7,7 @@ import 'package:car_tracker/database/tables/vehicles_table.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/legacy_schema.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Vehicles as they existed at v4: name plus the two fuel columns.
@@ -28,7 +29,7 @@ Future<Database> openV4() {
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON;'),
       onCreate: (db, _) async {
         await db.execute(_vehiclesTableV4);
-        await db.execute(TripsTable.createTable);
+        await db.execute(tripsTablePreV7);
         await db.execute(LocationPointsTable.createTable);
         await db.execute(CollectionsTable.createTable);
         await db.execute(TripCollectionsTable.createTable);

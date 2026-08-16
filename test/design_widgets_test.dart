@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:car_tracker/design/widgets.dart';
 
+import 'support/painted_alpha.dart';
+
 void main() {
   group('SpringButton', () {
     testWidgets('renders with correct label', (WidgetTester tester) async {
@@ -290,6 +292,77 @@ void main() {
       );
 
       expect(find.text('120'), findsOneWidget);
+    });
+
+    testWidgets('paints the value, not just lays it out', (tester) async {
+      // Being in the tree is not the same as being on screen: the value used
+      // to sit under an Opacity that rested at zero, so find.text passed
+      // while the number was invisible.
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: LiveStat(value: '120', unit: 'km/h', label: 'Speed'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(paintedAlpha(tester, '120'), 1.0);
+    });
+
+    testWidgets('a changed value ends up visible again', (tester) async {
+      Widget stat(String value) => MaterialApp(
+        home: Scaffold(body: LiveStat(value: value, label: 'Speed')),
+      );
+
+      await tester.pumpWidget(stat('120'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(stat('130'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('130'), findsOneWidget);
+      expect(find.text('120'), findsNothing);
+      expect(paintedAlpha(tester, '130'), 1.0);
+    });
+
+    testWidgets('a value interrupted mid-swap still settles visible', (
+      tester,
+    ) async {
+      Widget stat(String value) => MaterialApp(
+        home: Scaffold(body: LiveStat(value: value, label: 'Speed')),
+      );
+
+      await tester.pumpWidget(stat('120'));
+      await tester.pumpAndSettle();
+
+      // Second change lands while the first is still fading.
+      await tester.pumpWidget(stat('130'));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpWidget(stat('140'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('140'), findsOneWidget);
+      expect(paintedAlpha(tester, '140'), 1.0);
+    });
+
+    testWidgets('reduce motion shows the value without animating', (
+      tester,
+    ) async {
+      Widget stat(String value) => MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Scaffold(body: LiveStat(value: value, label: 'Speed')),
+        ),
+      );
+
+      await tester.pumpWidget(stat('120'));
+      expect(paintedAlpha(tester, '120'), 1.0);
+
+      await tester.pumpWidget(stat('130'));
+      await tester.pump();
+
+      expect(find.text('130'), findsOneWidget);
+      expect(paintedAlpha(tester, '130'), 1.0);
     });
   });
 

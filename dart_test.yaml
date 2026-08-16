@@ -1,0 +1,6 @@
+tags:
+  # test/duration_diagnostic_test.dart: prints the duration breakdown for a
+  # trip rather than asserting on it. Runs with the suite so it cannot rot;
+  # point it at a real database with
+  #   flutter test test/duration_diagnostic_test.dart --dart-define=TRIP_DB=...
+  diagnostic:

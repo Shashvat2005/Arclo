@@ -6,6 +6,8 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/metric_definition.dart';
+import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
@@ -18,7 +20,9 @@ import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart
 import 'package:car_tracker/screens/trip_details/widgets/trip_export_sheet.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_hero.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_line_chart.dart';
+import 'package:car_tracker/screens/trip_details/widgets/stop_list.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_route_map.dart';
+import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_analyzer.dart';
 import 'package:car_tracker/services/trip/trip_management_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
@@ -35,6 +39,15 @@ enum ChartAxis { distance, time }
 
 /// What the elevation section plots.
 enum ElevationMode { elevation, gradient }
+
+/// The GPS section states plainly that rejected fixes are unrecoverable.
+///
+/// Read from the registry rather than written inline, so this prose and the
+/// definition sheet can never disagree.
+String get _rejectedPointsNote {
+  final definition = MetricDefinitions.of(MetricId.rejectedPoints);
+  return '${definition.description} ${definition.caveat}';
+}
 
 class TripDetailsScreen extends StatefulWidget {
   const TripDetailsScreen({super.key, required this.trip});
@@ -96,6 +109,14 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           ? <int>[]
           : await TripManagementService.instance.getCollectionIdsForTrip(tripId);
 
+      // Stops the recorder observed live. Trips recorded before stop
+      // detection have none, and the analyzer reconstructs theirs instead.
+      final stops = tripId == null
+          ? <RecordedStop>[]
+          : await TripService.instance.stopsForTrip(tripId);
+      final stopThreshold =
+          await TrackingSettingsService.instance.loadStopThreshold();
+
       if (!mounted) return;
 
       setState(() {
@@ -106,6 +127,8 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           route: route,
           vehicle: vehicle,
           vehicleTrips: vehicleTrips,
+          recordedStops: stops,
+          stopThreshold: stopThreshold,
         );
         _loading = false;
       });
@@ -174,7 +197,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         if (analysis.hasChartableData) _buildSpeedSection(analysis),
         if (analysis.hasChartableData) _buildElevationSection(analysis),
         _buildClimbSection(analysis),
-        if (analysis.stops.count > 0) _buildStopsSection(analysis),
+        _buildStopsSection(analysis),
         _buildGpsSection(analysis),
         _buildVehicleSection(analysis),
       ],
@@ -389,31 +412,29 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           ),
           const DetailDivider(),
           DetailMetricRow(
-            label: 'Elapsed duration',
-            value: TripDetailFormat.duration(analysis.elapsedDuration),
-            source: MetricSource.calculated,
-          ),
-          const DetailDivider(),
-          DetailMetricRow(
-            label: 'Recording duration',
-            value: TripDetailFormat.duration(analysis.recordingDuration),
+            label: 'Total duration',
+            metric: MetricId.totalDuration,
+            value: TripDetailFormat.duration(analysis.totalDuration),
             source: MetricSource.calculated,
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Moving duration',
+            metric: MetricId.movingDuration,
             value: TripDetailFormat.duration(analysis.movingDuration),
             source: MetricSource.calculated,
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Stopped duration',
+            metric: MetricId.stoppedDuration,
             value: TripDetailFormat.duration(analysis.stoppedDuration),
             source: MetricSource.calculated,
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Recorded points',
+            metric: MetricId.pointCount,
             value: TripDetailFormat.count(analysis.pointCount),
           ),
         ],
@@ -522,7 +543,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   /// Long trips switch the time axis from minutes to hours so tick labels stay
   /// short instead of running to "180", "210", "240".
   bool _useHours(TripAnalysis analysis) =>
-      analysis.recordingDuration.inMinutes >= 100;
+      analysis.totalDuration.inMinutes >= 100;
 
   ({double divisor, String unit}) _timeAxis(TripAnalysis analysis) =>
       _useHours(analysis)
@@ -614,6 +635,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Median speed',
+            metric: MetricId.medianSpeed,
             value: TripDetailFormat.speedValue(analysis.speed.median),
             unit: 'km/h',
             source: MetricSource.calculated,
@@ -621,6 +643,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: '85th percentile',
+            metric: MetricId.percentile85Speed,
             value: TripDetailFormat.speedValue(analysis.speed.percentile85),
             unit: 'km/h',
             source: MetricSource.calculated,
@@ -689,30 +712,35 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Start elevation',
+            metric: MetricId.startElevation,
             value: TripDetailFormat.metres(analysis.elevation.start),
             unit: 'm',
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'End elevation',
+            metric: MetricId.endElevation,
             value: TripDetailFormat.metres(analysis.elevation.end),
             unit: 'm',
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Minimum',
+            metric: MetricId.minElevation,
             value: TripDetailFormat.metres(analysis.elevation.min),
             unit: 'm',
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Maximum',
+            metric: MetricId.maxElevation,
             value: TripDetailFormat.metres(analysis.elevation.max),
             unit: 'm',
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Net change',
+            metric: MetricId.netElevation,
             value: TripDetailFormat.signedMetres(analysis.elevation.net),
             unit: 'm',
             source: MetricSource.calculated,
@@ -788,6 +816,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         children: [
           DetailMetricRow(
             label: 'Total ascent',
+            metric: MetricId.ascent,
             value: TripDetailFormat.metres(elevation.ascent),
             unit: 'm',
             source: MetricSource.calculated,
@@ -796,6 +825,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Total descent',
+            metric: MetricId.descent,
             value: TripDetailFormat.metres(elevation.descent),
             unit: 'm',
             source: MetricSource.calculated,
@@ -805,6 +835,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           if (gradient.isReliable) ...[
             DetailMetricRow(
               label: 'Max uphill grade',
+              metric: MetricId.maxUphillGradient,
               value: TripDetailFormat.percent(gradient.maxUphill),
               unit: '%',
               source: MetricSource.calculated,
@@ -812,6 +843,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
             const DetailDivider(),
             DetailMetricRow(
               label: 'Max downhill grade',
+              metric: MetricId.maxDownhillGradient,
               value: TripDetailFormat.percent(gradient.maxDownhill),
               unit: '%',
               source: MetricSource.calculated,
@@ -819,6 +851,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
             const DetailDivider(),
             DetailMetricRow(
               label: 'Avg uphill grade',
+              metric: MetricId.averageUphillGradient,
               value: TripDetailFormat.percent(gradient.averageUphill),
               unit: '%',
               source: MetricSource.calculated,
@@ -826,6 +859,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
             const DetailDivider(),
             DetailMetricRow(
               label: 'Avg downhill grade',
+              metric: MetricId.averageDownhillGradient,
               value: TripDetailFormat.percent(gradient.averageDownhill),
               unit: '%',
               source: MetricSource.calculated,
@@ -846,34 +880,79 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
 
   Widget _buildStopsSection(TripAnalysis analysis) {
     final stops = analysis.stops;
+    final threshold = TrackingSettingsService.describe(stops.threshold);
+
+    if (stops.count == 0) {
+      return DetailSection(
+        title: 'Stops',
+        child: DetailUnavailable(
+          icon: Icons.local_parking_outlined,
+          message: switch (stops.source) {
+            StopSource.none =>
+              'No stops on this trip: the vehicle never stood still for '
+                  'longer than $threshold.',
+            _ =>
+              'This trip was recorded before the app detected stops, and its '
+                  'route shows no stationary period longer than $threshold.',
+          },
+        ),
+      );
+    }
 
     return DetailSection(
       title: 'Stops',
-      subtitle:
-          'Pauses of at least ${TripAnalyzer.minStopDuration.inSeconds} seconds',
+      subtitle: stops.source == StopSource.recorded
+          ? 'Stationary for longer than $threshold'
+          : 'Reconstructed from the stored route',
       child: Column(
         children: [
           DetailMetricRow(
-            label: 'Stop count',
+            label: 'Stops',
+            metric: MetricId.stopCount,
             value: TripDetailFormat.count(stops.count),
-            source: MetricSource.calculated,
+            source: stops.source == StopSource.recorded
+                ? MetricSource.recorded
+                : MetricSource.calculated,
           ),
           const DetailDivider(),
           DetailMetricRow(
-            label: 'Total stopped',
+            label: 'Time stopped at stops',
+            metric: MetricId.totalStopped,
             value: TripDetailFormat.duration(stops.totalStopped),
             source: MetricSource.calculated,
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Longest stop',
+            metric: MetricId.longestStop,
             value: TripDetailFormat.duration(stops.longest),
             source: MetricSource.calculated,
           ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Average stop',
+            metric: MetricId.averageStop,
+            value: TripDetailFormat.duration(stops.average),
+            source: MetricSource.calculated,
+          ),
+          const SizedBox(height: AppSpacing.tight),
+          const DetailDivider(),
+          const SizedBox(height: AppSpacing.tight),
+          for (var i = 0; i < stops.stops.length; i++)
+            StopRow(
+              index: i + 1,
+              stop: stops.stops[i],
+              onTap: () => showStopDetail(
+                context,
+                index: i + 1,
+                stop: stops.stops[i],
+              ),
+            ),
         ],
       ),
     );
   }
+
 
   // ───────────────────────────────────────────────────────────────
   // GPS quality
@@ -881,6 +960,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
 
   Widget _buildGpsSection(TripAnalysis analysis) {
     final gps = analysis.gps;
+    final observed = _trip.observedPointCount;
 
     if (gps.storedPoints == 0) {
       return const DetailSection(
@@ -894,12 +974,34 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
       child: Column(
         children: [
           DetailMetricRow(
-            label: 'Stored points',
+            // Same number as the Overview row, so it shares its definition.
+            label: 'Recorded points',
+            metric: MetricId.pointCount,
             value: TripDetailFormat.count(gps.storedPoints),
           ),
           const DetailDivider(),
+          // Only trips recorded since the counter existed can answer this.
+          if (observed != null) ...[
+            DetailMetricRow(
+              label: 'Fixes observed',
+              metric: MetricId.observedFixes,
+              value: TripDetailFormat.count(observed),
+            ),
+            const DetailDivider(),
+            DetailMetricRow(
+              label: 'Kept for the route',
+              metric: MetricId.usableFixShare,
+              value: observed == 0
+                  ? TripDetailFormat.unavailable
+                  : (gps.storedPoints / observed * 100).toStringAsFixed(0),
+              unit: observed == 0 ? null : '%',
+              source: MetricSource.calculated,
+            ),
+            const DetailDivider(),
+          ],
           DetailMetricRow(
             label: 'Average accuracy',
+            metric: MetricId.averageAccuracy,
             value: TripDetailFormat.metres(gps.averageAccuracy, decimals: 1),
             unit: 'm',
             source: MetricSource.calculated,
@@ -907,6 +1009,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Best accuracy',
+            metric: MetricId.bestAccuracy,
             value: TripDetailFormat.metres(gps.bestAccuracy, decimals: 1),
             unit: 'm',
             source: MetricSource.calculated,
@@ -914,6 +1017,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Worst accuracy',
+            metric: MetricId.worstAccuracy,
             value: TripDetailFormat.metres(gps.worstAccuracy, decimals: 1),
             unit: 'm',
             source: MetricSource.calculated,
@@ -922,6 +1026,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           if (gps.averageVerticalAccuracy != null)
             DetailMetricRow(
               label: 'Avg vertical accuracy',
+              metric: MetricId.verticalAccuracy,
               value: TripDetailFormat.metres(
                 gps.averageVerticalAccuracy!,
                 decimals: 1,
@@ -934,15 +1039,15 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
               message: 'This device did not report vertical accuracy.',
             ),
           const DetailDivider(),
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpacing.buttonCardGap),
-            child: DetailUnavailable(
-              message:
-                  'Rejected points are not retained: recording stores only the '
-                  'fixes the filter accepted, so rejection counts and retention '
-                  'cannot be reported for past trips.',
+          if (observed == null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.buttonCardGap),
+              child: DetailUnavailable(
+                // Sourced from the registry so the wording cannot drift from
+                // the definition shown elsewhere.
+                message: _rejectedPointsNote,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -971,6 +1076,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         children: [
           DetailMetricRow(
             label: 'Distance this trip',
+            metric: MetricId.totalDistance,
             value: TripDetailFormat.distanceValue(analysis.totalDistance),
             unit: 'km',
             source: MetricSource.calculated,
@@ -978,6 +1084,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Lifetime distance',
+            metric: MetricId.lifetimeDistance,
             value: TripDetailFormat.distanceValue(vehicle.lifetimeDistance),
             unit: 'km',
             source: MetricSource.calculated,
@@ -985,17 +1092,20 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Total trips',
+            metric: MetricId.lifetimeTripCount,
             value: TripDetailFormat.count(vehicle.tripCount),
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Lifetime driving time',
+            metric: MetricId.lifetimeDrivingTime,
             value: TripDetailFormat.duration(vehicle.lifetimeDrivingTime),
             source: MetricSource.calculated,
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Average trip distance',
+            metric: MetricId.averageTripDistance,
             value: TripDetailFormat.distanceValue(vehicle.averageTripDistance),
             unit: 'km',
             source: MetricSource.calculated,
@@ -1003,6 +1113,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Longest trip',
+            metric: MetricId.longestTrip,
             value: TripDetailFormat.distanceValue(
               vehicle.longestTripDistance,
             ),
@@ -1012,6 +1123,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           const DetailDivider(),
           DetailMetricRow(
             label: 'Lifetime average speed',
+            metric: MetricId.lifetimeAverageSpeed,
             value: TripDetailFormat.speedValue(vehicle.lifetimeAverageSpeed),
             unit: 'km/h',
             source: MetricSource.calculated,
@@ -1040,6 +1152,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
       children: [
         DetailMetricRow(
           label: 'Fuel this trip',
+          metric: MetricId.estimatedFuelConsumed,
           value: TripDetailFormat.litres(vehicle.tripFuelLitres!),
           unit: 'L',
           source: MetricSource.estimated,
@@ -1047,6 +1160,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         const DetailDivider(),
         DetailMetricRow(
           label: 'Lifetime fuel',
+          metric: MetricId.estimatedFuelConsumed,
           value: TripDetailFormat.litres(vehicle.lifetimeFuelLitres!),
           unit: 'L',
           source: MetricSource.estimated,
@@ -1055,12 +1169,14 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         if (vehicle.hasFuelCost) ...[
           DetailMetricRow(
             label: 'Fuel cost this trip',
+            metric: MetricId.estimatedFuelCost,
             value: TripDetailFormat.currency(vehicle.tripFuelCost!),
             source: MetricSource.estimated,
           ),
           const DetailDivider(),
           DetailMetricRow(
             label: 'Lifetime fuel cost',
+            metric: MetricId.estimatedFuelCost,
             value: TripDetailFormat.currency(vehicle.lifetimeFuelCost!),
             source: MetricSource.estimated,
           ),

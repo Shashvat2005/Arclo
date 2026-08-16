@@ -1,8 +1,10 @@
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
+import 'package:car_tracker/screens/trip_details/widgets/metric_info.dart';
 import 'package:flutter/material.dart';
 
 /// One value/label pair in a statistics grid.
@@ -12,11 +14,15 @@ class VehicleStat {
     required this.label,
     this.unit,
     this.source,
+    this.metric,
   });
 
   final String value;
   final String label;
   final String? unit;
+
+  /// When set, a subtle info control appears beside the label.
+  final MetricId? metric;
 
   /// Shown as a small tag when the value is not directly recorded.
   final MetricSource? source;
@@ -32,9 +38,8 @@ class VehicleHeroStat extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
 
-    return Semantics(
-      label: '${stat.label}: ${stat.value}${stat.unit != null ? ' ${stat.unit}' : ''}',
-      excludeSemantics: true,
+    return _StatShell(
+      stat: stat,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -78,6 +83,7 @@ class VehicleHeroStat extends StatelessWidget {
                   ),
                 ),
               ),
+              if (stat.metric != null) const MetricInfoGlyph(),
               if (stat.source != null &&
                   stat.source != MetricSource.recorded) ...[
                 const SizedBox(width: AppSpacing.tight),
@@ -141,9 +147,8 @@ class _CompactStat extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
 
-    return Semantics(
-      label: '${stat.label}: ${stat.value}${stat.unit != null ? ' ${stat.unit}' : ''}',
-      excludeSemantics: true,
+    return _StatShell(
+      stat: stat,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -187,6 +192,7 @@ class _CompactStat extends StatelessWidget {
                   ),
                 ),
               ),
+              if (stat.metric != null) const MetricInfoGlyph(),
               if (stat.source != null &&
                   stat.source != MetricSource.recorded) ...[
                 const SizedBox(width: AppSpacing.xs),
@@ -196,6 +202,31 @@ class _CompactStat extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Announces the statistic, and makes the whole tile the info target when the
+/// statistic has a definition.
+class _StatShell extends StatelessWidget {
+  const _StatShell({required this.stat, required this.child});
+
+  final VehicleStat stat;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final readout =
+        '${stat.label}: ${stat.value}${stat.unit != null ? ' ${stat.unit}' : ''}';
+
+    if (stat.metric == null) {
+      return Semantics(label: readout, excludeSemantics: true, child: child);
+    }
+
+    return MetricInfoTarget(
+      metric: stat.metric!,
+      readout: readout,
+      child: child,
     );
   }
 }

@@ -4,6 +4,7 @@ import 'database_constants.dart';
 import 'tables/app_settings_table.dart';
 import 'tables/collections_table.dart';
 import 'tables/fuel_tables.dart';
+import 'tables/stops_table.dart';
 
 class DatabaseMigrations {
   DatabaseMigrations._();
@@ -28,6 +29,50 @@ class DatabaseMigrations {
     if (oldVersion < 6) {
       await _migrationV6(db);
     }
+
+    if (oldVersion < 7) {
+      await _migrationV7(db);
+    }
+
+    if (oldVersion < 8) {
+      await _migrationV8(db);
+    }
+  }
+
+  /// Recorded stops, and the observation counter behind GPS retention.
+  ///
+  /// Additive. Existing trips gain a null observation count, which reads as
+  /// "not measured" rather than "zero fixes seen", and have no stops — which
+  /// is true, because the app was not detecting any when they were recorded.
+  static Future<void> _migrationV8(Database db) async {
+    await db.execute(StopsTable.createTable);
+    await db.execute(
+      'ALTER TABLE ${DatabaseConstants.tripsTable} '
+      'ADD COLUMN ${DatabaseConstants.tripObservedPointCount} INTEGER;',
+    );
+
+    await createStopIndexes(db);
+  }
+
+  /// Index for reading a trip's stops in order. Shared with fresh installs.
+  static Future<void> createStopIndexes(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_stop_trip
+      ON ${DatabaseConstants.stopsTable}
+      (${DatabaseConstants.stopTripId}, ${DatabaseConstants.stopStartTime});
+    ''');
+  }
+
+  /// Records how long a trip was paused.
+  ///
+  /// Deliberately nullable with no default: a null means the trip predates
+  /// pause accounting, which is different from a trip that was recorded
+  /// straight through. Nothing existing is rewritten.
+  static Future<void> _migrationV7(Database db) async {
+    await db.execute(
+      'ALTER TABLE ${DatabaseConstants.tripsTable} '
+      'ADD COLUMN ${DatabaseConstants.tripPausedDuration} INTEGER;',
+    );
   }
 
   /// Real fuel records and odometer history.

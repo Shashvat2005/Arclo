@@ -2,15 +2,32 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+/// The compass dial, and the control that links the map to it.
+///
+/// Linking is opt-in: by default the map and the compass are independent, so
+/// the map does not swing about when the phone is picked up. Tapping the
+/// compass links them, and the dial goes translucent to show it.
 class CompassWidget extends StatefulWidget {
   const CompassWidget({
     super.key,
     required this.heading,
     this.size = 64,
+    this.isLinked = false,
+    this.isOverridden = false,
+    this.onTap,
   });
 
   final double heading;
   final double size;
+
+  /// Whether the user has linked the map to the compass.
+  final bool isLinked;
+
+  /// Whether movement bearing is currently driving the map instead, which
+  /// happens while tracking and outranks the link.
+  final bool isOverridden;
+
+  final VoidCallback? onTap;
 
   @override
   State<CompassWidget> createState() => _CompassWidgetState();
@@ -41,7 +58,11 @@ class _CompassWidgetState extends State<CompassWidget> {
         ? Colors.white.withValues(alpha: 0.35)
         : Colors.black.withValues(alpha: 0.28);
 
-    return Container(
+    // Linked reads as lighter: the dial recedes to signal that it is now
+    // driving something else rather than sitting there as a readout.
+    final linkedOpacity = widget.isLinked ? 0.72 : 1.0;
+
+    final dial = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -105,6 +126,29 @@ class _CompassWidgetState extends State<CompassWidget> {
             ),
           ),
         ],
+      ),
+    );
+
+    if (widget.onTap == null) return dial;
+
+    return Semantics(
+      button: true,
+      toggled: widget.isLinked,
+      label: widget.isLinked
+          ? (widget.isOverridden
+                ? 'Compass linked, currently overridden by direction of travel. '
+                      'Tap to unlink the map'
+                : 'Compass linked to map. Tap to unlink')
+          : 'Compass. Tap to link the map to it',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedOpacity(
+          opacity: linkedOpacity,
+          duration: const Duration(milliseconds: 180),
+          child: dial,
+        ),
       ),
     );
   }

@@ -1,0 +1,140 @@
+import 'dart:io';
+
+import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:geolocator/geolocator.dart';
+
+/// How hard the app asks the platform to work for a position.
+///
+/// These control the accuracy the app *requests* from Core Location, how often
+/// it wants updates, and how strict the route filter is. They do not, and
+/// cannot, select satellite constellations: GPS, GLONASS, Galileo, BeiDou,
+/// QZSS and NavIC are part of the GNSS solution iOS computes internally, and
+/// no public API exposes or chooses between them. Anything claiming otherwise
+/// would be fiction.
+enum LocationAccuracyMode {
+  /// Coarser fixes, fewer of them. For long drives where battery matters more
+  /// than a metre.
+  batterySaving,
+
+  /// A middle setting for everyday recording.
+  balanced,
+
+  /// The default. What the platform recommends for turn-by-turn use.
+  navigation,
+
+  /// Navigation-grade fixes with the loosest filtering, so the recording keeps
+  /// as much detail as the sensor offers. Costs the most battery.
+  maximum;
+
+  String get label => switch (this) {
+    LocationAccuracyMode.batterySaving => 'Battery Saving',
+    LocationAccuracyMode.balanced => 'Balanced',
+    LocationAccuracyMode.navigation => 'Navigation',
+    LocationAccuracyMode.maximum => 'Maximum',
+  };
+
+  String get summary => switch (this) {
+    LocationAccuracyMode.batterySaving =>
+      'Fewer, coarser fixes. Longest battery life, least detail.',
+    LocationAccuracyMode.balanced =>
+      'Good detail for everyday drives without working the GPS hardest.',
+    LocationAccuracyMode.navigation =>
+      'The accuracy iOS recommends for driving. Recommended.',
+    LocationAccuracyMode.maximum =>
+      'Keeps every fix the sensor offers. Best detail, most battery.',
+  };
+
+  /// Accuracy asked of the platform. The platform decides what it can deliver;
+  /// this is a request, not a guarantee.
+  LocationAccuracy get requestedAccuracy => switch (this) {
+    LocationAccuracyMode.batterySaving => LocationAccuracy.medium,
+    LocationAccuracyMode.balanced => LocationAccuracy.high,
+    LocationAccuracyMode.navigation => LocationAccuracy.bestForNavigation,
+    LocationAccuracyMode.maximum => LocationAccuracy.bestForNavigation,
+  };
+
+  /// Metres of movement before the platform is asked to emit an update.
+  ///
+  /// Zero means "tell us everything", which the stricter modes rely on: stop
+  /// detection needs fixes while the car is not moving, and a platform-level
+  /// distance filter would suppress exactly those.
+  int get platformDistanceFilter => switch (this) {
+    LocationAccuracyMode.batterySaving => 10,
+    LocationAccuracyMode.balanced => 0,
+    LocationAccuracyMode.navigation => 0,
+    LocationAccuracyMode.maximum => 0,
+  };
+
+  /// Android-only polling interval. iOS has no equivalent knob.
+  Duration get androidInterval => switch (this) {
+    LocationAccuracyMode.batterySaving => const Duration(seconds: 5),
+    LocationAccuracyMode.balanced => const Duration(seconds: 2),
+    LocationAccuracyMode.navigation => const Duration(seconds: 1),
+    LocationAccuracyMode.maximum => const Duration(seconds: 1),
+  };
+
+  /// How strict the route filter is for this mode.
+  ///
+  /// Only route membership changes. Every mode still delivers every fix to
+  /// stop detection and quality reporting.
+  FilterSettings get filterSettings => switch (this) {
+    LocationAccuracyMode.batterySaving => const FilterSettings(
+      maxAccuracy: 40,
+      minMovementDistance: 10,
+    ),
+    LocationAccuracyMode.balanced => const FilterSettings(
+      maxAccuracy: 30,
+      minMovementDistance: 5,
+    ),
+    LocationAccuracyMode.navigation => const FilterSettings(),
+    LocationAccuracyMode.maximum => const FilterSettings(
+      maxAccuracy: 50,
+      minMovementDistance: 2,
+      minTimeBetweenPoints: Duration(milliseconds: 250),
+    ),
+  };
+
+  /// Platform settings for the position stream.
+  LocationSettings platformSettings({
+    String notificationTitle = 'Car Tracker',
+    String notificationText = 'Tracking your trip',
+  }) {
+    if (Platform.isAndroid) {
+      return AndroidSettings(
+        accuracy: requestedAccuracy,
+        distanceFilter: platformDistanceFilter,
+        intervalDuration: androidInterval,
+        foregroundNotificationConfig: ForegroundNotificationConfig(
+          notificationTitle: notificationTitle,
+          notificationText: notificationText,
+        ),
+      );
+    }
+
+    if (Platform.isIOS) {
+      return AppleSettings(
+        accuracy: requestedAccuracy,
+        distanceFilter: platformDistanceFilter,
+        // Core Location will otherwise pause updates when it decides the
+        // device has stopped, which is precisely when a stop is forming.
+        pauseLocationUpdatesAutomatically: false,
+        activityType: ActivityType.automotiveNavigation,
+      );
+    }
+
+    return LocationSettings(
+      accuracy: requestedAccuracy,
+      distanceFilter: platformDistanceFilter,
+    );
+  }
+
+  static const LocationAccuracyMode defaultMode =
+      LocationAccuracyMode.navigation;
+
+  static LocationAccuracyMode fromName(String? name) {
+    return LocationAccuracyMode.values.firstWhere(
+      (mode) => mode.name == name,
+      orElse: () => defaultMode,
+    );
+  }
+}

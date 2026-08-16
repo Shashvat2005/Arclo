@@ -251,58 +251,61 @@ class _AnimatedValue extends StatefulWidget {
 class _AnimatedValueState extends State<_AnimatedValue> with SingleTickerProviderStateMixin {
   late String _displayValue;
   late AnimationController _controller;
-  late Animation<double> _opacityAnimation;
+  late CurvedAnimation _opacityAnimation;
 
   @override
   void initState() {
     super.initState();
     _displayValue = widget.value;
+    // Rests fully opaque. The value is the whole point of the widget, so a
+    // controller sitting at zero would leave it invisible until it happened
+    // to change — and invisible again the moment it settled.
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 150),
+      value: 1.0,
     );
-    _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+    _opacityAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOut,
     );
   }
 
   @override
   void didUpdateWidget(_AnimatedValue oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value) {
-      if (widget.reduceMotion) {
-        _displayValue = widget.value;
-        setState(() {});
-      } else {
-        _controller.forward(from: 0.0).then((_) {
-          if (mounted) {
-            _displayValue = widget.value;
-            setState(() {});
-            _controller.reverse();
-          }
-        });
-      }
+    // Compared against what is on screen, not against the previous widget:
+    // a rebuild part-way through a swap must not restart the fade.
+    if (widget.value == _displayValue) return;
+
+    if (widget.reduceMotion) {
+      setState(() => _displayValue = widget.value);
+      return;
     }
+
+    // Fade the old value out, swap it, fade the new one back in. Whichever
+    // callback wins an interrupted swap shows the latest value and ends the
+    // animation opaque.
+    _controller.reverse().then((_) {
+      if (!mounted) return;
+      setState(() => _displayValue = widget.value);
+      _controller.forward();
+    });
   }
 
   @override
   void dispose() {
+    _opacityAnimation.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final text = Text(_displayValue, style: widget.style);
+
     return widget.reduceMotion
-        ? Text(_displayValue, style: widget.style)
-        : AnimatedBuilder(
-            animation: _opacityAnimation,
-            builder: (context, child) {
-              return Opacity(
-                opacity: _opacityAnimation.value,
-                child: Text(_displayValue, style: widget.style),
-              );
-            },
-          );
+        ? text
+        : FadeTransition(opacity: _opacityAnimation, child: text);
   }
 }

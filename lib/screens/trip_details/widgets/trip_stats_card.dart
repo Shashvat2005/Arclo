@@ -59,7 +59,7 @@ class _CompactRow extends StatelessWidget {
           Expanded(
             child: StatsCardItem(
               label: 'Duration',
-              value: TripDetailFormat.clock(analysis.recordingDuration),
+              value: TripDetailFormat.clock(analysis.totalDuration),
               isDark: isDark,
               icon: Icons.timer_rounded,
             ),

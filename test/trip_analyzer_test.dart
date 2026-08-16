@@ -52,7 +52,7 @@ void main() {
       expect(result.pointCount, 0);
       expect(result.hasRoute, isFalse);
       expect(result.totalDistance, 0);
-      expect(result.recordingDuration, Duration.zero);
+      expect(result.totalDuration, Duration.zero);
       expect(result.movingDuration, Duration.zero);
       expect(result.stoppedDuration, Duration.zero);
       expect(result.speed.average, 0);
@@ -72,7 +72,7 @@ void main() {
       expect(result.pointCount, 1);
       expect(result.hasRoute, isFalse);
       expect(result.totalDistance, 0);
-      expect(result.recordingDuration, Duration.zero);
+      expect(result.totalDuration, Duration.zero);
       expect(result.movingDuration, Duration.zero);
       expect(result.speed.max, 5);
       expect(result.elevation.start, 100);
@@ -144,7 +144,7 @@ void main() {
 
       final result = analyzer.analyze(trip: trip(), route: route);
 
-      expect(result.recordingDuration, const Duration(seconds: 20));
+      expect(result.totalDuration, const Duration(seconds: 20));
       expect(result.totalDistance, closeTo(metresPerMilliDegree * 2, 1));
     });
   });
@@ -163,7 +163,7 @@ void main() {
       expect(result.totalDistance, closeTo(metresPerMilliDegree * 3, 1));
     });
 
-    test('elapsed duration uses trip times, recording uses point times', () {
+    test('total covers the session, not just the span of the points', () {
       final start = baseTime.subtract(const Duration(minutes: 5));
       final end = baseTime.add(const Duration(minutes: 5));
 
@@ -175,11 +175,16 @@ void main() {
         ],
       );
 
-      expect(result.elapsedDuration, const Duration(minutes: 10));
-      expect(result.recordingDuration, const Duration(seconds: 60));
+      // The GPS only covered a minute of a ten minute session; the other nine
+      // are still part of the trip, not time that vanishes.
+      expect(result.totalDuration, const Duration(minutes: 10));
+      expect(
+        result.movingDuration + result.stoppedDuration,
+        const Duration(minutes: 10),
+      );
     });
 
-    test('elapsed falls back to recording when trip has no end time', () {
+    test('total falls back to the point span with no end time', () {
       final result = analyzer.analyze(
         trip: trip(end: null),
         route: [
@@ -188,7 +193,7 @@ void main() {
         ],
       );
 
-      expect(result.elapsedDuration, const Duration(seconds: 45));
+      expect(result.totalDuration, const Duration(seconds: 45));
     });
 
     test('moving and stopped durations split on the speed threshold', () {
@@ -206,20 +211,20 @@ void main() {
 
       final result = analyzer.analyze(trip: trip(), route: route);
 
-      expect(result.recordingDuration, const Duration(seconds: 60));
+      expect(result.totalDuration, const Duration(seconds: 60));
       expect(result.movingDuration, const Duration(seconds: 30));
       expect(result.stoppedDuration, const Duration(seconds: 30));
       expect(
         result.movingDuration + result.stoppedDuration,
-        result.recordingDuration,
+        result.totalDuration,
       );
     });
   });
 
   group('speed', () {
-    test('average uses recording time, moving average uses moving time', () {
+    test('average uses total time, moving average uses moving time', () {
       // Moving: 0->10s and the 10->20s deceleration = 20s.
-      // Stopped: the 20->60s span at rest = 40s. Recording = 60s.
+      // Stopped: the 20->60s span at rest = 40s. Total = 60s.
       final route = [
         point(secondsOffset: 0, latMilliDegrees: 0, speed: 10),
         point(secondsOffset: 10, latMilliDegrees: 1, speed: 10),
