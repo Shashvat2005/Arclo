@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
+import 'package:car_tracker/screens/home/widgets/trip_recovery_sheet.dart';
 import 'package:car_tracker/screens/home/widgets/vehicle/vehicle_select_dialog.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
@@ -37,7 +40,10 @@ class HomeScreen extends StatefulWidget {
 /// [AutomaticKeepAliveClientMixin] pins it so switching to Trips or Settings
 /// mid-drive leaves the recording running.
 class _HomeScreenState extends State<HomeScreen>
-    with AutomaticKeepAliveClientMixin, TickerProviderStateMixin {
+    with
+        AutomaticKeepAliveClientMixin,
+        TickerProviderStateMixin,
+        WidgetsBindingObserver {
   @override
   bool get wantKeepAlive => true;
 
@@ -79,6 +85,7 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
 
+    WidgetsBinding.instance.addObserver(this);
     _orientation.addListener(_onOrientationChanged);
     _loadCurrentLocation();
     _startCompass();
@@ -86,10 +93,59 @@ class _HomeScreenState extends State<HomeScreen>
     // on SQLite once a trip is under way.
     TrackingSettingsService.instance.loadStopThreshold();
     TrackingSettingsService.instance.loadAccuracyMode();
+
+    // A recording the app never got to finish is offered back to the user
+    // before anything else can start a new one on top of it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerRecovery());
+  }
+
+  /// Reconciles the UI with the recorder when the app comes back.
+  ///
+  /// Recording does not depend on this screen: [TripService] owns the trip and
+  /// the location subscription outlives a backgrounded app. Coming back is
+  /// therefore a matter of catching the UI up, never of restarting anything —
+  /// no new stream, no new trip, no cleared route.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state != AppLifecycleState.resumed) return;
+
+    _reconcileWithRecorder();
+  }
+
+  /// Corrects local flags against the service that actually owns the trip.
+  ///
+  /// [TripService.isRecording] is the authority; `_tracking` is only a mirror
+  /// of it for the widgets to read. Where they disagree, the service wins.
+  void _reconcileWithRecorder() {
+    if (!mounted) return;
+
+    final recording = TripService.instance.isRecording;
+    final paused = TripService.instance.isPaused;
+
+    if (recording == _tracking && paused == _paused) return;
+
+    setState(() {
+      _tracking = recording;
+      _paused = paused;
+
+      if (!recording) {
+        // The recorder has no trip, so neither has the screen.
+        _starting = false;
+        _stopping = false;
+        _tripStartTime = null;
+        _rawPoints.clear();
+        _filteredPoints.clear();
+        _statusMessage = 'Ready';
+      } else {
+        _statusMessage = paused ? 'Paused' : 'Tracking';
+      }
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     _compassSubscription?.cancel();
     _cameraAnimation?.dispose();
@@ -395,6 +451,97 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  /// Offers back any recording the app never finished.
+  ///
+  /// Handled one at a time and newest first. Nothing is decided on the user's
+  /// behalf: an interrupted trip holds real distance the driver covered, so it
+  /// is neither finished nor deleted without them saying so.
+  Future<void> _offerRecovery() async {
+    if (!mounted || _tracking || _starting) return;
+
+    List<Trip> interrupted;
+    try {
+      interrupted = await TripService.instance.interruptedTrips();
+    } catch (e) {
+      debugPrint('Could not check for interrupted trips: $e');
+      return;
+    }
+
+    for (final trip in interrupted) {
+      if (!mounted || TripService.instance.isRecording) return;
+
+      final route = await TripService.instance.getRoute(trip.id!);
+      if (!mounted) return;
+
+      final choice = await showTripRecoverySheet(
+        context,
+        trip: trip,
+        route: route,
+      );
+      if (!mounted) return;
+
+      switch (choice) {
+        case TripRecoveryChoice.resume:
+          await _resumeInterrupted(trip, route);
+          return;
+        case TripRecoveryChoice.finish:
+          await TripService.instance.finishInterruptedTrip(trip);
+        case TripRecoveryChoice.discard:
+          await TripService.instance.discardInterruptedTrip(trip.id!);
+        case null:
+          // Dismissed without choosing: the trip stays exactly as it is and
+          // is offered again next launch. Silence is not consent to delete.
+          return;
+      }
+    }
+  }
+
+  /// Picks an interrupted trip back up as the live recording.
+  Future<void> _resumeInterrupted(Trip trip, List<LocationPoint> route) async {
+    final granted = await _permissionService.prepareForTracking();
+    if (!mounted || !granted) return;
+
+    try {
+      await TripService.instance.resumeInterruptedTrip(trip);
+    } catch (e) {
+      debugPrint('Could not resume trip: $e');
+      return;
+    }
+
+    _listenForLocationUpdates();
+    try {
+      await _locationService.startTracking();
+    } catch (e) {
+      await _subscription?.cancel();
+      _subscription = null;
+      if (!mounted) return;
+      setState(() => _statusMessage = 'Unable to start GPS');
+      return;
+    }
+
+    if (!mounted) return;
+
+    _orientation.setTracking(true);
+
+    setState(() {
+      // The route recorded before the interruption is part of this trip and
+      // stays on the map; the gap is drawn as a gap, not bridged.
+      _rawPoints
+        ..clear()
+        ..addAll(route);
+      _filteredPoints
+        ..clear()
+        ..addAll(route);
+
+      _tracking = true;
+      _paused = false;
+      _starting = false;
+      _stopping = false;
+      _tripStartTime = trip.startTime ?? trip.createdAt;
+      _statusMessage = 'Tracking';
+    });
+  }
+
   /// Asks which vehicle to record with.
   ///
   /// Returns null when the user cancels, which [_startTracking] already treats
@@ -587,11 +734,13 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  List<LatLng> get _rawPolyline =>
-      _rawPoints.map(_safeLatLng).whereType<LatLng>().toList();
-
   List<LatLng> get _filteredPolyline =>
       _filteredPoints.map(_safeLatLng).whereType<LatLng>().toList();
+
+  List<List<LatLng>> get _rawSegments => splitRouteAtGaps(_rawPoints);
+
+  List<List<LatLng>> get _filteredSegments =>
+      splitRouteAtGaps(_filteredPoints);
 
   LatLng? _safeLatLng(LocationPoint? point) {
     if (point == null ||
@@ -694,8 +843,8 @@ class _HomeScreenState extends State<HomeScreen>
               borderRadius: BorderRadius.circular(24),
               child: HomeMap(
                 mapController: _mapController,
-                rawPolyline: _rawPolyline,
-                filteredPolyline: _filteredPolyline,
+                rawSegments: _rawSegments,
+                filteredSegments: _filteredSegments,
                 currentPoint: currentPoint,
                 initialLocation: _currentLocation,
                 isTracking: _tracking,

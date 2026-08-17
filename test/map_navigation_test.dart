@@ -59,8 +59,8 @@ void main() {
           home: Scaffold(
             body: HomeMap(
               mapController: controller,
-              rawPolyline: const [],
-              filteredPolyline: const [],
+              rawSegments: const [],
+              filteredSegments: const [],
               currentPoint: here(),
               initialLocation: here(),
               markerBearing: markerBearing,
@@ -133,8 +133,8 @@ void main() {
           home: Scaffold(
             body: HomeMap(
               mapController: controller,
-              rawPolyline: const [],
-              filteredPolyline: const [],
+              rawSegments: const [],
+              filteredSegments: const [],
               currentPoint: here(),
               initialLocation: here(),
               onUserMovedMap: () => userMoves++,

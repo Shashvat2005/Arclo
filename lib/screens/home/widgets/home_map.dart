@@ -9,8 +9,8 @@ class HomeMap extends StatelessWidget {
   const HomeMap({
     super.key,
     required this.mapController,
-    required this.rawPolyline,
-    required this.filteredPolyline,
+    required this.rawSegments,
+    required this.filteredSegments,
     required this.currentPoint,
     this.initialLocation,
     this.isTracking = false,
@@ -20,8 +20,12 @@ class HomeMap extends StatelessWidget {
   });
 
   final MapController mapController;
-  final List<LatLng> rawPolyline;
-  final List<LatLng> filteredPolyline;
+  /// The recorded route, already broken wherever the recording could not
+  /// account for the interval — a tunnel, an outage, or an interruption the
+  /// trip was resumed from. Each run is drawn on its own so no line is ever
+  /// invented across ground the vehicle may not have covered.
+  final List<List<LatLng>> rawSegments;
+  final List<List<LatLng>> filteredSegments;
   final LocationPoint? currentPoint;
   final LocationPoint? initialLocation;
   final bool isTracking;
@@ -68,14 +72,16 @@ class HomeMap extends StatelessWidget {
         ),
         PolylineLayer(
           polylines: [
-            if (rawPolyline.length >= 2)
-              Polyline(points: rawPolyline, strokeWidth: 5, color: Colors.red),
-            if (filteredPolyline.length >= 2)
-              Polyline(
-                points: filteredPolyline,
-                strokeWidth: 3,
-                color: Colors.blue,
-              ),
+            for (final segment in rawSegments)
+              if (segment.length >= 2)
+                Polyline(points: segment, strokeWidth: 5, color: Colors.red),
+            for (final segment in filteredSegments)
+              if (segment.length >= 2)
+                Polyline(
+                  points: segment,
+                  strokeWidth: 3,
+                  color: Colors.blue,
+                ),
           ],
         ),
         // Accuracy circle (only when not tracking)

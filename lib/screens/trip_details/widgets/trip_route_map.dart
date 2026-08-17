@@ -4,6 +4,7 @@ import 'package:car_tracker/design/tokens/shadows.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/screens/trip_details/widgets/stop_list.dart';
@@ -102,6 +103,14 @@ class TripRouteMapState extends State<TripRouteMap> {
   List<LatLng> get _filteredLatLngs =>
       widget.filteredPoints.map((p) => p.latLng).toList(growable: false);
 
+  /// The route broken at any interval the recording could not account for, so
+  /// an outage or an interruption reads as a gap rather than a straight line
+  /// drawn through country the vehicle may never have crossed.
+  List<List<LatLng>> get _rawSegments => splitRouteAtGaps(widget.rawPoints);
+
+  List<List<LatLng>> get _filteredSegments =>
+      splitRouteAtGaps(widget.filteredPoints);
+
   /// Prefers the filtered track for framing; falls back to raw.
   List<LatLng> get _framingPoints =>
       _filteredLatLngs.isNotEmpty ? _filteredLatLngs : _rawLatLngs;
@@ -187,20 +196,26 @@ class TripRouteMapState extends State<TripRouteMap> {
                 ),
                 PolylineLayer(
                   polylines: [
-                    if (showRaw && _rawLatLngs.length >= 2)
-                      Polyline(
-                        points: _rawLatLngs,
-                        strokeWidth: widget.layer == RouteLayer.both ? 5 : 4,
-                        color: colors.mapPolylineRaw.withValues(
-                          alpha: widget.layer == RouteLayer.both ? 0.55 : 0.9,
-                        ),
-                      ),
-                    if (showFiltered && _filteredLatLngs.length >= 2)
-                      Polyline(
-                        points: _filteredLatLngs,
-                        strokeWidth: 3.5,
-                        color: colors.mapPolylineFiltered,
-                      ),
+                    if (showRaw)
+                      for (final segment in _rawSegments)
+                        if (segment.length >= 2)
+                          Polyline(
+                            points: segment,
+                            strokeWidth:
+                                widget.layer == RouteLayer.both ? 5 : 4,
+                            color: colors.mapPolylineRaw.withValues(
+                              alpha:
+                                  widget.layer == RouteLayer.both ? 0.55 : 0.9,
+                            ),
+                          ),
+                    if (showFiltered)
+                      for (final segment in _filteredSegments)
+                        if (segment.length >= 2)
+                          Polyline(
+                            points: segment,
+                            strokeWidth: 3.5,
+                            color: colors.mapPolylineFiltered,
+                          ),
                   ],
                 ),
                 // Stops sit under the endpoints: where a trip begins and ends

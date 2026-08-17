@@ -88,6 +88,27 @@ class TripService {
   /// figure instead of the guess the app used to have to make.
   int _observedPoints = 0;
 
+  /// True when the trip in progress was picked up after an interruption.
+  ///
+  /// Its observation count cannot be reconstructed — the fixes the filter saw
+  /// before the app died were never stored — so the finished trip reports an
+  /// unknown retention rather than a flattering one computed from the fixes
+  /// that happen to have survived.
+  bool _isRecoveredTrip = false;
+
+  void _startFlushTimer() {
+    _flushTimer?.cancel();
+    _flushTimer = Timer.periodic(_flushInterval, (_) async {
+      try {
+        await _flushBuffer();
+      } catch (e) {
+        // The points stay buffered for the next tick. Letting this escape
+        // would be an unhandled error inside a timer callback.
+        debugPrint('Scheduled flush failed, will retry: $e');
+      }
+    });
+  }
+
   Future<void> _flushBuffer() async {
     if (_pendingPoints.isEmpty) {
       return;
@@ -111,6 +132,10 @@ class TripService {
   /// The service is the single source of truth for this; a screen's own flag
   /// is a mirror of it, and can be checked against it.
   bool get isRecording => _currentTripId != null;
+
+  /// The trip being recorded, or null. Read-only: only [startTrip] and
+  /// [resumeInterruptedTrip] may set it.
+  int? get currentTripId => _currentTripId;
 
   Future<void> startTrip({
     required String name,
@@ -150,12 +175,10 @@ class TripService {
     );
     _openStopId = null;
     _observedPoints = 0;
+    _isRecoveredTrip = false;
 
     _pendingPoints.clear();
-
-    _flushTimer?.cancel();
-
-    _flushTimer = Timer.periodic(_flushInterval, (_) => _flushBuffer());
+    _startFlushTimer();
   }
 
   /// Feeds one fix through the whole recording pipeline.
@@ -275,13 +298,12 @@ class TripService {
     String? tripName,
   }) async {
     //----------------------------------------------------------
-    // Stop periodic flushing
-    //----------------------------------------------------------
-
-    _flushTimer?.cancel();
-
-    //----------------------------------------------------------
     // Flush any remaining buffered points
+    //
+    // Before anything else, and deliberately allowed to throw: a trip must not
+    // be marked finished while some of its route is still only in memory. The
+    // periodic timer keeps running until the commit succeeds, so a failure
+    // here leaves the buffer draining rather than stranded.
     //----------------------------------------------------------
 
     await _flushBuffer();
@@ -350,7 +372,9 @@ class TripService {
       stopDuration: durations.stoppedSeconds,
       pausedDuration: durations.pausedSeconds,
       pointCount: statistics.pointCount,
-      observedPointCount: _observedPoints,
+      // Unknown for a recovered trip: the observations from before the
+      // interruption were never stored, so any figure here would be made up.
+      observedPointCount: _isRecoveredTrip ? null : _observedPoints,
       // Over the recording, to stay consistent with the duration above.
       averageSpeed: durations.averageSpeed(statistics.totalDistance),
       movingAverageSpeed: statistics.movingAverageSpeed,
@@ -363,12 +387,17 @@ class TripService {
     // Save
     //----------------------------------------------------------
 
+    // The single atomic commit. Everything above is either idempotent or a
+    // read; if this throws, the trip stays open in the database and in this
+    // service, which is what makes a failed save retryable instead of lost.
     await _tripRepository.finishTrip(finishedTrip);
 
     //----------------------------------------------------------
-    // Cleanup
+    // Cleanup, only now that the trip is safely on disk
     //----------------------------------------------------------
 
+    _flushTimer?.cancel();
+    _flushTimer = null;
     _pendingPoints.clear();
 
     _currentTripId = null;
@@ -379,8 +408,138 @@ class TripService {
     _observedPoints = 0;
   }
 
+  /// Trips that reached a clean end.
+  ///
+  /// A row with no end time is a recording that was interrupted, not a trip.
+  /// It has no distance, no duration and no statistics, so showing it in the
+  /// history or counting it in a vehicle's totals would be reporting a journey
+  /// that never finished. Recovery deals with those separately.
   Future<List<Trip>> getTrips() async {
-    return await _tripRepository.getAllTrips();
+    final trips = await _tripRepository.getAllTrips();
+    return trips.where((trip) => trip.endTime != null).toList();
+  }
+
+  /// Recordings that were interrupted before they could be finished.
+  ///
+  /// "Interrupted" is read straight off the existing schema — a trip row with
+  /// no end time — rather than from a new status column: the app only ever
+  /// writes an end time as part of finishing, so its absence already means
+  /// exactly this. The trip currently being recorded is excluded, since it is
+  /// unfinished on purpose.
+  ///
+  /// Newest first, so a caller offering recovery deals with the most recent
+  /// one rather than an arbitrary row.
+  Future<List<Trip>> interruptedTrips() async {
+    final trips = await _tripRepository.getAllTrips();
+
+    final interrupted = trips
+        .where((trip) => trip.endTime == null && trip.id != _currentTripId)
+        .toList();
+
+    interrupted.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return interrupted;
+  }
+
+  /// Picks an interrupted trip back up, keeping its identity.
+  ///
+  /// The same row, the same id, the same route: everything recorded before the
+  /// interruption stays part of the trip, and everything recorded afterwards
+  /// is appended to it. No second trip is created.
+  ///
+  /// The filter starts empty on purpose. Its previous anchor is minutes or
+  /// hours old, and judging the first new fix against it would either reject a
+  /// legitimate position or accept a jump; the gap is handled where it belongs,
+  /// in how the route is drawn.
+  Future<void> resumeInterruptedTrip(Trip trip) async {
+    if (isRecording) {
+      throw StateError('A trip is already being recorded.');
+    }
+
+    final id = trip.id;
+    if (id == null) {
+      throw ArgumentError('Cannot resume a trip that was never saved.');
+    }
+
+    _currentTripId = id;
+    _isRecoveredTrip = true;
+
+    // A stop that was still open when the app died cannot be continued: the
+    // detector holding it is gone, and nothing observed the interval since.
+    // Closing it at its last known moment is the honest reading.
+    await _closeOpenStops(id);
+
+    _pauses.reset();
+
+    final settings = TrackingSettingsService.instance;
+    _filter = LocationFilter(
+      settings: settings.cachedAccuracyMode.filterSettings,
+    );
+    _stopDetector = StopDetector(
+      tripId: id,
+      minimumStopDuration: settings.cachedStopThreshold,
+    );
+    _openStopId = null;
+    _observedPoints = 0;
+
+    _pendingPoints.clear();
+    _startFlushTimer();
+  }
+
+  /// Closes an interrupted trip using only what was actually recorded.
+  ///
+  /// The end point is the last stored route point, so the trip ends where the
+  /// recording really stopped. Nothing is invented to bridge the interruption.
+  /// Returns false when there is nothing to close it with.
+  Future<bool> finishInterruptedTrip(Trip trip) async {
+    if (isRecording) {
+      throw StateError('A trip is already being recorded.');
+    }
+
+    final id = trip.id;
+    if (id == null) return false;
+
+    final route = await _locationRepository.getTripRoute(id);
+    if (route.isEmpty) return false;
+
+    await _closeOpenStops(id);
+
+    // Adopt the trip just long enough to run the ordinary finish path, so an
+    // interrupted trip is closed by exactly the same code — and the same
+    // statistics — as any other.
+    _currentTripId = id;
+    _isRecoveredTrip = true;
+    _pauses.reset();
+    _stopDetector = null;
+    _openStopId = null;
+    _observedPoints = 0;
+    _pendingPoints.clear();
+
+    await finishTrip(endPoint: route.last);
+    return true;
+  }
+
+  /// Deletes an interrupted trip and everything recorded under it.
+  ///
+  /// Stops go with it through the foreign key; the route is removed
+  /// explicitly. Other trips are untouched.
+  Future<void> discardInterruptedTrip(int tripId) async {
+    if (tripId == _currentTripId) {
+      throw StateError('Cannot discard the trip that is recording.');
+    }
+    await deleteTrip(tripId);
+  }
+
+  /// Ends any stop left open on [tripId], at the last moment it was seen.
+  Future<void> _closeOpenStops(int tripId) async {
+    try {
+      final stops = await _stopRepository.forTrip(tripId);
+
+      for (final stop in stops.where((s) => s.endTime == null)) {
+        await _stopRepository.save(stop.copyWith(endTime: stop.startTime));
+      }
+    } catch (e) {
+      debugPrint('Failed to close open stops for trip $tripId: $e');
+    }
   }
 
   Future<List<LocationPoint>> getRoute(int tripId) async {

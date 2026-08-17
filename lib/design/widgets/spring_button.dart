@@ -327,11 +327,17 @@ class _ButtonContent extends StatelessWidget {
       children.add(SizedBox(width: AppSpacing.sm));
     }
     children.add(
-      Text(
-        label,
-        style: textStyle.copyWith(color: fgColor),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      // Flexible for the ellipsis to mean anything: inside a Row that sizes to
+      // its children, an unbounded Text takes its natural width and overflows
+      // instead of truncating, which is what a long label at an accessibility
+      // text size used to do.
+      Flexible(
+        child: Text(
+          label,
+          style: textStyle.copyWith(color: fgColor),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
     if (trailingIcon != null) {
