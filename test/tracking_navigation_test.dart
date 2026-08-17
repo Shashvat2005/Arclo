@@ -7,10 +7,9 @@ import 'package:car_tracker/screens/trip_history/trip_history_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:provider/provider.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/test_database.dart';
 import 'support/fake_platform_location.dart';
 
 /// Advances a bounded number of frames.
@@ -46,8 +45,7 @@ void main() {
     // asserts nothing about the contents, so it points sqflite at the ffi
     // implementation and leaves the file alone — deleting it would race the
     // service tests, which run in their own isolate against the same path.
-    sqfliteFfiInit();
-    sqflite.databaseFactory = databaseFactoryFfi;
+    await useIsolatedDatabase('tracking_navigation');
 
     stubCompassChannel();
   });
@@ -137,7 +135,10 @@ void main() {
       // the in-progress route live on this State.
       expect(find.byType(HomeScreen, skipOffstage: false), findsOneWidget);
       expect(
-        identical(tester.state(find.byType(HomeScreen, skipOffstage: false)), home),
+        identical(
+          tester.state(find.byType(HomeScreen, skipOffstage: false)),
+          home,
+        ),
         isTrue,
         reason: 'Home was disposed and rebuilt, which ends an active trip',
       );
@@ -192,7 +193,6 @@ void main() {
       ]);
     });
   });
-
 }
 
 /// A page that records its own lifecycle, optionally asking to be kept alive.

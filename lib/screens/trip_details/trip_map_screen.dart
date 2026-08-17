@@ -73,6 +73,7 @@ class TripMapScreen extends StatelessWidget {
               rawPoints: rawPoints,
               filteredPoints: filteredPoints,
               layer: layer,
+              stops: analysis?.stops.stops ?? const [],
               height: null,
               fitPadding: fitPadding,
               // Clears the status bar and notch.

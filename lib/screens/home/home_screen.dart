@@ -475,39 +475,58 @@ class _HomeScreenState extends State<HomeScreen>
     _subscription = null;
     await _locationService.stopTracking();
 
-    var saved = false;
+    // Fall back to the opening fix rather than skipping the save: leaving the
+    // trip unfinished would strand it in the database with no end time and
+    // leave TripService holding it, which then refuses the next start.
+    final end = endPoint ?? _currentLocation;
+
     try {
-      if (_rawPoints.isNotEmpty && endPoint != null) {
+      if (end != null) {
         await TripService.instance.finishTrip(
-          endPoint: endPoint,
+          endPoint: end,
           tripName: tripName,
         );
-        saved = true;
       }
     } catch (_) {
       if (!mounted) return;
+      // The trip is still open in TripService and still holds its points, so
+      // the honest state is "still recording, not yet saved". Staying in the
+      // tracking state leaves Stop available to retry the save; claiming the
+      // trip had finished would lose it.
       setState(() {
-        _tracking = false;
-        _paused = false;
         _stopping = false;
-        _statusMessage = 'Trip save failed';
+        _statusMessage = 'Trip save failed — tap stop to retry';
       });
       return;
     }
 
-    // Movement bearing is gone, so the map returns to the compass link or to
-    // north-up, whichever the user last chose.
+    // Movement bearing is gone, so the map returns to the phone heading.
     _orientation.setTracking(false);
 
     if (!mounted) return;
-    setState(() {
-      _tracking = false;
-      _starting = false;
-      _paused = false;
-      _stopping = false;
-      _tripStartTime = null;
-      _statusMessage = saved ? 'Trip saved' : 'No route points to save';
-    });
+    // Only now that the write has succeeded: Home goes back to the state it
+    // was in before Start was pressed, so nothing from the saved trip is left
+    // on screen to be mistaken for a live one.
+    setState(_resetToReady);
+  }
+
+  /// Returns Home to its idle state.
+  ///
+  /// Called after a trip is safely persisted, never before — the route on
+  /// screen is the only copy of the recording until the database has it.
+  void _resetToReady() {
+    _tracking = false;
+    _starting = false;
+    _paused = false;
+    _stopping = false;
+    _tripStartTime = null;
+
+    // The finished trip's outline, and the start and end markers drawn from
+    // it, belong to Trip History now.
+    _rawPoints.clear();
+    _filteredPoints.clear();
+
+    _statusMessage = 'Ready';
   }
 
   double _calculateDistance(List<LatLng> points) {

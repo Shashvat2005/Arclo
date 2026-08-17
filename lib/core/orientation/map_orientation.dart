@@ -100,9 +100,25 @@ class MapOrientationController extends ChangeNotifier {
   bool get isTracking => _tracking;
 
   /// What the map is following right now.
+  ///
+  /// While a trip is recording the phone heading is not a candidate at all.
+  /// The handset moves around the cabin — picked up, put in a cradle, handed
+  /// over — and none of that is the car changing direction, so letting it
+  /// steer the map would turn the road under a driver who did nothing. A
+  /// recording is course-up, or north-up before the first course arrives, and
+  /// never phone-up.
   OrientationSource get source {
     if (!_following) return OrientationSource.manual;
-    if (_tracking && _isBearingUsable) return OrientationSource.movement;
+
+    if (_tracking) {
+      // The last known course is held rather than expired. A GPS gap of a few
+      // seconds is normal, and swinging the map to north in the middle of one
+      // would be a worse lie than a slightly old bearing.
+      return _smoothedBearing == null
+          ? OrientationSource.north
+          : OrientationSource.movement;
+    }
+
     if (_hasCompass) return OrientationSource.compass;
     return OrientationSource.north;
   }

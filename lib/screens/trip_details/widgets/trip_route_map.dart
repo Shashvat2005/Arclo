@@ -1,8 +1,13 @@
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/shadows.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/screens/trip_details/widgets/stop_list.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -38,6 +43,7 @@ class TripRouteMap extends StatefulWidget {
     required this.rawPoints,
     required this.filteredPoints,
     required this.layer,
+    this.stops = const [],
     this.height = 280,
     this.cornerAction,
     this.controlPadding = const EdgeInsets.all(AppSpacing.tight),
@@ -51,6 +57,15 @@ class TripRouteMap extends StatefulWidget {
   final List<LocationPoint> filteredPoints;
 
   final RouteLayer layer;
+
+  /// Confirmed stops to pin on the route.
+  ///
+  /// The very same [TripStop] objects the Stops section lists, so the map
+  /// cannot disagree with it: each one carries the best-accuracy position the
+  /// detector settled on, and nothing here recomputes a stop from route
+  /// geometry. Candidates that never crossed the threshold never reach this
+  /// list and so are never pinned.
+  final List<TripStop> stops;
 
   /// Fixed height for the embedded map. Null lets the map fill its parent,
   /// which is what the full-screen presentation needs.
@@ -188,6 +203,24 @@ class TripRouteMapState extends State<TripRouteMap> {
                       ),
                   ],
                 ),
+                // Stops sit under the endpoints: where a trip begins and ends
+                // at the same place as a stop, the endpoint is the one that
+                // should stay legible.
+                if (widget.stops.isNotEmpty)
+                  MarkerLayer(
+                    markers: [
+                      for (var i = 0; i < widget.stops.length; i++)
+                        Marker(
+                          point: widget.stops[i].position,
+                          width: 26,
+                          height: 26,
+                          child: _StopPin(
+                            index: i + 1,
+                            stop: widget.stops[i],
+                          ),
+                        ),
+                    ],
+                  ),
                 if (start != null)
                   MarkerLayer(
                     markers: [
@@ -232,6 +265,54 @@ class TripRouteMapState extends State<TripRouteMap> {
 
     final height = widget.height;
     return height == null ? map : SizedBox(height: height, child: map);
+  }
+}
+
+/// A confirmed stop, pinned on the route.
+///
+/// Numbered to match the Stops section, and deliberately quieter than the
+/// start and end dots: a trip through town can have several, and they are
+/// context for the route rather than the point of it. Tapping opens the same
+/// sheet the Stops list opens, from the same [TripStop].
+class _StopPin extends StatelessWidget {
+  const _StopPin({required this.index, required this.stop});
+
+  final int index;
+  final TripStop stop;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Semantics(
+      button: true,
+      label:
+          'Stop $index, ${TripDetailFormat.spokenDuration(stop.duration)}. '
+          'Show details',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () {
+          triggerHaptic(HapticType.lightImpact);
+          showStopDetail(context, index: index, stop: stop);
+        },
+        child: Container(
+          decoration: BoxDecoration(
+            color: colors.surfaceBase,
+            shape: BoxShape.circle,
+            border: Border.all(color: colors.warning, width: 2),
+            boxShadow: AppShadows.level1,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            '$index',
+            style: AppTypography.labelSmall.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

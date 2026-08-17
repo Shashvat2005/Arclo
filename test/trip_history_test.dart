@@ -7,9 +7,8 @@ import 'package:car_tracker/screens/trip_history/widgets/trip_summary_card.dart'
 import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/test_database.dart';
 
 /// Advances a bounded number of frames, long enough for the screen's initial
 /// SQLite load to land.
@@ -103,11 +102,7 @@ void main() {
   late int civic;
 
   setUpAll(() async {
-    sqfliteFfiInit();
-    sqflite.databaseFactory = databaseFactoryFfi;
-    await sqflite.databaseFactory.deleteDatabase(
-      join(await sqflite.getDatabasesPath(), DatabaseConstants.databaseName),
-    );
+    await useIsolatedDatabase('trip_history');
 
     camry = await addVehicle('Camry');
     civic = await addVehicle('Civic');

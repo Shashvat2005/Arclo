@@ -505,6 +505,8 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
             rawPoints: _route,
             filteredPoints: filtered.isEmpty ? _route : filtered,
             layer: layer,
+            // The same stops the section below lists, pinned on the route.
+            stops: analysis.stops.stops,
             cornerAction: MapCornerAction(
               icon: Icons.crop_free_rounded,
               tooltip: 'Open full-screen map',

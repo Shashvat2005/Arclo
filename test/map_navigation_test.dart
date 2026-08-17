@@ -12,9 +12,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/test_database.dart';
 import 'support/fake_platform_location.dart';
 
 LocationPoint here({double bearing = 90}) => LocationPoint(
@@ -193,15 +192,15 @@ void main() {
     ) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: CompassWidget(heading: 90, onTap: () {}),
-          ),
+          home: Scaffold(body: CompassWidget(heading: 90, onTap: () {})),
         ),
       );
       await tester.pump();
 
-      expect(find.bySemanticsLabel(RegExp('link', caseSensitive: false)),
-          findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp('link', caseSensitive: false)),
+        findsNothing,
+      );
 
       // A toggle would announce itself as one; a recentre button must not.
       final semantics = tester.widget<Semantics>(
@@ -220,9 +219,7 @@ void main() {
       var taps = 0;
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: CompassWidget(heading: 12, onTap: () => taps++),
-          ),
+          home: Scaffold(body: CompassWidget(heading: 12, onTap: () => taps++)),
         ),
       );
 
@@ -261,9 +258,9 @@ void main() {
   group('Home: panning and recentring', () {
     late FakeGeolocator geolocator;
 
-    setUpAll(() {
-      sqfliteFfiInit();
-      sqflite.databaseFactory = databaseFactoryFfi;
+    setUpAll(() async {
+      // Home reads its tracking settings from SQLite on the way up.
+      await useIsolatedDatabase('map_navigation');
       stubCompassChannel();
     });
 

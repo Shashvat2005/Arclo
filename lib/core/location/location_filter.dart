@@ -10,6 +10,14 @@ enum FilterResultType {
   tooClose,
   invalidTimestamp,
   unrealisticSpeed,
+
+  /// The fix moved further than the vehicle could have, judged against the
+  /// time elapsed and the speed the fix itself reports. A teleport.
+  implausibleJump,
+
+  /// The fix moved, but by less than its own uncertainty, so the movement
+  /// cannot be told apart from noise in the position.
+  uncertainMovement,
 }
 
 /// The outcome of processing one fix.
@@ -69,11 +77,39 @@ class FilterSettings {
   /// Minimum time between accepted route points.
   final Duration minTimeBetweenPoints;
 
+  /// How much of a fix's own accuracy radius it must move before that movement
+  /// counts as real.
+  ///
+  /// This is what stops a poor fix from drawing a spike. A reading accurate to
+  /// 50 m sits anywhere inside a 50 m circle, so a 10 m "movement" between two
+  /// such readings says nothing — the vehicle may not have moved at all. At 1.0
+  /// the fix has to move further than its own uncertainty before the route
+  /// believes it, which leaves an accurate fix governed by
+  /// [minMovementDistance] exactly as before and only tightens as the sensor
+  /// degrades.
+  final double accuracyMovementFactor;
+
+  /// How far above the speed a fix reports its implied speed may go before the
+  /// displacement is treated as a jump rather than travel.
+  ///
+  /// Implied speed is distance over elapsed time between accepted points, and
+  /// it is noisy at short intervals, so this is deliberately generous. It only
+  /// has to catch the case the absolute [maxSpeed] cap misses: a jump that is
+  /// impossible for a car but under 252 km/h.
+  final double impliedSpeedFactor;
+
+  /// Slack added to the implied-speed allowance (m/s), so that a fix reporting
+  /// a standstill is not held to exactly zero movement.
+  final double impliedSpeedSlack;
+
   const FilterSettings({
     this.maxAccuracy = 20.0,
     this.minMovementDistance = 5.0,
     this.maxSpeed = 70.0,
     this.minTimeBetweenPoints = const Duration(milliseconds: 500),
+    this.accuracyMovementFactor = 1.0,
+    this.impliedSpeedFactor = 3.0,
+    this.impliedSpeedSlack = 5.0,
   });
 
   FilterSettings copyWith({
@@ -81,12 +117,19 @@ class FilterSettings {
     double? minMovementDistance,
     double? maxSpeed,
     Duration? minTimeBetweenPoints,
+    double? accuracyMovementFactor,
+    double? impliedSpeedFactor,
+    double? impliedSpeedSlack,
   }) {
     return FilterSettings(
       maxAccuracy: maxAccuracy ?? this.maxAccuracy,
       minMovementDistance: minMovementDistance ?? this.minMovementDistance,
       maxSpeed: maxSpeed ?? this.maxSpeed,
       minTimeBetweenPoints: minTimeBetweenPoints ?? this.minTimeBetweenPoints,
+      accuracyMovementFactor:
+          accuracyMovementFactor ?? this.accuracyMovementFactor,
+      impliedSpeedFactor: impliedSpeedFactor ?? this.impliedSpeedFactor,
+      impliedSpeedSlack: impliedSpeedSlack ?? this.impliedSpeedSlack,
     );
   }
 }
@@ -190,9 +233,55 @@ class LocationFilter {
     // --------------------------------------------------------
     // Minimum time between accepted points.
     // --------------------------------------------------------
-    if (point.timestamp.difference(previous.timestamp) <
-        settings.minTimeBetweenPoints) {
+    final elapsed = point.timestamp.difference(previous.timestamp);
+    if (elapsed < settings.minTimeBetweenPoints) {
       return reject(FilterResultType.tooClose);
+    }
+
+    // --------------------------------------------------------
+    // Movement has to be bigger than the doubt about it.
+    //
+    // Two fixes each accurate to 50 m can sit 70 m apart without the vehicle
+    // having moved at all; drawing a line between them invents a journey. The
+    // threshold scales with the accuracy of the fixes involved, so a clean
+    // fix is unaffected and only a degrading sensor is held to a longer stride.
+    // Rejecting here does not break the route: the previous accepted point
+    // stays as the anchor, so a vehicle that really is moving covers the
+    // distance over the next few fixes and rejoins with a straight line
+    // instead of a zig-zag.
+    // --------------------------------------------------------
+    final uncertainty =
+        settings.accuracyMovementFactor *
+        (point.accuracy > previous.accuracy
+            ? point.accuracy
+            : previous.accuracy);
+
+    if (distance < uncertainty) {
+      return reject(FilterResultType.uncertainMovement);
+    }
+
+    // --------------------------------------------------------
+    // Movement has to be physically possible.
+    //
+    // The reported-speed check above uses what the fix claims about itself;
+    // this uses what it claims about where it is. A fix that reports 15 m/s
+    // while landing 80 m from the last point one second ago is not travelling,
+    // it is jumping, and that is the spike this exists to stop.
+    // --------------------------------------------------------
+    final seconds = elapsed.inMicroseconds / Duration.microsecondsPerSecond;
+    final impliedSpeed = distance / seconds;
+
+    if (impliedSpeed > settings.maxSpeed) {
+      return reject(FilterResultType.implausibleJump);
+    }
+
+    if (assessment.hasUsableSpeed) {
+      final allowed =
+          point.speed * settings.impliedSpeedFactor + settings.impliedSpeedSlack;
+
+      if (impliedSpeed > allowed) {
+        return reject(FilterResultType.implausibleJump);
+      }
     }
 
     return accept();

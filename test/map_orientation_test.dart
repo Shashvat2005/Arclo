@@ -189,21 +189,18 @@ void main() {
       expect(bearing > 350 || bearing < 10, isTrue, reason: 'was $bearing');
     });
 
-    test('a stale bearing stops steering the map', () {
+    test('a stale bearing is no longer trusted as fresh', () {
       final (:controller, :advance) = build();
       controller.setTracking(true);
       settleBearing(controller, 90);
-
-      expect(controller.source, OrientationSource.movement);
 
       advance(MapOrientationController.bearingFreshness +
           const Duration(seconds: 1));
 
       expect(controller.movementBearing, isNull);
-      expect(controller.source, OrientationSource.north);
     });
 
-    test('a stale bearing falls back to the phone heading, not to north', () {
+    test('but the map holds it rather than swinging away mid-recording', () {
       final (:controller, :advance) = build();
       controller.updateCompass(180);
       controller.setTracking(true);
@@ -212,8 +209,11 @@ void main() {
       advance(MapOrientationController.bearingFreshness +
           const Duration(seconds: 1));
 
-      expect(controller.source, OrientationSource.compass);
-      expect(controller.headingUp, 180);
+      // A few seconds without a course is an ordinary GPS gap. Turning the
+      // map to the phone heading — or to north — would be a bigger lie than
+      // a slightly old bearing.
+      expect(controller.source, OrientationSource.movement);
+      expect(controller.headingUp, closeTo(90, 0.001));
     });
 
     test('holds its last heading while the car waits at a light', () {
@@ -231,6 +231,20 @@ void main() {
   });
 
   group('precedence', () {
+    test('the phone heading cannot steer the map during a recording', () {
+      final (:controller, :advance) = build();
+      controller.setTracking(true);
+
+      // No course yet — the car has not moved. Even so the compass must not
+      // take over: the handset moving around the cabin is not the car turning.
+      for (var i = 0; i < 20; i++) {
+        controller.updateCompass(270);
+      }
+
+      expect(controller.source, OrientationSource.north);
+      expect(controller.mapRotation, 0);
+    });
+
     test('movement outranks the phone heading while tracking', () {
       final (:controller, :advance) = build();
 
