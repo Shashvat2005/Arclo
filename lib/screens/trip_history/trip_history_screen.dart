@@ -11,6 +11,8 @@ import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
+import 'package:car_tracker/screens/trip_history/trip_grouping.dart';
+import 'package:car_tracker/screens/trip_history/widgets/month_header.dart';
 import 'package:car_tracker/screens/trip_history/widgets/trip_card.dart';
 import 'package:car_tracker/services/trip/trip_management_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
@@ -66,10 +68,36 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     setState(() {
       _allTrips = trips;
       _vehicles = vehicles;
+      _vehicleNames = {
+        for (final vehicle in vehicles)
+          if (vehicle.id != null) vehicle.id!: vehicle.name.toLowerCase(),
+      };
       _collections = collections;
       _applyFilters();
       _loading = false;
     });
+  }
+
+  /// Vehicle names by id, so a search can match them without a join or a
+  /// per-card lookup. Rebuilt only when the vehicle list is reloaded.
+  Map<int, String> _vehicleNames = const {};
+
+  /// The filtered, sorted trips flattened into rows, with month headings
+  /// inserted. Recomputed when the result set changes, never during build.
+  List<HistoryRow> _rows = const [];
+
+  /// Month headings only make sense over a chronological list. Sorting by
+  /// distance and then heading the result with month names would claim an
+  /// order the list does not have.
+  bool get _isChronological =>
+      _sortOption == TripSortOption.dateDesc ||
+      _sortOption == TripSortOption.dateAsc;
+
+  bool _matchesSearch(Trip trip, String query) {
+    if (trip.name.toLowerCase().contains(query)) return true;
+
+    final vehicle = _vehicleNames[trip.vehicleId];
+    return vehicle != null && vehicle.contains(query);
   }
 
   void _applyFilters() {
@@ -77,13 +105,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
     if (_searchQuery.isNotEmpty) {
       final query = _searchQuery.toLowerCase();
-      filtered = filtered
-          .where(
-            (t) =>
-                t.name.toLowerCase().contains(query) ||
-                (t.startTime?.toString().contains(query) ?? false),
-          )
-          .toList();
+      filtered = filtered.where((t) => _matchesSearch(t, query)).toList();
     }
 
     if (_startDate != null) {
@@ -119,12 +141,12 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
     filtered.sort((a, b) {
       switch (_sortOption) {
+        // tripDate, not startTime: grouping files trips under the same date
+        // the sort uses, or a trip lands under a heading it does not belong to.
         case TripSortOption.dateDesc:
-          return (b.startTime ?? DateTime.fromMillisecondsSinceEpoch(0))
-              .compareTo(a.startTime ?? DateTime.fromMillisecondsSinceEpoch(0));
+          return tripDate(b).compareTo(tripDate(a));
         case TripSortOption.dateAsc:
-          return (a.startTime ?? DateTime.fromMillisecondsSinceEpoch(0))
-              .compareTo(b.startTime ?? DateTime.fromMillisecondsSinceEpoch(0));
+          return tripDate(a).compareTo(tripDate(b));
         case TripSortOption.distanceDesc:
           return (b.totalDistance ?? 0).compareTo(a.totalDistance ?? 0);
         case TripSortOption.distanceAsc:
@@ -138,6 +160,10 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
     setState(() {
       _filteredTrips = filtered;
+      // Rows are built here, once per result-set change, rather than in build:
+      // grouping a few hundred trips on every frame of a scroll is exactly the
+      // kind of work a list should not be doing.
+      _rows = buildHistoryRows(filtered, grouped: _isChronological);
     });
   }
 
@@ -149,6 +175,81 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
       _sortOption = TripSortOption.dateDesc;
       _applyFilters();
     });
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _applyFilters();
+    });
+  }
+
+  /// The one action that gets the user back to a full list, whichever
+  /// combination of controls narrowed it.
+  void _clearSearchAndFilters() {
+    _searchController.clear();
+    _searchQuery = '';
+    _clearFilters();
+  }
+
+  /// Why the list is empty, so the screen can say something useful.
+  ///
+  /// Ordered by what the user most recently did: a search that matches nothing
+  /// is the likeliest cause, then filters, and an empty Favorites tab is not a
+  /// problem to be fixed at all.
+  EmptyStateKind get _emptyStateKind {
+    if (_searchQuery.isNotEmpty) return EmptyStateKind.noSearchResults;
+    if (_hasActiveFilters) return EmptyStateKind.noFilterResults;
+    if (_scope == TripScope.favorites) return EmptyStateKind.noFavorites;
+    return EmptyStateKind.noTrips;
+  }
+
+  /// The trip list, built lazily.
+  ///
+  /// [ListView.builder] over pre-computed rows: the previous flat `ListView`
+  /// constructed every card, month heading and divider up front, so opening
+  /// the tab with a few hundred trips built a few hundred cards before the
+  /// first frame.
+  Widget _buildTripList(AppColorsData colors) {
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        _listBottomInset,
+      ),
+      itemCount: _rows.length,
+      itemBuilder: (context, index) {
+        final row = _rows[index];
+
+        return switch (row) {
+          SummaryRow() => Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+            child: TripSummaryCard(trips: _filteredTrips),
+          ),
+          MonthRow(:final label) => Padding(
+            padding: EdgeInsets.only(
+              // The first heading sits directly under the summary card, which
+              // already carries its own spacing.
+              top: index <= 1 ? 0 : AppSpacing.md,
+              bottom: AppSpacing.buttonCardGap,
+            ),
+            child: MonthHeader(month: label),
+          ),
+          TripRow(:final trip) => Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.buttonCardGap),
+            child: Dismissible(
+              key: ValueKey(trip.id),
+              direction: DismissDirection.endToStart,
+              background: _DeleteBackground(colors: colors),
+              confirmDismiss: (direction) => _deleteTrip(trip),
+              child: TripCard(trip: trip, onReturn: _loadData),
+            ),
+          ),
+        };
+      },
+    );
   }
 
   Future<bool> _deleteTrip(Trip trip) async {
@@ -360,41 +461,12 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
         Expanded(
           child: _filteredTrips.isEmpty
               ? EmptyState(
-                  isFiltered: true,
-                  onClearFilters: () {
-                    _searchController.clear();
-                    _searchQuery = '';
-                    _clearFilters();
-                  },
+                  kind: _emptyStateKind,
+                  query: _searchQuery,
+                  onClearSearch: _clearSearch,
+                  onClearFilters: _clearSearchAndFilters,
                 )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    0,
-                    AppSpacing.md,
-                    _listBottomInset,
-                  ),
-                  children: [
-                    TripSummaryCard(trips: _filteredTrips),
-                    const SizedBox(height: AppSpacing.lg),
-                    _SectionLabel(
-                      label: _filteredTrips.length == 1
-                          ? '1 TRIP'
-                          : '${_filteredTrips.length} TRIPS',
-                    ),
-                    const SizedBox(height: AppSpacing.buttonCardGap),
-                    for (final trip in _filteredTrips) ...[
-                      Dismissible(
-                        key: ValueKey(trip.id),
-                        direction: DismissDirection.endToStart,
-                        background: _DeleteBackground(colors: colors),
-                        confirmDismiss: (direction) => _deleteTrip(trip),
-                        child: TripCard(trip: trip, onReturn: _loadData),
-                      ),
-                      const SizedBox(height: AppSpacing.buttonCardGap),
-                    ],
-                  ],
-                ),
+              : _buildTripList(colors),
         ),
       ],
     );
@@ -541,26 +613,6 @@ class _SearchField extends StatelessWidget {
         ),
       ),
       onChanged: onChanged,
-    );
-  }
-}
-
-/// Small-caps section marker above the trip list.
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.only(left: AppSpacing.xs),
-      child: Text(
-        label,
-        style: AppTypography.overline.copyWith(color: colors.textTertiary),
-      ),
     );
   }
 }

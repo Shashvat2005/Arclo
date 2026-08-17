@@ -10,18 +10,42 @@ import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/screens/main_navigation_screen.dart';
 import 'package:flutter/material.dart';
 
-/// Shown when the trip list has nothing to display.
+/// Why the trip list has nothing to show.
 ///
-/// Distinguishes "no trips recorded yet" from "filters matched nothing", since
-/// the recovery action is different for each.
+/// Kept as distinct cases because the recovery differs: an empty library needs
+/// a first recording, an over-narrow search needs the query cleared, and an
+/// empty Favorites tab needs neither — there is nothing to fix, so it says so
+/// and offers nothing.
+enum EmptyStateKind {
+  /// Nothing recorded yet, anywhere.
+  noTrips,
+
+  /// The search query matched nothing.
+  noSearchResults,
+
+  /// The filters matched nothing.
+  noFilterResults,
+
+  /// Favorites is empty.
+  noFavorites,
+}
+
+/// Shown when the trip list has nothing to display.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, this.isFiltered = false, this.onClearFilters});
+  const EmptyState({
+    super.key,
+    this.kind = EmptyStateKind.noTrips,
+    this.query,
+    this.onClearSearch,
+    this.onClearFilters,
+  });
 
-  /// Whether the list is empty because of active filters rather than because
-  /// no trips exist.
-  final bool isFiltered;
+  final EmptyStateKind kind;
 
-  /// Clears the active filters. Required when [isFiltered] is true.
+  /// The search text, quoted back so the user can see what was searched for.
+  final String? query;
+
+  final VoidCallback? onClearSearch;
   final VoidCallback? onClearFilters;
 
   void _startRecording(BuildContext context) {
@@ -30,14 +54,36 @@ class EmptyState extends StatelessWidget {
     MainNavigationScope.maybeOf(context)?.goTo(NavigationPage.home);
   }
 
+  String get _title => switch (kind) {
+    EmptyStateKind.noTrips => 'No Trips Yet',
+    EmptyStateKind.noSearchResults => 'No Matching Trips',
+    EmptyStateKind.noFilterResults => 'No Trips Match These Filters',
+    EmptyStateKind.noFavorites => 'No Favorite Trips',
+  };
+
+  String get _message => switch (kind) {
+    EmptyStateKind.noTrips =>
+      'Start recording your first drive to begin building your journey.',
+    EmptyStateKind.noSearchResults => query == null || query!.isEmpty
+        ? 'Nothing matched that search.'
+        : 'Nothing matched “$query”. Try a trip name or a vehicle.',
+    EmptyStateKind.noFilterResults =>
+      'No trips match the current filters. Try widening the date range or '
+          'clearing them.',
+    EmptyStateKind.noFavorites =>
+      'Tap the star on a trip to keep it here for quick access.',
+  };
+
+  IconData get _icon => switch (kind) {
+    EmptyStateKind.noTrips => Icons.directions_car_outlined,
+    EmptyStateKind.noSearchResults => Icons.search_off_rounded,
+    EmptyStateKind.noFilterResults => Icons.filter_list_off_rounded,
+    EmptyStateKind.noFavorites => Icons.star_outline_rounded,
+  };
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-
-    final title = isFiltered ? 'No Matching Trips' : 'No Trips Yet';
-    final message = isFiltered
-        ? 'No trips match the current filters. Try widening the date range or clearing them.'
-        : 'Start recording your first drive to begin building your journey.';
 
     return Center(
       child: SingleChildScrollView(
@@ -57,49 +103,74 @@ class EmptyState extends StatelessWidget {
                 borderRadius: AppRadii.cardBR,
               ),
               child: Icon(
-                isFiltered
-                    ? Icons.filter_list_off_rounded
-                    : Icons.directions_car_outlined,
+                _icon,
                 size: AppSpacing.iconXxl,
                 color: colors.brand,
               ),
             ),
             const SizedBox(height: AppSpacing.relaxed),
-            Text(
-              title,
-              style: AppTypography.headlineLarge.copyWith(
-                color: colors.textPrimary,
+            Semantics(
+              header: true,
+              child: Text(
+                _title,
+                style: AppTypography.headlineLarge.copyWith(
+                  color: colors.textPrimary,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.tight),
             Text(
-              message,
+              _message,
               style: AppTypography.bodyMedium.copyWith(
                 color: colors.textSecondary,
               ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.section),
-            if (isFiltered)
-              SpringButton(
-                onPressed: onClearFilters,
-                label: 'Clear Filters',
-                variant: SpringButtonVariant.secondary,
-                leadingIcon: const Icon(Icons.clear_all_rounded),
-                hapticType: HapticType.lightImpact,
-              )
-            else
-              SpringButton(
-                onPressed: () => _startRecording(context),
-                label: 'Start Recording',
-                leadingIcon: const Icon(Icons.fiber_manual_record_rounded),
-                semanticLabel: 'Start recording a drive on the Home tab',
-                hapticType: HapticType.mediumImpact,
-              ),
+            ..._actions(),
           ],
         ),
       ),
     );
+  }
+
+  List<Widget> _actions() {
+    return switch (kind) {
+      EmptyStateKind.noTrips => [
+        Builder(
+          builder: (context) => SpringButton(
+            onPressed: () => _startRecording(context),
+            label: 'Start Recording',
+            leadingIcon: const Icon(Icons.fiber_manual_record_rounded),
+            semanticLabel: 'Start recording a drive on the Home tab',
+            hapticType: HapticType.mediumImpact,
+          ),
+        ),
+      ],
+      EmptyStateKind.noSearchResults => [
+        if (onClearSearch != null)
+          SpringButton(
+            onPressed: onClearSearch,
+            label: 'Clear Search',
+            variant: SpringButtonVariant.secondary,
+            leadingIcon: const Icon(Icons.close_rounded),
+            hapticType: HapticType.lightImpact,
+          ),
+      ],
+      EmptyStateKind.noFilterResults => [
+        if (onClearFilters != null)
+          SpringButton(
+            onPressed: onClearFilters,
+            label: 'Clear Filters',
+            variant: SpringButtonVariant.secondary,
+            leadingIcon: const Icon(Icons.clear_all_rounded),
+            hapticType: HapticType.lightImpact,
+          ),
+      ],
+      // Nothing to clear and nothing broken: favouriting a trip is done on the
+      // trip, so an action button here would only lead somewhere unhelpful.
+      EmptyStateKind.noFavorites => const [],
+    };
   }
 }

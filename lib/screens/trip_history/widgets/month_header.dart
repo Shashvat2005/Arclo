@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 
 /// Section divider for grouping trips by month.
 ///
-/// Not currently mounted by [TripHistoryScreen], which uses a single flat list;
-/// kept on the design system so it is ready if month grouping is reintroduced.
+/// Mounted by Trip History whenever the list is in chronological order. Under
+/// a distance or duration sort the list is flat instead, because month
+/// headings over a distance-ordered list would claim an order it does not
+/// have.
 class MonthHeader extends StatelessWidget {
   final String month;
 
