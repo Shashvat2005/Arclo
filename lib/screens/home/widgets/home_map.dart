@@ -16,6 +16,7 @@ class HomeMap extends StatelessWidget {
     this.isTracking = false,
     this.accuracy = 0.0,
     this.markerBearing,
+    this.onUserMovedMap,
   });
 
   final MapController mapController;
@@ -30,6 +31,10 @@ class HomeMap extends StatelessWidget {
   /// is no trustworthy course — at a standstill the marker holds still rather
   /// than spinning on GPS noise.
   final double? markerBearing;
+
+  /// Fired when the user drags, pinches or rotates the map themselves, which
+  /// is what ends follow mode. Programmatic camera moves do not fire it.
+  final VoidCallback? onUserMovedMap;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +51,16 @@ class HomeMap extends StatelessWidget {
 
     return FlutterMap(
       mapController: mapController,
-      options: MapOptions(initialCenter: center, initialZoom: 14),
+      options: MapOptions(
+        initialCenter: center,
+        initialZoom: 14,
+        // hasGesture separates the user's own panning from the camera moves
+        // this app makes while following, so following only ends when the
+        // user actually takes hold of the map.
+        onPositionChanged: (_, hasGesture) {
+          if (hasGesture) onUserMovedMap?.call();
+        },
+      ),
       children: [
         TileLayer(
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',

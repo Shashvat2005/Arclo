@@ -58,24 +58,39 @@ void main() {
   });
 
   group('default state', () {
-    test('compass and map are independent until linked', () {
+    test('the map follows the vehicle from the start', () {
       final (:controller, :advance) = build();
 
-      controller.updateCompass(90);
-
-      expect(controller.compassLinked, isFalse);
+      expect(controller.isFollowing, isTrue);
       expect(controller.source, OrientationSource.north);
       expect(controller.mapRotation, 0);
-      // The dial still tracks the phone even while the map ignores it.
-      expect(controller.compassHeading, 90);
+    });
+
+    test('north-up until the phone reports a heading', () {
+      final (:controller, :advance) = build();
+
+      // No magnetometer, or none yet: the map must not guess.
+      expect(controller.hasCompassHeading, isFalse);
+      expect(controller.source, OrientationSource.north);
+      expect(controller.markerBearing, isNull);
+    });
+
+    test('there is no compass-link concept left to turn on', () {
+      // Guards the removal: the map orients itself from following plus what is
+      // being tracked, and nothing else may be layered on top.
+      expect(OrientationSource.values, [
+        OrientationSource.north,
+        OrientationSource.compass,
+        OrientationSource.movement,
+        OrientationSource.manual,
+      ]);
     });
   });
 
-  group('compass linking', () {
-    test('tapping links, and the map follows the phone', () {
+  group('not tracking: the phone heading steers the map', () {
+    test('the first reading is adopted, and the map turns with it', () {
       final (:controller, :advance) = build();
 
-      expect(controller.toggleCompassLink(), isTrue);
       controller.updateCompass(90);
 
       expect(controller.source, OrientationSource.compass);
@@ -85,25 +100,48 @@ void main() {
       expect(controller.mapRotation, 270);
     });
 
-    test('tapping again unlinks and returns the map to north', () {
+    test('later readings are smoothed rather than snapped', () {
       final (:controller, :advance) = build();
 
-      controller.toggleCompassLink();
+      controller.updateCompass(0);
       controller.updateCompass(90);
-      expect(controller.toggleCompassLink(), isFalse);
 
-      expect(controller.source, OrientationSource.north);
-      expect(controller.mapRotation, 0);
+      // A single noisy magnetometer sample must not swing the whole map.
+      expect(controller.compassHeading, greaterThan(0));
+      expect(controller.compassHeading, lessThan(90));
     });
 
-    test('linking notifies listeners', () {
+    test('smoothing takes the short way across zero', () {
       final (:controller, :advance) = build();
-      var notifications = 0;
-      controller.addListener(() => notifications++);
 
-      controller.toggleCompassLink();
+      controller.updateCompass(350);
+      for (var i = 0; i < 40; i++) {
+        controller.updateCompass(10);
+      }
 
-      expect(notifications, 1);
+      expect(controller.compassHeading, closeTo(10, 0.5));
+    });
+
+    test('a silent compass is not treated as a lost one', () {
+      final (:controller, :advance) = build();
+      controller.updateCompass(90);
+
+      // The heading stream only emits on change, so a phone held still sends
+      // nothing. Expiring the heading here would swing the map back to north
+      // while the user watched.
+      advance(const Duration(minutes: 10));
+
+      expect(controller.source, OrientationSource.compass);
+      expect(controller.headingUp, 90);
+    });
+
+    test('a non-finite reading is ignored', () {
+      final (:controller, :advance) = build();
+
+      controller.updateCompass(double.nan);
+
+      expect(controller.hasCompassHeading, isFalse);
+      expect(controller.source, OrientationSource.north);
     });
   });
 
@@ -165,6 +203,19 @@ void main() {
       expect(controller.source, OrientationSource.north);
     });
 
+    test('a stale bearing falls back to the phone heading, not to north', () {
+      final (:controller, :advance) = build();
+      controller.updateCompass(180);
+      controller.setTracking(true);
+      settleBearing(controller, 90);
+
+      advance(MapOrientationController.bearingFreshness +
+          const Duration(seconds: 1));
+
+      expect(controller.source, OrientationSource.compass);
+      expect(controller.headingUp, 180);
+    });
+
     test('holds its last heading while the car waits at a light', () {
       final (:controller, :advance) = build();
       controller.setTracking(true);
@@ -174,28 +225,41 @@ void main() {
       controller.updateMovement(bearingDegrees: 200, speed: 0.1, at: t0);
 
       expect(controller.movementBearing, closeTo(90, 0.001));
+      // And the car on screen keeps pointing the way it was going.
+      expect(controller.markerBearing, closeTo(90, 0.001));
     });
   });
 
   group('precedence', () {
-    test('movement outranks a linked compass while tracking', () {
+    test('movement outranks the phone heading while tracking', () {
       final (:controller, :advance) = build();
 
-      controller.toggleCompassLink();
       controller.updateCompass(180);
       controller.setTracking(true);
       settleBearing(controller, 90);
 
       expect(controller.source, OrientationSource.movement);
       expect(controller.headingUp, closeTo(90, 0.001));
-      // Still linked; it is simply outranked for now.
-      expect(controller.compassLinked, isTrue);
     });
 
-    test('the compass takes over again when tracking ends', () {
+    test('turning the phone while driving does not turn the car', () {
+      final (:controller, :advance) = build();
+      controller.setTracking(true);
+      settleBearing(controller, 90);
+
+      final before = controller.markerBearing;
+      for (var i = 0; i < 20; i++) {
+        controller.updateCompass(270);
+      }
+
+      expect(controller.markerBearing, before);
+      expect(controller.headingUp, closeTo(90, 0.001));
+      expect(controller.source, OrientationSource.movement);
+    });
+
+    test('the phone heading takes over again when tracking ends', () {
       final (:controller, :advance) = build();
 
-      controller.toggleCompassLink();
       controller.updateCompass(180);
       controller.setTracking(true);
       settleBearing(controller, 90);
@@ -205,9 +269,11 @@ void main() {
       expect(controller.source, OrientationSource.compass);
       expect(controller.headingUp, 180);
       expect(controller.movementBearing, isNull);
+      // The drive's last bearing must not linger on the marker either.
+      expect(controller.markerBearing, 180);
     });
 
-    test('an unlinked compass returns the map to north when tracking ends', () {
+    test('with no compass at all, ending a trip returns the map to north', () {
       final (:controller, :advance) = build();
 
       controller.setTracking(true);
@@ -227,6 +293,77 @@ void main() {
     });
   });
 
+  group('following', () {
+    test('panning hands the camera to the user', () {
+      final (:controller, :advance) = build();
+      controller.updateCompass(90);
+
+      controller.stopFollowing();
+
+      expect(controller.isFollowing, isFalse);
+      expect(controller.source, OrientationSource.manual);
+      // Null means "leave the camera alone", which is what stops the map
+      // fighting the gesture.
+      expect(controller.mapRotation, isNull);
+    });
+
+    test('the vehicle keeps its real direction while the map stays put', () {
+      final (:controller, :advance) = build();
+      controller.setTracking(true);
+      settleBearing(controller, 90);
+      controller.stopFollowing();
+
+      settleBearing(controller, 180);
+
+      // The camera is the user's, but the car still points where it is going.
+      expect(controller.mapRotation, isNull);
+      expect(controller.markerBearing, closeTo(180, 0.001));
+    });
+
+    test('recentring resumes following and the orientation with it', () {
+      final (:controller, :advance) = build();
+      controller.updateCompass(90);
+      controller.stopFollowing();
+
+      controller.recenter();
+
+      expect(controller.isFollowing, isTrue);
+      expect(controller.source, OrientationSource.compass);
+      expect(controller.mapRotation, 270);
+    });
+
+    test('recentring during a trip resumes the movement bearing', () {
+      final (:controller, :advance) = build();
+      controller.updateCompass(180);
+      controller.setTracking(true);
+      settleBearing(controller, 90);
+      controller.stopFollowing();
+
+      controller.recenter();
+
+      expect(controller.source, OrientationSource.movement);
+      expect(controller.headingUp, closeTo(90, 0.001));
+    });
+
+    test('each change notifies once, and a no-op notifies not at all', () {
+      final (:controller, :advance) = build();
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+
+      controller.stopFollowing();
+      expect(notifications, 1);
+
+      controller.stopFollowing();
+      expect(notifications, 1, reason: 'already stopped');
+
+      controller.recenter();
+      expect(notifications, 2);
+
+      controller.recenter();
+      expect(notifications, 2, reason: 'already following');
+    });
+  });
+
   group('marker rotation', () {
     test('is the true bearing, with no correction for map rotation', () {
       final (:controller, :advance) = build();
@@ -237,6 +374,37 @@ void main() {
       // must not subtract the rotation a second time.
       expect(controller.markerBearing, closeTo(90, 0.001));
       expect(controller.mapRotation, closeTo(270, 0.001));
+    });
+
+    test('camera and marker cancel out, leaving the car pointing up', () {
+      final (:controller, :advance) = build();
+      controller.setTracking(true);
+      settleBearing(controller, 137);
+
+      // What the user sees: marker angle within the layer, plus the layer's
+      // own rotation, is zero — straight up the screen.
+      final onScreen = MapOrientationController.normalizeDegrees(
+        controller.markerBearing! + controller.mapRotation!,
+      );
+      expect(onScreen, closeTo(0, 0.001));
+    });
+
+    test('and the same holds for the phone heading when not tracking', () {
+      final (:controller, :advance) = build();
+      controller.updateCompass(215);
+
+      final onScreen = MapOrientationController.normalizeDegrees(
+        controller.markerBearing! + controller.mapRotation!,
+      );
+      expect(onScreen, closeTo(0, 0.001));
+    });
+
+    test('follows the phone heading when no trip is running', () {
+      final (:controller, :advance) = build();
+
+      controller.updateCompass(45);
+
+      expect(controller.markerBearing, 45);
     });
 
     test('is null before any trustworthy course, so it cannot jitter', () {

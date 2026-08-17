@@ -4,16 +4,20 @@ import 'package:flutter/foundation.dart';
 
 /// What the map is currently oriented by.
 enum OrientationSource {
-  /// North up. The default, and where the map returns when nothing better is
-  /// available.
+  /// North up. Where the map sits when nothing better is available.
   north,
 
-  /// The direction the phone is pointing, because the user linked the compass.
+  /// The direction the phone is pointing. Used while following without a trip
+  /// in progress.
   compass,
 
   /// The direction the vehicle is travelling. Outranks the compass: while
   /// driving, the road ahead matters more than which way the handset is held.
   movement,
+
+  /// The user has panned the map, so the camera is theirs and nothing here
+  /// may rotate it.
+  manual,
 }
 
 /// Turns compass headings and GPS courses into one map rotation.
@@ -25,8 +29,22 @@ enum OrientationSource {
 ///  * the **movement bearing** — the vehicle's course over ground, from GPS,
 ///    meaningless below walking pace.
 ///
-/// Owning both in one object is what keeps the precedence rules in a single
-/// place instead of spread across booleans in a widget.
+/// On top of those sits **following**, which is the map behaviour people know
+/// from Google Maps: the camera stays on the vehicle and turns with it until
+/// the user drags the map away, and the recentre control brings it back.
+/// Owning all of it in one object is what keeps the precedence rules in a
+/// single place instead of spread across booleans in a widget.
+///
+/// The precedence, in full:
+///
+/// | following | trip active | course usable | source   |
+/// |-----------|-------------|---------------|----------|
+/// | no        | —           | —             | manual   |
+/// | yes       | yes         | yes           | movement |
+/// | yes       | yes         | no            | compass¹ |
+/// | yes       | no          | —             | compass¹ |
+///
+/// ¹ or north, when the phone has never reported a heading.
 class MapOrientationController extends ChangeNotifier {
   /// [now] exists so bearing staleness can be tested without waiting.
   MapOrientationController({DateTime Function()? now})
@@ -46,18 +64,34 @@ class MapOrientationController extends ChangeNotifier {
   /// a real turn.
   static const double bearingSmoothing = 0.35;
 
-  bool _compassLinked = false;
+  /// Smoothing for the phone heading. Lower than the bearing's: the
+  /// magnetometer is noisier, and the whole map now turns with it.
+  static const double compassSmoothing = 0.25;
+
+  bool _following = true;
+
   double _compassHeading = 0;
+  bool _hasCompass = false;
 
   double? _smoothedBearing;
   DateTime? _bearingAt;
   bool _tracking = false;
 
-  /// Whether the user has linked the map to the device compass.
-  bool get compassLinked => _compassLinked;
+  /// Whether the camera is tied to the vehicle.
+  ///
+  /// True until the user drags the map, and true again once they tap recentre.
+  bool get isFollowing => _following;
 
-  /// Latest device compass heading in degrees.
+  /// Latest device compass heading in degrees, smoothed.
   double get compassHeading => _compassHeading;
+
+  /// Whether the phone has ever reported a heading.
+  ///
+  /// Deliberately not time-based. The compass stream only emits on change, so
+  /// a phone lying still on a table sends nothing for minutes — treating that
+  /// silence as a stale reading would swing the map back to north while the
+  /// user was looking straight at it.
+  bool get hasCompassHeading => _hasCompass;
 
   /// Smoothed movement bearing in degrees, or null when there is no
   /// trustworthy one.
@@ -67,8 +101,9 @@ class MapOrientationController extends ChangeNotifier {
 
   /// What the map is following right now.
   OrientationSource get source {
+    if (!_following) return OrientationSource.manual;
     if (_tracking && _isBearingUsable) return OrientationSource.movement;
-    if (_compassLinked) return OrientationSource.compass;
+    if (_hasCompass) return OrientationSource.compass;
     return OrientationSource.north;
   }
 
@@ -77,33 +112,51 @@ class MapOrientationController extends ChangeNotifier {
     OrientationSource.movement => _smoothedBearing!,
     OrientationSource.compass => _compassHeading,
     OrientationSource.north => 0,
+    // Not meaningful: the camera belongs to the user. [mapRotation] is null
+    // in this state so nothing reads this.
+    OrientationSource.manual => 0,
   };
 
-  /// The value to hand `MapController.rotate`.
+  /// The value to hand `MapController.rotate`, or **null to leave the camera
+  /// alone** because the user has positioned it themselves.
   ///
   /// Negative because of how flutter_map defines rotation: verified against
   /// the package, a rotation of +90 puts north at the right of the screen,
   /// which means the bearing shown at the top is the negation of the rotation.
   /// So to put [headingUp] at the top, rotate by its negative.
-  double get mapRotation => normalizeDegrees(-headingUp);
+  double? get mapRotation =>
+      _following ? normalizeDegrees(-headingUp) : null;
 
-  /// The car marker's rotation, in degrees clockwise from the top of the map.
+  /// The car marker's rotation, in degrees clockwise from map north.
   ///
-  /// Just the true bearing: flutter_map rotates the whole marker layer with
-  /// the camera, so a marker child already turns with the map and must not be
-  /// corrected for the rotation a second time.
-  double? get markerBearing => _smoothedBearing;
+  /// Just the true real-world direction: flutter_map rotates the whole marker
+  /// layer with the camera, so a marker child already turns with the map and
+  /// must not be corrected for the rotation a second time. While following,
+  /// the camera is turned by exactly this amount, which is what leaves the car
+  /// pointing at the top of the screen; once the user pans away the camera
+  /// stops turning and the same value correctly shows the car angled against
+  /// the map they are looking at.
+  ///
+  /// While a trip is running this is the course over ground, held through a
+  /// stop rather than dropped, so a car waiting at a light keeps pointing the
+  /// way it was going. Otherwise it is where the phone is pointing.
+  double? get markerBearing =>
+      _tracking ? _smoothedBearing : (_hasCompass ? _compassHeading : null);
 
-  /// Toggles compass linking. Returns the new state.
-  bool toggleCompassLink() {
-    _compassLinked = !_compassLinked;
+  /// Ties the camera back to the vehicle.
+  ///
+  /// The caller still has to move the map; this settles what the orientation
+  /// becomes once it gets there.
+  void recenter() {
+    if (_following) return;
+    _following = true;
     notifyListeners();
-    return _compassLinked;
   }
 
-  void setCompassLinked(bool linked) {
-    if (_compassLinked == linked) return;
-    _compassLinked = linked;
+  /// The user dragged the map, so following stops until they ask for it back.
+  void stopFollowing() {
+    if (!_following) return;
+    _following = false;
     notifyListeners();
   }
 
@@ -112,11 +165,25 @@ class MapOrientationController extends ChangeNotifier {
     if (!headingDegrees.isFinite) return;
 
     final normalized = normalizeDegrees(headingDegrees);
-    if ((normalized - _compassHeading).abs() < 0.5) return;
 
-    // Kept whether or not the compass is linked: the dial on screen stays
-    // live either way, and only [source] decides whether the map follows it.
-    _compassHeading = normalized;
+    // The first reading snaps, so the map does not have to ease in from an
+    // arbitrary north on the way up.
+    if (!_hasCompass) {
+      _hasCompass = true;
+      _compassHeading = normalized;
+      notifyListeners();
+      return;
+    }
+
+    if (angleDelta(_compassHeading, normalized).abs() < 0.5) return;
+
+    // Kept whether or not the map is following: the dial on screen stays live
+    // either way, and only [source] decides whether the map turns with it.
+    _compassHeading = blendDegrees(
+      _compassHeading,
+      normalized,
+      compassSmoothing,
+    );
     notifyListeners();
   }
 
@@ -147,9 +214,9 @@ class MapOrientationController extends ChangeNotifier {
 
   /// Called when tracking starts or stops.
   ///
-  /// Ending a trip drops the movement bearing, so the map falls back to
-  /// whatever the compass state says it should be — linked or north-up —
-  /// rather than staying frozen on the last heading of the drive.
+  /// Ending a trip drops the movement bearing, so the map falls back to the
+  /// phone heading rather than staying frozen on the last heading of the
+  /// drive.
   void setTracking(bool tracking) {
     if (_tracking == tracking) return;
     _tracking = tracking;

@@ -8,13 +8,16 @@ import 'package:car_tracker/screens/tracking/widgets/tracking_map_placeholder.da
 import 'package:car_tracker/screens/tracking/widgets/tracking_top_bar.dart';
 import 'package:flutter/material.dart';
 
-/// A design study for a dedicated tracking screen. **Not wired up, and not
-/// reachable from anywhere in the app.**
+/// A design study for a dedicated tracking screen. Retained on purpose, and
+/// every one of these is true of it today:
 ///
-/// Every readout below is a hard-coded string and the map is an illustration,
-/// so nothing here reflects a real drive. Live tracking currently runs on
-/// [HomeScreen], which owns the one location subscription and drives
-/// TripService directly.
+///  * **not production tracking** — live tracking runs on [HomeScreen];
+///  * **not reachable** — nothing in the app routes here, by design;
+///  * **not connected to GPS** — it holds no LocationService, no subscription
+///    and no TripService call; every readout below is a hard-coded string and
+///    the map is an illustration;
+///  * **not a second tracking implementation** — there is no recording logic
+///    here to diverge from the real one.
 ///
 /// Kept because it is the intended look of a future pushed tracking screen.
 /// Connecting it is not a UI job: the recording lifecycle would first have to

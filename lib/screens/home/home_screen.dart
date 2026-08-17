@@ -37,9 +37,12 @@ class HomeScreen extends StatefulWidget {
 /// [AutomaticKeepAliveClientMixin] pins it so switching to Trips or Settings
 /// mid-drive leaves the recording running.
 class _HomeScreenState extends State<HomeScreen>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, TickerProviderStateMixin {
   @override
   bool get wantKeepAlive => true;
+
+  /// Drives the recentre glide. Null whenever the camera is at rest.
+  AnimationController? _cameraAnimation;
 
   final MapController _mapController = MapController();
 
@@ -89,6 +92,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     _subscription?.cancel();
     _compassSubscription?.cancel();
+    _cameraAnimation?.dispose();
 
     _orientation.removeListener(_onOrientationChanged);
     _orientation.dispose();
@@ -98,15 +102,87 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Applies the orientation to the map, and repaints the compass.
+  ///
+  /// A null rotation means the user has panned away and the camera is theirs;
+  /// turning it under them would fight the gesture.
   void _onOrientationChanged() {
     if (!mounted) return;
 
-    if (_orientation.source != OrientationSource.north ||
-        _mapController.camera.rotation != 0) {
-      _mapController.rotate(_orientation.mapRotation);
+    final rotation = _orientation.mapRotation;
+    if (rotation != null &&
+        (rotation != 0 || _mapController.camera.rotation != 0)) {
+      _mapController.rotate(rotation);
     }
 
     setState(() {});
+  }
+
+  /// The user took hold of the map, so the camera stops chasing the vehicle
+  /// until they tap recentre.
+  void _onUserMovedMap() {
+    if (!_orientation.isFollowing) return;
+    _orientation.stopFollowing();
+  }
+
+  /// Puts the camera back on the vehicle and resumes following.
+  ///
+  /// Orientation resumes on its own: [MapOrientationController] picks the
+  /// movement bearing while a trip is running and the phone heading otherwise,
+  /// so there is nothing to choose here.
+  void _recenterOnVehicle() {
+    final target = _safeLatLng(_currentPoint) ?? _safeLatLng(_currentLocation);
+
+    _orientation.recenter();
+    if (target == null) return;
+
+    _animateCameraTo(target);
+  }
+
+  /// Glides the camera to [target].
+  ///
+  /// flutter_map only offers an instant `move`, and a jump is exactly what a
+  /// recentre should not feel like, so the interpolation is driven here. Every
+  /// frame is a programmatic move, which does not count as a user gesture and
+  /// so cannot cancel the follow mode it was called to restore.
+  void _animateCameraTo(LatLng target) {
+    _cameraAnimation?.dispose();
+    _cameraAnimation = null;
+
+    final camera = _mapController.camera;
+
+    if (MediaQuery.of(context).disableAnimations) {
+      _mapController.move(target, camera.zoom);
+      return;
+    }
+
+    final startLatitude = camera.center.latitude;
+    final startLongitude = camera.center.longitude;
+    final zoom = camera.zoom;
+
+    final controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+    _cameraAnimation = controller;
+
+    final eased = CurvedAnimation(parent: controller, curve: Curves.easeOutCubic);
+
+    eased.addListener(() {
+      final t = eased.value;
+      _mapController.move(
+        LatLng(
+          startLatitude + (target.latitude - startLatitude) * t,
+          startLongitude + (target.longitude - startLongitude) * t,
+        ),
+        zoom,
+      );
+    });
+
+    controller.forward().whenComplete(() {
+      eased.dispose();
+      if (identical(_cameraAnimation, controller)) _cameraAnimation = null;
+      controller.dispose();
+    });
   }
 
   void _startCompass() {
@@ -128,7 +204,7 @@ class _HomeScreenState extends State<HomeScreen>
     });
 
     final latLng = _safeLatLng(point);
-    if (latLng != null) {
+    if (latLng != null && _orientation.isFollowing) {
       _mapController.move(latLng, 16);
     }
   }
@@ -184,11 +260,11 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     //----------------------------------------------------------
-    // Follow current location
+    // Follow current location, unless the user has panned elsewhere
     //----------------------------------------------------------
 
     final latLng = _safeLatLng(point);
-    if (latLng != null) {
+    if (latLng != null && _orientation.isFollowing) {
       _mapController.move(latLng, _mapController.camera.zoom);
     }
   }
@@ -606,6 +682,7 @@ class _HomeScreenState extends State<HomeScreen>
                 isTracking: _tracking,
                 accuracy: safeAccuracy,
                 markerBearing: _orientation.markerBearing,
+                onUserMovedMap: _onUserMovedMap,
               ),
             ),
           ),
@@ -614,10 +691,8 @@ class _HomeScreenState extends State<HomeScreen>
             right: 16,
             child: CompassWidget(
               heading: _heading,
-              isLinked: _orientation.compassLinked,
-              isOverridden:
-                  _orientation.source == OrientationSource.movement,
-              onTap: _orientation.toggleCompassLink,
+              isFollowing: _orientation.isFollowing,
+              onTap: _recenterOnVehicle,
             ),
           ),
           // Anchored above the nav bar. The column is bottom-aligned and sized
