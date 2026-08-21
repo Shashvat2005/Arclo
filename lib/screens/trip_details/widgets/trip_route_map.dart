@@ -1,12 +1,14 @@
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/shadows.dart';
+import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/screens/shared/app_tile_layer.dart';
 import 'package:car_tracker/screens/trip_details/widgets/stop_list.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
 import 'package:flutter/material.dart';
@@ -130,11 +132,7 @@ class TripRouteMapState extends State<TripRouteMap> {
     if (bounds == null || !_ready) return;
 
     _controller.fitCamera(
-      CameraFit.bounds(
-        bounds: bounds,
-        padding: widget.fitPadding,
-        maxZoom: 17,
-      ),
+      CameraFit.bounds(bounds: bounds, padding: widget.fitPadding, maxZoom: 17),
     );
   }
 
@@ -162,10 +160,13 @@ class TripRouteMapState extends State<TripRouteMap> {
     final end = _framingPoints.length > 1 ? _framingPoints.last : null;
     final action = widget.cornerAction;
 
-    final map = Stack(
-      children: [
-        Positioned.fill(
-          child: FlutterMap(
+    // The corner control and the attribution float over these tiles too, so
+    // they get the same map-aware treatment as Home's.
+    final map = MapContrastScope(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: FlutterMap(
               mapController: _controller,
               options: MapOptions(
                 initialCameraFit: bounds == null
@@ -182,18 +183,15 @@ class TripRouteMapState extends State<TripRouteMap> {
                 },
                 interactionOptions: const InteractionOptions(
                   // Pan and zoom only; rotation would fight the page scroll.
-                  flags: InteractiveFlag.pinchZoom |
+                  flags:
+                      InteractiveFlag.pinchZoom |
                       InteractiveFlag.drag |
                       InteractiveFlag.doubleTapZoom |
                       InteractiveFlag.pinchMove,
                 ),
               ),
               children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.shashvat.carTracker',
-                ),
+                const AppTileLayer(),
                 PolylineLayer(
                   polylines: [
                     if (showRaw)
@@ -201,11 +199,13 @@ class TripRouteMapState extends State<TripRouteMap> {
                         if (segment.length >= 2)
                           Polyline(
                             points: segment,
-                            strokeWidth:
-                                widget.layer == RouteLayer.both ? 5 : 4,
+                            strokeWidth: widget.layer == RouteLayer.both
+                                ? 5
+                                : 4,
                             color: colors.mapPolylineRaw.withValues(
-                              alpha:
-                                  widget.layer == RouteLayer.both ? 0.55 : 0.9,
+                              alpha: widget.layer == RouteLayer.both
+                                  ? 0.55
+                                  : 0.9,
                             ),
                           ),
                     if (showFiltered)
@@ -229,10 +229,7 @@ class TripRouteMapState extends State<TripRouteMap> {
                           point: widget.stops[i].position,
                           width: 26,
                           height: 26,
-                          child: _StopPin(
-                            index: i + 1,
-                            stop: widget.stops[i],
-                          ),
+                          child: _StopPin(index: i + 1, stop: widget.stops[i]),
                         ),
                     ],
                   ),
@@ -257,25 +254,38 @@ class TripRouteMapState extends State<TripRouteMap> {
               ],
             ),
           ),
-        // A single corner control. Defaults to fit-route; hosts can swap in
-        // expand or close without changing its styling or position.
-        Positioned.fill(
-          child: Padding(
-            padding: widget.controlPadding,
-            child: Align(
-              alignment: Alignment.topRight,
-              child: MapFloatButton(
-                icon: Icon(action?.icon ?? Icons.crop_free_rounded),
-                tooltip: action?.tooltip ?? 'Fit route',
-                semanticLabel:
-                    action?.semanticLabel ?? 'Zoom to fit the whole route',
-                hapticType: HapticType.selectionClick,
-                onPressed: action?.onPressed ?? fitRoute,
+          const Positioned.fill(
+            child: IgnorePointer(child: MapProviderNotice()),
+          ),
+
+          // Whatever the current provider's licence requires, in the corner the
+          // route controls leave free.
+          const Positioned(
+            left: AppSpacing.sm,
+            bottom: AppSpacing.sm,
+            child: IgnorePointer(child: MapAttribution()),
+          ),
+
+          // A single corner control. Defaults to fit-route; hosts can swap in
+          // expand or close without changing its styling or position.
+          Positioned.fill(
+            child: Padding(
+              padding: widget.controlPadding,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: MapFloatButton(
+                  icon: Icon(action?.icon ?? Icons.crop_free_rounded),
+                  tooltip: action?.tooltip ?? 'Fit route',
+                  semanticLabel:
+                      action?.semanticLabel ?? 'Zoom to fit the whole route',
+                  hapticType: HapticType.selectionClick,
+                  onPressed: action?.onPressed ?? fitRoute,
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
 
     final height = widget.height;
@@ -401,9 +411,9 @@ class _LegendItem extends StatelessWidget {
         const SizedBox(width: AppSpacing.xs + 2),
         Text(
           label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: colors.textSecondary,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.labelSmall?.copyWith(color: colors.textSecondary),
         ),
       ],
     );

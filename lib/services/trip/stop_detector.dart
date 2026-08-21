@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:car_tracker/core/location/location_quality.dart';
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 
@@ -40,7 +41,30 @@ class StopDetector {
   StopDetector({
     required this.tripId,
     this.minimumStopDuration = defaultMinimumStopDuration,
+    this.stationarySpeed = defaultStationarySpeed,
+    this.movingSpeed = defaultMovingSpeed,
+    this.minimumDriftTolerance = defaultMinimumDriftTolerance,
   });
+
+  /// The same detector, configured for how the user is travelling.
+  ///
+  /// [minimumStopDuration] is passed through untouched on purpose: that is the
+  /// user's Automatic Stops setting, and a travel mode has no business
+  /// overriding it. The mode only changes what counts as standing still, not
+  /// how long standing still has to last.
+  factory StopDetector.forTravel({
+    required int tripId,
+    required TravelProfile profile,
+    Duration minimumStopDuration = defaultMinimumStopDuration,
+  }) {
+    return StopDetector(
+      tripId: tripId,
+      minimumStopDuration: minimumStopDuration,
+      stationarySpeed: profile.stationarySpeed,
+      movingSpeed: profile.movingSpeed,
+      minimumDriftTolerance: profile.minimumDriftTolerance,
+    );
+  }
 
   /// Threshold before a stationary period is recorded, unless the user has
   /// chosen otherwise in Settings.
@@ -53,12 +77,12 @@ class StopDetector {
 
   /// At or below this speed the vehicle counts as standing still (m/s).
   /// Matches the threshold the analyzer uses to classify moving time.
-  static const double stationarySpeed = 0.5;
+  static const double defaultStationarySpeed = 0.5;
 
   /// Above this speed the vehicle is definitely moving, and any candidate is
   /// abandoned. The gap between the two leaves a dead band so a jittery speed
   /// reading around the threshold cannot flap the state.
-  static const double movingSpeed = 1.5;
+  static const double defaultMovingSpeed = 1.5;
 
   /// A candidate survives drift within its own uncertainty. Beyond this many
   /// times the accuracy radius, the vehicle has genuinely moved.
@@ -66,10 +90,16 @@ class StopDetector {
 
   /// Even with a very accurate fix, allow at least this much wander (metres)
   /// before calling it movement.
-  static const double minimumDriftTolerance = 15;
+  static const double defaultMinimumDriftTolerance = 15;
 
   final int tripId;
   final Duration minimumStopDuration;
+
+  /// Mode-dependent, because standing still is not the same speed on foot as
+  /// it is in a car. Defaults preserve the driving behaviour exactly.
+  final double stationarySpeed;
+  final double movingSpeed;
+  final double minimumDriftTolerance;
 
   DateTime? _candidateStart;
   double? _anchorLatitude;
@@ -185,7 +215,12 @@ class StopDetector {
       point.accuracy * driftToleranceFactor,
     );
 
-    return _metresBetween(anchorLat, anchorLon, point.latitude, point.longitude) >
+    return _metresBetween(
+          anchorLat,
+          anchorLon,
+          point.latitude,
+          point.longitude,
+        ) >
         tolerance;
   }
 

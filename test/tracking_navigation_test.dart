@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
+import 'support/stub_tile_cache.dart';
 import 'support/test_database.dart';
 import 'support/fake_platform_location.dart';
 
@@ -37,6 +38,10 @@ Future<void> pumpShell(WidgetTester tester) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Lets a map actually build: the default provider now draws, and
+  // flutter_map's tile cache asks path_provider for a directory.
+  stubTileCache('tracking_navigation');
 
   late FakeGeolocator geolocator;
 
@@ -183,11 +188,14 @@ void main() {
   group('the shell page order', () {
     test('matches the enum declaration order', () {
       // An extension used to define the reverse order under the same name.
+      // Compass joined the shell in 2C, between Home and Trips.
       expect(NavigationPage.home.index, 0);
-      expect(NavigationPage.trips.index, 1);
-      expect(NavigationPage.settings.index, 2);
+      expect(NavigationPage.compass.index, 1);
+      expect(NavigationPage.trips.index, 2);
+      expect(NavigationPage.settings.index, 3);
       expect(NavigationPage.values, [
         NavigationPage.home,
+        NavigationPage.compass,
         NavigationPage.trips,
         NavigationPage.settings,
       ]);

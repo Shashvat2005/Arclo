@@ -1,4 +1,5 @@
 import 'package:car_tracker/core/orientation/map_orientation.dart';
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final DateTime t0 = DateTime.utc(2026, 8, 14, 10, 0, 0);
@@ -19,11 +20,7 @@ void settleBearing(
   DateTime? at,
 }) {
   for (var i = 0; i < 30; i++) {
-    controller.updateMovement(
-      bearingDegrees: degrees,
-      speed: 15,
-      at: at ?? t0,
-    );
+    controller.updateMovement(bearingDegrees: degrees, speed: 15, at: at ?? t0);
   }
 }
 
@@ -194,8 +191,9 @@ void main() {
       controller.setTracking(true);
       settleBearing(controller, 90);
 
-      advance(MapOrientationController.bearingFreshness +
-          const Duration(seconds: 1));
+      advance(
+        MapOrientationController.bearingFreshness + const Duration(seconds: 1),
+      );
 
       expect(controller.movementBearing, isNull);
     });
@@ -206,8 +204,9 @@ void main() {
       controller.setTracking(true);
       settleBearing(controller, 90);
 
-      advance(MapOrientationController.bearingFreshness +
-          const Duration(seconds: 1));
+      advance(
+        MapOrientationController.bearingFreshness + const Duration(seconds: 1),
+      );
 
       // A few seconds without a course is an ordinary GPS gap. Turning the
       // map to the phone heading — or to north — would be a bigger lie than
@@ -428,6 +427,83 @@ void main() {
       controller.updateMovement(bearingDegrees: 137, speed: 0.2, at: t0);
 
       expect(controller.markerBearing, isNull);
+    });
+  });
+
+  group('the travel mode moves the bearing gate', () {
+    test('a car is the default, and unchanged', () {
+      final controller = build().controller;
+
+      expect(controller.travelMode, TravelMode.car);
+      expect(
+        controller.activeMinimumBearingSpeed,
+        MapOrientationController.minimumBearingSpeed,
+      );
+    });
+
+    test('a walking pace course is ignored in a car', () {
+      final controller = build().controller;
+
+      // 1.2 m/s is 4.3 km/h. In a car that is noise from a standstill.
+      controller.updateMovement(bearingDegrees: 90, speed: 1.2, at: t0);
+
+      expect(controller.movementBearing, isNull);
+    });
+
+    test('and believed on foot, which the car gate would have blocked', () {
+      final controller = build().controller..setTravelMode(TravelMode.walking);
+
+      controller.updateMovement(bearingDegrees: 90, speed: 1.2, at: t0);
+
+      expect(controller.movementBearing, isNotNull);
+    });
+
+    test('a train is more conservative than a car, not less', () {
+      final controller = build().controller..setTravelMode(TravelMode.train);
+
+      // A course at crawling pace out of a station is not a direction.
+      controller.updateMovement(bearingDegrees: 90, speed: 2.5, at: t0);
+      expect(controller.movementBearing, isNull);
+
+      controller.updateMovement(bearingDegrees: 90, speed: 20, at: t0);
+      expect(controller.movementBearing, isNotNull);
+    });
+
+    test('changing mode keeps the bearing already established', () {
+      final controller = build().controller;
+      settleBearing(controller, 90);
+
+      controller.setTravelMode(TravelMode.walking);
+
+      // The vehicle did not turn because the user tapped a segment.
+      expect(controller.movementBearing, closeTo(90, 1));
+    });
+
+    test('changing mode does not disturb following or the compass', () {
+      final controller = build().controller;
+      controller.updateCompass(45);
+      controller.stopFollowing();
+
+      controller.setTravelMode(TravelMode.cycling);
+
+      expect(controller.isFollowing, isFalse);
+      expect(controller.compassHeading, closeTo(45, 0.5));
+      expect(controller.mapRotation, isNull);
+
+      controller.recenter();
+      expect(controller.isFollowing, isTrue);
+      expect(controller.source, OrientationSource.compass);
+    });
+
+    test('setting the same mode twice notifies once', () {
+      final controller = build().controller;
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+
+      controller.setTravelMode(TravelMode.train);
+      controller.setTravelMode(TravelMode.train);
+
+      expect(notifications, 1);
     });
   });
 }

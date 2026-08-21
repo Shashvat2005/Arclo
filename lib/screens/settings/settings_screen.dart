@@ -10,6 +10,7 @@ import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/screens/settings/widgets/theme_selector.dart';
+import 'package:car_tracker/screens/settings/widgets/maps_section.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_section.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_details_screen.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_editor_screen.dart';
@@ -106,6 +107,7 @@ class SettingsScreen extends StatelessWidget {
             ),
             const _VehiclesSection(),
             const TrackingSection(),
+            const MapsSection(),
             SettingsSection(
               title: 'Data',
               children: [

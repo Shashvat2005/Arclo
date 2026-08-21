@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 8;
+  static const int databaseVersion = 10;
 
   // ===========================
   // Table Names
@@ -71,6 +71,33 @@ class DatabaseConstants {
 
   /// Free-form user note. Nullable.
   static const String tripNotes = "notes";
+
+  /// How the user was travelling. Null on trips recorded before v9,
+  /// which is not the same fact as a trip explicitly recorded as a drive.
+  static const String tripTravelMode = "travelMode";
+
+  // ---------------------------------------------------------------------------
+  // Offline maps
+  //
+  // Metadata and a path only. The archives themselves stay on the filesystem:
+  // a multi-gigabyte map has no business inside the app's database.
+  // ---------------------------------------------------------------------------
+
+  static const String offlineMapsTable = "OfflineMaps";
+
+  static const String offlineMapId = "id";
+  static const String offlineMapName = "name";
+  static const String offlineMapFormat = "format";
+  static const String offlineMapOrigin = "origin";
+  static const String offlineMapPath = "path";
+  static const String offlineMapSizeBytes = "sizeBytes";
+  static const String offlineMapCreatedAt = "createdAt";
+  static const String offlineMapBounds = "bounds";
+  static const String offlineMapMinZoom = "minZoom";
+  static const String offlineMapMaxZoom = "maxZoom";
+  static const String offlineMapTileFormat = "tileFormat";
+  static const String offlineMapSource = "source";
+  static const String offlineMapStatus = "status";
 
   // ===========================
   // Collections Columns

@@ -12,7 +12,13 @@ import 'package:provider/provider.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/home/home_screen.dart';
 
+import 'support/stub_tile_cache.dart';
+
 void main() {
+  // Lets a map actually build: the default provider now draws, and
+  // flutter_map's tile cache asks path_provider for a directory.
+  stubTileCache('widget');
+
   testWidgets('home screen renders without errors', (
     WidgetTester tester,
   ) async {

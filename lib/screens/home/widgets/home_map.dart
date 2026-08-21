@@ -1,6 +1,8 @@
 import 'package:car_tracker/core/orientation/map_orientation.dart';
+import 'package:car_tracker/screens/shared/app_tile_layer.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/utils/finite_value.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -17,9 +19,11 @@ class HomeMap extends StatelessWidget {
     this.accuracy = 0.0,
     this.markerBearing,
     this.onUserMovedMap,
+    this.onMapReady,
   });
 
   final MapController mapController;
+
   /// The recorded route, already broken wherever the recording could not
   /// account for the interval — a tunnel, an outage, or an interruption the
   /// trip was resumed from. Each run is drawn on its own so no line is ever
@@ -40,6 +44,12 @@ class HomeMap extends StatelessWidget {
   /// is what ends follow mode. Programmatic camera moves do not fire it.
   final VoidCallback? onUserMovedMap;
 
+  /// Fired once the map has laid out.
+  ///
+  /// Until then its controller has no camera, and asking for one throws. The
+  /// host needs to know, because headings can arrive before the first frame.
+  final VoidCallback? onMapReady;
+
   @override
   Widget build(BuildContext context) {
     final center =
@@ -53,6 +63,34 @@ class HomeMap extends StatelessWidget {
       FiniteValue.doubleValue(markerBearing, min: 0),
     );
 
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _buildMap(center, markerPoint, safeAccuracy, safeBearing),
+        ),
+        // Sits above the map, never inside it: a provider that cannot draw is
+        // a map problem, and the recording underneath carries on regardless.
+        const Positioned.fill(child: IgnorePointer(child: MapProviderNotice())),
+
+        // Credit, bottom-left, where every map puts it. Not optional: the
+        // default provider is OpenStreetMap, whose licence requires it, and
+        // MapTiler's terms require theirs. The widget draws nothing when the
+        // current provider asks for no attribution.
+        const Positioned(
+          left: AppSpacing.sm,
+          bottom: AppSpacing.sm,
+          child: IgnorePointer(child: MapAttribution()),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMap(
+    LatLng center,
+    LatLng? markerPoint,
+    double safeAccuracy,
+    double safeBearing,
+  ) {
     return FlutterMap(
       mapController: mapController,
       options: MapOptions(
@@ -64,12 +102,10 @@ class HomeMap extends StatelessWidget {
         onPositionChanged: (_, hasGesture) {
           if (hasGesture) onUserMovedMap?.call();
         },
+        onMapReady: onMapReady,
       ),
       children: [
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.example.car_tracker',
-        ),
+        const AppTileLayer(),
         PolylineLayer(
           polylines: [
             for (final segment in rawSegments)
@@ -77,11 +113,7 @@ class HomeMap extends StatelessWidget {
                 Polyline(points: segment, strokeWidth: 5, color: Colors.red),
             for (final segment in filteredSegments)
               if (segment.length >= 2)
-                Polyline(
-                  points: segment,
-                  strokeWidth: 3,
-                  color: Colors.blue,
-                ),
+                Polyline(points: segment, strokeWidth: 3, color: Colors.blue),
           ],
         ),
         // Accuracy circle (only when not tracking)

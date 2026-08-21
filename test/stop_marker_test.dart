@@ -8,6 +8,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'support/stub_tile_cache.dart';
+
 final DateTime t0 = DateTime.utc(2026, 8, 17, 10, 0, 0);
 
 LocationPoint routePoint(int second, double north) => LocationPoint(
@@ -42,8 +44,7 @@ Future<void> pumpMap(
   required List<TripStop> stops,
   List<LocationPoint>? route,
 }) async {
-  final points =
-      route ?? [for (var i = 0; i < 6; i++) routePoint(i, i * 40.0)];
+  final points = route ?? [for (var i = 0; i < 6; i++) routePoint(i, i * 40.0)];
 
   await tester.pumpWidget(
     MaterialApp(
@@ -61,6 +62,10 @@ Future<void> pumpMap(
 }
 
 void main() {
+  // Lets a map actually build: the default provider now draws, and
+  // flutter_map's tile cache asks path_provider for a directory.
+  stubTileCache('stop_marker');
+
   group('confirmed stops are pinned', () {
     testWidgets('one stop puts one numbered pin on the route', (tester) async {
       await pumpMap(tester, stops: [stop(startSecond: 60, endSecond: 300)]);
@@ -117,9 +122,7 @@ void main() {
       );
 
       // The stops layer is added before the endpoint layer.
-      final layer = tester.widget<MarkerLayer>(
-        find.byType(MarkerLayer).first,
-      );
+      final layer = tester.widget<MarkerLayer>(find.byType(MarkerLayer).first);
       expect(layer.markers.single.point, offRoute);
     });
   });
@@ -128,10 +131,7 @@ void main() {
     testWidgets('tapping shows the stop sheet with its figures', (
       tester,
     ) async {
-      await pumpMap(
-        tester,
-        stops: [stop(startSecond: 60, endSecond: 360)],
-      );
+      await pumpMap(tester, stops: [stop(startSecond: 60, endSecond: 360)]);
 
       await tester.tap(find.bySemanticsLabel(RegExp('Stop 1, ')));
       await tester.pump();

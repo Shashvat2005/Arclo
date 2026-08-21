@@ -4,6 +4,7 @@ import 'database_constants.dart';
 import 'tables/app_settings_table.dart';
 import 'tables/collections_table.dart';
 import 'tables/fuel_tables.dart';
+import 'tables/offline_maps_table.dart';
 import 'tables/stops_table.dart';
 
 class DatabaseMigrations {
@@ -37,6 +38,49 @@ class DatabaseMigrations {
     if (oldVersion < 8) {
       await _migrationV8(db);
     }
+
+    if (oldVersion < 9) {
+      await _migrationV9(db);
+    }
+
+    if (oldVersion < 10) {
+      await _migrationV10(db);
+    }
+  }
+
+  /// The offline map registry.
+  ///
+  /// A new table and nothing else: no existing table is touched, so an install
+  /// with no offline maps is indistinguishable from before. Holds metadata and
+  /// a path — never an archive.
+  static Future<void> _migrationV10(Database db) async {
+    await db.execute(OfflineMapsTable.createTable);
+    await createOfflineMapIndexes(db);
+  }
+
+  /// Index for finding usable maps quickly. Shared with fresh installs.
+  static Future<void> createOfflineMapIndexes(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_offline_map_status
+      ON ${DatabaseConstants.offlineMapsTable}
+      (${DatabaseConstants.offlineMapStatus});
+    ''');
+  }
+
+  /// Records how the user was travelling.
+  ///
+  /// Additive and nullable with no default, matching v7 and v8. A null means
+  /// the trip predates travel modes — the app only recorded drives then, so
+  /// presenting it as a car trip is honest, but the column keeps the two apart
+  /// rather than backfilling and claiming a choice was made. No existing
+  /// statistics are touched: distance, duration and speeds were computed under
+  /// the car profile, and rewriting them under a different one would be
+  /// inventing data.
+  static Future<void> _migrationV9(Database db) async {
+    await db.execute(
+      'ALTER TABLE ${DatabaseConstants.tripsTable} '
+      'ADD COLUMN ${DatabaseConstants.tripTravelMode} TEXT;',
+    );
   }
 
   /// Recorded stops, and the observation counter behind GPS retention.

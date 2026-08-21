@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/stub_tile_cache.dart';
+
 LocationPoint point(double latMilliDegrees, int secondsOffset) {
   return LocationPoint(
     latitude: latMilliDegrees * 0.001,
@@ -20,9 +22,7 @@ LocationPoint point(double latMilliDegrees, int secondsOffset) {
   );
 }
 
-final route = [
-  for (var i = 0; i < 5; i++) point(i.toDouble(), i * 10),
-];
+final route = [for (var i = 0; i < 5; i++) point(i.toDouble(), i * 10)];
 
 final analysis = const TripAnalyzer().analyze(
   trip: Trip(
@@ -38,6 +38,10 @@ final analysis = const TripAnalyzer().analyze(
 );
 
 void main() {
+  // Lets a map actually build: the default provider now draws, and
+  // flutter_map's tile cache asks path_provider for a directory.
+  stubTileCache('trip_map_screen');
+
   group('TripMapScreen layout', () {
     testWidgets('map fills the entire body', (tester) async {
       await tester.pumpWidget(
@@ -99,10 +103,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(
-        find.bySemanticsLabel('Close full-screen map'),
-        findsOneWidget,
-      );
+      expect(find.bySemanticsLabel('Close full-screen map'), findsOneWidget);
       expect(find.text('Morning commute'), findsOneWidget);
       expect(find.text('Test'), findsNothing);
       // The corner control replaced the separate back button.
@@ -125,10 +126,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(FlutterMap), findsOneWidget);
-      expect(
-        find.bySemanticsLabel('Close full-screen map'),
-        findsOneWidget,
-      );
+      expect(find.bySemanticsLabel('Close full-screen map'), findsOneWidget);
     });
   });
 
@@ -209,7 +207,10 @@ void main() {
       await tester.pump();
 
       // The whole map must not advertise itself as a tappable button.
-      expect(find.bySemanticsLabel('Route map. Open full screen'), findsNothing);
+      expect(
+        find.bySemanticsLabel('Route map. Open full screen'),
+        findsNothing,
+      );
     });
   });
 

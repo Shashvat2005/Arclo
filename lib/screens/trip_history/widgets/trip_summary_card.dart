@@ -235,10 +235,7 @@ class _OverviewLabel extends StatelessWidget {
           color: color,
         ),
         const SizedBox(width: AppSpacing.xs + 2),
-        Text(
-          'OVERVIEW',
-          style: AppTypography.overline.copyWith(color: color),
-        ),
+        Text('OVERVIEW', style: AppTypography.overline.copyWith(color: color)),
       ],
     );
   }
@@ -416,9 +413,25 @@ class _SummaryStat extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Leading metric icon, trailing ⓘ, the value beneath them both.
+          //
+          // The two used to sit shoulder to shoulder, which read as a single
+          // two-part glyph rather than an icon and an affordance: nothing
+          // suggested the second one could be tapped. Driving them to opposite
+          // ends of the tile costs no height, because the row was already
+          // there.
+          //
+          // They stay on their own line rather than flanking the label,
+          // because three columns of this card are about 100pt wide on a
+          // 390pt phone — an icon, "Distance" and the ⓘ do not fit across
+          // one of them without truncating the word.
           Row(
             children: [
               Icon(icon, size: AppSpacing.iconSm - 1, color: iconColor),
+              // A floor under the gap, so the two never touch even in the
+              // narrowest column the grid can produce.
+              const SizedBox(width: AppSpacing.tight),
+              const Spacer(),
               MetricInfoGlyph(color: iconColor),
             ],
           ),

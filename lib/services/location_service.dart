@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/services/permission_service.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:geolocator/geolocator.dart';
@@ -16,17 +17,23 @@ class LocationService {
 
   /// Starts listening to GPS updates.
   ///
-  /// The platform configuration comes from the user's accuracy mode. Note
-  /// what it does not do: it never asks for a particular satellite
-  /// constellation, because Core Location computes the GNSS solution itself
-  /// and exposes no way to choose between GPS, GLONASS, Galileo and the rest.
-  Future<void> startTracking() async {
+  /// The platform configuration comes from the user's accuracy mode, plus the
+  /// activity hint for how they are travelling. Note what it does not do: it
+  /// never asks for a particular satellite constellation, because Core
+  /// Location computes the GNSS solution itself and exposes no way to choose
+  /// between GPS, GLONASS, Galileo and the rest.
+  ///
+  /// Still exactly one stream. [travelMode] configures the one that is opened;
+  /// it never opens another.
+  Future<void> startTracking({
+    TravelMode travelMode = TravelMode.defaultMode,
+  }) async {
     if (_positionSubscription != null) {
       return;
     }
 
     final settings = TrackingSettingsService.instance.cachedAccuracyMode
-        .platformSettings();
+        .platformSettings(activityType: travelMode.profile.activityType);
 
     final stream = Geolocator.getPositionStream(locationSettings: settings);
 

@@ -1,0 +1,303 @@
+import 'dart:async';
+
+import 'package:car_tracker/core/map/map_provider.dart';
+import 'package:car_tracker/core/offline/offline_map_selection.dart';
+import 'package:car_tracker/models/offline_map.dart';
+import 'package:car_tracker/services/settings_store.dart';
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
+
+/// Which map source the app draws, and how it is configured.
+///
+/// Cached after the first read so a map widget can build a tile layer during a
+/// frame without awaiting SQLite, matching how tracking settings work. Writes
+/// update the cache and the database together, then notify so open maps
+/// re-resolve their tiles without being rebuilt from above.
+class MapSettingsService extends ChangeNotifier {
+  MapSettingsService._(this._store);
+
+  /// The app's settings, backed by the database.
+  static final MapSettingsService instance = MapSettingsService._(
+    const DatabaseSettingsStore(),
+  );
+
+  /// An isolated instance for tests, so they neither share state with the
+  /// running app nor wait on SQLite.
+  @visibleForTesting
+  factory MapSettingsService.withStore(MapSettingsStore store) =>
+      MapSettingsService._(store);
+
+  final MapSettingsStore _store;
+
+  static const String providerKey = 'map_provider';
+  static const String styleKey = 'map_style';
+  static const String maptilerKeyKey = 'map_maptiler_api_key';
+  static const String customUrlKey = 'map_custom_tile_url';
+  static const String customKeyKey = 'map_custom_api_key';
+  static const String customNameKey = 'map_custom_name';
+  static const String customAttributionKey = 'map_custom_attribution';
+
+  /// Whether the one-time "you can add a MapTiler key" offer has been made.
+  static const String introSeenKey = 'map_provider_intro_seen';
+
+  static const String sourceModeKey = 'map_source_mode';
+  static const String offlineMapKey = 'map_offline_map_id';
+
+  /// OpenStreetMap until told otherwise: a fresh install draws a map on first
+  /// launch with nothing configured and no account anywhere.
+  MapProviderKind _kind = MapProviderKind.openStreetMap;
+  MapStyle _style = MapStyle.standard;
+  MapSourceMode _sourceMode = MapSourceMode.automatic;
+  int? _offlineMapId;
+
+  /// The offline maps the resolver may choose from.
+  ///
+  /// Pushed in rather than pulled: this service resolves what to draw and must
+  /// stay synchronous for a build, and the offline registry is owned
+  /// elsewhere. Empty until [setOfflineMaps] is called, which simply means no
+  /// offline map is available yet — never an error.
+  List<OfflineMap> _offlineMaps = const [];
+
+  /// Where the map is looking, for coverage checks.
+  LatLng? _location;
+  String _maptilerKey = '';
+  CustomProviderSettings _custom = const CustomProviderSettings();
+  bool _loaded = false;
+
+  bool _introSeen = false;
+
+  /// The online provider. Still meaningful in offline mode: it is what
+  /// Automatic goes back to when a connection returns.
+  MapProviderKind get kind => _kind;
+
+  /// When the app should use the network, and when the device.
+  MapSourceMode get sourceMode => _sourceMode;
+
+  /// The archive the user explicitly picked, or null for "choose for me".
+  int? get preferredOfflineMapId => _offlineMapId;
+
+  /// Whether any offline map is registered and usable.
+  bool get hasOfflineMaps => _offlineMaps.any((map) => map.isUsable);
+
+  /// The archive that would be drawn right now, if any.
+  OfflineMap? get activeOfflineMap => OfflineMapSelection.choose(
+    maps: _offlineMaps,
+    location: _location,
+    preferredId: _offlineMapId,
+  );
+
+  /// The style in effect, which is the stored one unless the current provider
+  /// cannot draw it. The raw preference is kept either way, so switching back
+  /// to MapTiler restores the style chosen there.
+  MapStyle get style => MapProviders.effectiveStyle(_kind, _style);
+
+  /// The stored preference, whether or not the current provider honours it.
+  MapStyle get storedStyle => _style;
+
+  /// The styles the current provider can draw, for the Settings picker.
+  List<MapStyle> get availableStyles => _kind.supportedStyles;
+
+  CustomProviderSettings get custom => _custom;
+
+  /// Whether the first-launch MapTiler offer has already been shown.
+  ///
+  /// Persisted, so the prompt is a one-time offer rather than something that
+  /// greets the user at every launch.
+  bool get hasSeenProviderIntro => _introSeen;
+
+  /// Whether a key has been entered in Settings, without handing it out.
+  ///
+  /// Callers need to know whether to show "Set" or "Not set"; none of them
+  /// need the key itself, so the getter does not exist.
+  bool get hasStoredMapTilerKey => _maptilerKey.isNotEmpty;
+
+  /// Whether the build carries a key, so Settings can explain where the
+  /// working key came from when the user has not entered one.
+  bool get hasBuildTimeKey => MapProviders.buildTimeMapTilerKey.isNotEmpty;
+
+  bool get isLoaded => _loaded;
+
+  /// The tile source to draw right now.
+  ///
+  /// Automatic resolves to the online provider: the *fallback* happens at the
+  /// tile layer, where a failed fetch is actually observed, rather than here
+  /// where the app would have to guess at connectivity.
+  MapProviderConfig get config {
+    if (_sourceMode == MapSourceMode.offline) return offlineConfig;
+
+    return MapProviders.resolve(
+      kind: _kind,
+      style: _style,
+      custom: _custom,
+      maptilerKey: _maptilerKey,
+    );
+  }
+
+  /// The offline configuration, whatever the current mode.
+  ///
+  /// Used directly in offline mode and as Automatic's fallback. Reports the
+  /// specific reason when there is nothing to draw, because "no offline map
+  /// imported" and "the map you chose doesn't reach here" send the user to
+  /// two different places.
+  MapProviderConfig get offlineConfig {
+    final chosen = activeOfflineMap;
+
+    if (chosen == null) {
+      final anyUsable = _offlineMaps.any((map) => map.isUsable);
+      return MapProviders.resolve(
+        kind: MapProviderKind.offline,
+        offlineProblem: anyUsable
+            ? MapProviderProblem.outsideOfflineCoverage
+            : MapProviderProblem.noOfflineMap,
+      );
+    }
+
+    return MapProviders.resolve(
+      kind: MapProviderKind.offline,
+      offlineMap: OfflineMapDescriptor(
+        id: chosen.id!,
+        name: chosen.name,
+        minZoom: (chosen.minZoom ?? 1).toDouble(),
+        maxZoom: (chosen.maxZoom ?? 19).toDouble(),
+      ),
+    );
+  }
+
+  /// Whether Automatic should keep an archive ready behind the online map.
+  bool get wantsFallback =>
+      _sourceMode == MapSourceMode.automatic && offlineConfig.isUsable;
+
+  Future<void> load() async {
+    // A stored provider always wins. Someone who already chose MapTiler or
+    // set up a custom server keeps it; only an install that never chose gets
+    // the new OpenStreetMap default.
+    _kind = MapProviderKind.fromName(await _read(providerKey));
+    _style = MapStyle.fromName(await _read(styleKey));
+    _introSeen = (await _read(introSeenKey)) == 'true';
+    _sourceMode = MapSourceMode.fromName(await _read(sourceModeKey));
+    _offlineMapId = int.tryParse(await _read(offlineMapKey) ?? '');
+    _maptilerKey = await _read(maptilerKeyKey) ?? '';
+    _custom = CustomProviderSettings(
+      tileUrl: await _read(customUrlKey) ?? '',
+      apiKey: await _read(customKeyKey) ?? '',
+      name: await _read(customNameKey) ?? '',
+      attribution: await _read(customAttributionKey) ?? '',
+    );
+
+    _loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> setSourceMode(MapSourceMode mode) async {
+    if (_sourceMode == mode) return;
+    _sourceMode = mode;
+    notifyListeners();
+    await _write(sourceModeKey, mode.name);
+  }
+
+  /// Pins a specific archive, or clears the pin with null.
+  ///
+  /// A pinned map is never silently swapped for another — see
+  /// [OfflineMapSelection].
+  Future<void> setPreferredOfflineMap(int? id) async {
+    if (_offlineMapId == id) return;
+    _offlineMapId = id;
+    notifyListeners();
+    await _write(offlineMapKey, id?.toString() ?? '');
+  }
+
+  /// Updates the archives the resolver may choose from.
+  ///
+  /// Called by whoever owns the registry. Never reaches back into it, so an
+  /// offline map failing to load cannot stall a map settings read.
+  void setOfflineMaps(List<OfflineMap> maps) {
+    _offlineMaps = List.unmodifiable(maps);
+
+    // A pin pointing at a deleted map would silently mean "no map"; clearing
+    // it puts the user back on automatic selection instead.
+    if (_offlineMapId != null && !maps.any((map) => map.id == _offlineMapId)) {
+      _offlineMapId = null;
+      unawaited(_write(offlineMapKey, ''));
+    }
+
+    notifyListeners();
+  }
+
+  /// Tells the resolver where the map is, for coverage checks.
+  ///
+  /// Presentation only, and deliberately one-way: this service never asks for
+  /// a location, so nothing here can touch the GPS pipeline.
+  void setLocation(LatLng? location) {
+    if (_location == location) return;
+    _location = location;
+    notifyListeners();
+  }
+
+  Future<void> setKind(MapProviderKind kind) async {
+    if (_kind == kind) return;
+    _kind = kind;
+    notifyListeners();
+    await _write(providerKey, kind.name);
+  }
+
+  /// Records that the one-time provider offer has been made.
+  ///
+  /// Written the moment the prompt is shown rather than when it is answered:
+  /// a prompt the user swiped away, or was interrupted mid-way through, has
+  /// still been seen, and showing it again would be the annoyance.
+  Future<void> markProviderIntroSeen() async {
+    if (_introSeen) return;
+    _introSeen = true;
+    notifyListeners();
+    await _write(introSeenKey, 'true');
+  }
+
+  Future<void> setStyle(MapStyle style) async {
+    if (_style == style) return;
+    _style = style;
+    notifyListeners();
+    await _write(styleKey, style.name);
+  }
+
+  /// Stores a MapTiler key, or clears it when [key] is blank.
+  Future<void> setMapTilerKey(String key) async {
+    _maptilerKey = key.trim();
+    notifyListeners();
+    await _write(maptilerKeyKey, _maptilerKey);
+  }
+
+  Future<void> setCustom(CustomProviderSettings settings) async {
+    _custom = settings;
+    notifyListeners();
+
+    await _write(customUrlKey, settings.tileUrl.trim());
+    await _write(customKeyKey, settings.apiKey.trim());
+    await _write(customNameKey, settings.name.trim());
+    await _write(customAttributionKey, settings.attribution.trim());
+  }
+
+  /// Restores defaults. Used by tests; harmless in production.
+  @visibleForTesting
+  void resetCache() {
+    _kind = MapProviderKind.openStreetMap;
+    _style = MapStyle.standard;
+    _maptilerKey = '';
+    _custom = const CustomProviderSettings();
+    _introSeen = false;
+    _sourceMode = MapSourceMode.automatic;
+    _offlineMapId = null;
+    _offlineMaps = const [];
+    _location = null;
+    _loaded = false;
+  }
+
+  Future<String?> _read(String key) => _store.read(key);
+
+  Future<void> _write(String key, String value) => _store.write(key, value);
+}
+
+/// The store interface, under its original name.
+///
+/// Kept as an alias rather than renamed at every call site: it is the same
+/// interface, now shared with the other settings services.
+typedef MapSettingsStore = SettingsStore;

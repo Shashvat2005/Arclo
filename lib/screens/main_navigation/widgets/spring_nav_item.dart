@@ -126,6 +126,8 @@ class _SpringNavItemState extends State<SpringNavItem> with SingleTickerProvider
     switch (page) {
       case NavigationPage.home:
         return (Icons.home_filled, 'Home');
+      case NavigationPage.compass:
+        return (Icons.explore_outlined, 'Compass');
       case NavigationPage.trips:
         return (Icons.map_outlined, 'Trips');
       case NavigationPage.settings:
@@ -201,7 +203,12 @@ class _NavItemContent extends StatelessWidget {
               color: isSelected ? isSelectedColor : unselectedColor,
               letterSpacing: 0.2,
             ),
-            child: Text(label),
+            // The slot is a quarter of the bar now, so a long label shrinks
+            // rather than overflowing it.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label, maxLines: 1),
+            ),
           ),
         ],
       ),

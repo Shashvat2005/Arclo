@@ -1,10 +1,13 @@
 import 'dart:math';
 
 import 'package:car_tracker/enums/navigation_page.dart';
+import 'package:car_tracker/screens/compass/compass_screen.dart';
 import 'package:car_tracker/screens/home/home_screen.dart';
 import 'package:car_tracker/screens/main_navigation/widgets/spring_nav_bar.dart';
+import 'package:car_tracker/screens/settings/widgets/map_provider_intro.dart';
 import 'package:car_tracker/screens/settings/settings_screen.dart';
 import 'package:car_tracker/screens/trip_history/trip_history_screen.dart';
+import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:flutter/material.dart';
 
 /// Custom curve that approximates a critically damped spring (damping=1.0)
@@ -22,13 +25,13 @@ class _SpringCurve extends Curve {
     // Critically damped spring (damping = 1.0):
     // x(t) = 1 - e^(-ωt) * (1 + ωt)
     // where ω = 2π / response
-    // 
+    //
     // The curve parameter t ∈ [0,1] represents animation progress.
     // We assume the animation duration covers ~3 * response (settling time).
     // So at curve progress t, the spring has run for time = t * 3 * response.
     // Spring's ω = 2π / response.
     // ω * time = (2π / response) * (t * 3 * response) = 6π * t.
-    
+
     const omega = 6 * 3.141592653589793; // 6π
     final expTerm = exp(-omega * t);
     return 1.0 - expTerm * (1.0 + omega * t);
@@ -59,7 +62,23 @@ class MainNavigationScope extends InheritedWidget {
 }
 
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key});
+  const MainNavigationScreen({
+    super.key,
+    this.showProviderIntro = false,
+    this.mapSettings,
+  });
+
+  /// Whether to make the one-time map-provider offer once the shell is up.
+  ///
+  /// Set only on the cold-start route out of the splash screen. The shell is
+  /// built in other places — tests, and any future embedding — and none of
+  /// them are a first launch, so the default is to stay quiet. The offer
+  /// itself is still shown at most once; this only decides where it may be
+  /// triggered from.
+  final bool showProviderIntro;
+
+  /// Overridable for tests; production uses the singleton.
+  final MapSettingsService? mapSettings;
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -72,12 +91,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   static const List<NavigationPage> _pageOrder = [
     NavigationPage.home,
+    NavigationPage.compass,
     NavigationPage.trips,
     NavigationPage.settings,
   ];
 
   static final List<Widget> _screens = [
     const HomeScreen(),
+    const CompassScreen(),
     const TripHistoryScreen(),
     const SettingsScreen(),
   ];
@@ -92,6 +113,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     _pageController = PageController(
       initialPage: _pageOrder.indexOf(_currentPage),
     );
+
+    if (widget.showProviderIntro) {
+      // After the first frame, so the offer arrives over a map the user can
+      // already see working rather than over an empty screen.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showMapProviderIntro(context, settings: widget.mapSettings);
+      });
+    }
   }
 
   @override
@@ -143,10 +173,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               physics: const ClampingScrollPhysics(),
               children: _screens,
             ),
-            SpringNavBar(
-              currentPage: _currentPage,
-              onTap: _navigateTo,
-            ),
+            SpringNavBar(currentPage: _currentPage, onTap: _navigateTo),
           ],
         ),
       ),

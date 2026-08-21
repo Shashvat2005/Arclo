@@ -23,14 +23,12 @@ const appColorsLight = AppColorsData(
 
   // Translucent materials (for BackdropFilter backgrounds)
   // Alpha values are baked into the color for convenience.
-  materialThin: Color(0x1A000000),     // ~10% - nav bar, float buttons
-  materialRegular: Color(0x26000000),  // ~15% - bottom sheets, cards over map
-  materialThick: Color(0x40000000),    // ~25% - modal sheets
-
+  materialThin: Color(0x1A000000), // ~10% - nav bar, float buttons
+  materialRegular: Color(0x26000000), // ~15% - bottom sheets, cards over map
+  materialThick: Color(0x40000000), // ~25% - modal sheets
   // Borders / Dividers
-  border: Color(0x0D000000),           // ~5%
-  borderStrong: Color(0x1A000000),     // ~10%
-
+  border: Color(0x0D000000), // ~5%
+  borderStrong: Color(0x1A000000), // ~10%
   // Text (vibrancy handled by weight/contrast, not color alone)
   textPrimary: Color(0xFF111318),
   textSecondary: Color(0xFF64748B),
@@ -71,14 +69,12 @@ const appColorsDark = AppColorsData(
   surfaceHover: Color(0xFF2C2C2E),
 
   // Translucent materials
-  materialThin: Color(0x1AFFFFFF),     // ~10%
-  materialRegular: Color(0x26FFFFFF),  // ~15%
-  materialThick: Color(0x40FFFFFF),    // ~25%
-
+  materialThin: Color(0x1AFFFFFF), // ~10%
+  materialRegular: Color(0x26FFFFFF), // ~15%
+  materialThick: Color(0x40FFFFFF), // ~25%
   // Borders / Dividers
-  border: Color(0x14FFFFFF),           // ~8%
-  borderStrong: Color(0x26FFFFFF),     // ~15%
-
+  border: Color(0x14FFFFFF), // ~8%
+  borderStrong: Color(0x26FFFFFF), // ~15%
   // Text
   textPrimary: Color(0xFFFFFFFF),
   textSecondary: Color(0xCCFFFFFF),
@@ -184,6 +180,41 @@ class AppColorsData {
     required this.mapAccuracyCircle,
     required this.mapAccuracyBorder,
   });
+}
+
+/// Colours for content that floats on top of a map.
+///
+/// Theme-independent on purpose. Every other token in this file has a light
+/// and a dark variant because it answers "what does the app look like"; these
+/// answer "what is directly behind this control", and the map is behind it
+/// whichever theme the app is in. A dark map is dark in a light app.
+///
+/// Resolved through [MapControlPalette], which picks the set matching the
+/// current tiles. Widgets should go through that rather than reaching in here.
+abstract final class AppMapColors {
+  // Over pale cartography.
+  static const Color surfaceOnLight = Color(0xFFFFFFFF);
+  static const Color textPrimaryOnLight = Color(0xFF111318);
+  static const Color textSecondaryOnLight = Color(0xFF475569);
+  static const Color borderOnLight = Color(0x1F000000);
+
+  // Over dark cartography and over imagery. Near-black rather than pure, so
+  // the control still reads as a surface and not a hole in the map.
+  static const Color surfaceOnDark = Color(0xFF111826);
+  static const Color textPrimaryOnDark = Color(0xFFF8FAFC);
+  static const Color textSecondaryOnDark = Color(0xFFCBD5E1);
+  static const Color borderOnDark = Color(0x33FFFFFF);
+
+  /// Selection, in every theme and over every surface.
+  ///
+  /// Pinned rather than taken from the theme's brand: the map is what this
+  /// has to stand out against, and it does not get lighter because the app
+  /// does. Paired with [selectionForeground] this clears 4.5:1 everywhere.
+  static const Color selection = Color(0xFF2563EB);
+  static const Color selectionForeground = Color(0xFFFFFFFF);
+
+  static const Color controlShadow = Color(0x291E3A5F);
+  static const Color controlShadowStrong = Color(0x66000000);
 }
 
 /// Public accessor for semantic colors.

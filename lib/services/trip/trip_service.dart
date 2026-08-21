@@ -13,6 +13,7 @@ import 'package:car_tracker/repository/stop_repository.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/services/export/gpx_exporter.dart';
 import 'package:car_tracker/services/export/json_exporter.dart';
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/stop_detector.dart';
 import 'package:car_tracker/services/trip/trip_durations.dart';
@@ -141,6 +142,7 @@ class TripService {
     required String name,
     required LocationPoint startPoint,
     required int vehicleId,
+    TravelMode travelMode = TravelMode.defaultMode,
   }) async {
     // Starting on top of a live recording used to overwrite the current trip
     // id, abandoning a half-written trip in the database with no end time and
@@ -159,26 +161,51 @@ class TripService {
 
       startLatitude: startPoint.latitude,
       startLongitude: startPoint.longitude,
+
+      // Recorded with the trip because it is the context its statistics were
+      // measured under: the same route filtered as a walk and as a drive does
+      // not produce the same distance.
+      travelMode: travelMode,
     );
 
     _currentTripId = await _tripRepository.startTrip(trip);
 
     _pauses.reset();
 
-    final settings = TrackingSettingsService.instance;
-    _filter = LocationFilter(
-      settings: settings.cachedAccuracyMode.filterSettings,
-    );
-    _stopDetector = StopDetector(
-      tripId: _currentTripId!,
-      minimumStopDuration: settings.cachedStopThreshold,
-    );
+    _configurePipeline(tripId: _currentTripId!, travelMode: travelMode);
     _openStopId = null;
     _observedPoints = 0;
     _isRecoveredTrip = false;
 
     _pendingPoints.clear();
     _startFlushTimer();
+  }
+
+  /// Builds the filter and the stop detector for one trip.
+  ///
+  /// Two settings compose here, and both survive: the user's accuracy mode
+  /// decides how hard the sensor works and how much positional doubt is
+  /// tolerated, and the travel mode decides what movement is physically
+  /// possible. The user's automatic-stop duration is passed through untouched
+  /// — a travel mode changes what standing still looks like, never how long it
+  /// has to last.
+  void _configurePipeline({
+    required int tripId,
+    required TravelMode travelMode,
+  }) {
+    final settings = TrackingSettingsService.instance;
+
+    _filter = LocationFilter(
+      settings: travelMode.profile.tune(
+        settings.cachedAccuracyMode.filterSettings,
+      ),
+    );
+
+    _stopDetector = StopDetector.forTravel(
+      tripId: tripId,
+      profile: travelMode.profile,
+      minimumStopDuration: settings.cachedStopThreshold,
+    );
   }
 
   /// Feeds one fix through the whole recording pipeline.
@@ -470,14 +497,10 @@ class TripService {
 
     _pauses.reset();
 
-    final settings = TrackingSettingsService.instance;
-    _filter = LocationFilter(
-      settings: settings.cachedAccuracyMode.filterSettings,
-    );
-    _stopDetector = StopDetector(
-      tripId: id,
-      minimumStopDuration: settings.cachedStopThreshold,
-    );
+    // Resumed under the mode the trip was recorded with, not whatever is
+    // selected now: half a trip filtered as a walk and half as a drive would
+    // be two different measurements in one row.
+    _configurePipeline(tripId: id, travelMode: trip.resolvedTravelMode);
     _openStopId = null;
     _observedPoints = 0;
 

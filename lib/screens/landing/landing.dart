@@ -77,7 +77,10 @@ class _SplashScreenState extends State<SplashScreen>
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+      MaterialPageRoute(
+        // A cold start is the one place the first-launch map offer belongs.
+        builder: (_) => const MainNavigationScreen(showProviderIntro: true),
+      ),
     );
   }
 

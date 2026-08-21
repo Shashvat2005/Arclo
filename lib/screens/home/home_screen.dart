@@ -7,7 +7,15 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
+import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/core/travel/travel_mode.dart';
+import 'package:car_tracker/design/map_contrast.dart';
+import 'package:car_tracker/screens/home/home_mode.dart';
+import 'package:car_tracker/screens/home/widgets/travel_mode_selector.dart';
+import 'package:car_tracker/services/map_settings_service.dart';
+import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
+import 'package:car_tracker/screens/home/widgets/home_mode_selector.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
 import 'package:car_tracker/screens/home/widgets/trip_recovery_sheet.dart';
@@ -22,7 +30,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:car_tracker/services/compass_service.dart';
-import 'package:car_tracker/screens/home/widgets/compass_widget.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -77,9 +84,21 @@ class _HomeScreenState extends State<HomeScreen>
 
   String _statusMessage = 'Ready';
 
+  /// Tracker or Navigation. Presentation only — see [HomeMode].
+  HomeMode _mode = HomeMode.tracker;
+
+  /// How the user is travelling. Independent of [_mode]: all eight
+  /// combinations are meaningful, and neither selector constrains the other.
+  final TravelModeService _travel = TravelModeService.instance;
+
   StreamSubscription<double>? _compassSubscription;
 
-  double get _heading => _orientation.compassHeading;
+  /// Whether the map has laid out yet.
+  ///
+  /// [MapController.camera] throws before the first frame, and headings do not
+  /// wait for it: a compass reading, or a travel-mode change made while the
+  /// map is still coming up, would otherwise take the screen down.
+  bool _mapReady = false;
 
   @override
   void initState() {
@@ -93,6 +112,9 @@ class _HomeScreenState extends State<HomeScreen>
     // on SQLite once a trip is under way.
     TrackingSettingsService.instance.loadStopThreshold();
     TrackingSettingsService.instance.loadAccuracyMode();
+    _travel.addListener(_onTravelModeChanged);
+    if (!_travel.isLoaded) _travel.load();
+    _orientation.setTravelMode(_travel.current);
 
     // A recording the app never got to finish is offered back to the user
     // before anything else can start a new one on top of it.
@@ -150,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen>
     _compassSubscription?.cancel();
     _cameraAnimation?.dispose();
 
+    _travel.removeListener(_onTravelModeChanged);
     _orientation.removeListener(_onOrientationChanged);
     _orientation.dispose();
 
@@ -165,11 +188,50 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
 
     final rotation = _orientation.mapRotation;
-    if (rotation != null &&
+    if (_mapReady &&
+        rotation != null &&
         (rotation != 0 || _mapController.camera.rotation != 0)) {
       _mapController.rotate(rotation);
     }
 
+    setState(() {});
+  }
+
+  /// Switches what the map is for.
+  ///
+  /// Nothing about the recording changes: no trip is started or stopped, no
+  /// location stream is opened or closed, and TripService is not consulted.
+  /// The only effect is which heading the map prefers and what the controls
+  /// below it offer.
+  void _setMode(HomeMode mode) {
+    if (_mode == mode) return;
+
+    setState(() => _mode = mode);
+    _orientation.setUseMode(
+      mode == HomeMode.navigation ? MapUseMode.navigation : MapUseMode.tracker,
+    );
+  }
+
+  /// Changes how the user is travelling.
+  ///
+  /// Refused outright while recording rather than confirmed: the filter and
+  /// the stop detector are configured when a trip starts, so a mid-trip change
+  /// would leave one row of statistics measured two different ways. The
+  /// selector is disabled in that state, so this is the second line of
+  /// defence rather than the first.
+  void _setTravelMode(TravelMode mode) {
+    if (_tracking || _starting || _stopping) return;
+    _travel.setCurrent(mode);
+  }
+
+  /// Keeps the map's bearing gate in step with the travel mode.
+  ///
+  /// Nothing else reacts: the mode only reaches the recording pipeline when a
+  /// trip starts, which is exactly why it cannot be changed while one is
+  /// running.
+  void _onTravelModeChanged() {
+    if (!mounted) return;
+    _orientation.setTravelMode(_travel.current);
     setState(() {});
   }
 
@@ -201,6 +263,9 @@ class _HomeScreenState extends State<HomeScreen>
   /// frame is a programmatic move, which does not count as a user gesture and
   /// so cannot cancel the follow mode it was called to restore.
   void _animateCameraTo(LatLng target) {
+    // Nothing to animate from before the map has laid out.
+    if (!_mapReady) return;
+
     _cameraAnimation?.dispose();
     _cameraAnimation = null;
 
@@ -221,7 +286,10 @@ class _HomeScreenState extends State<HomeScreen>
     );
     _cameraAnimation = controller;
 
-    final eased = CurvedAnimation(parent: controller, curve: Curves.easeOutCubic);
+    final eased = CurvedAnimation(
+      parent: controller,
+      curve: Curves.easeOutCubic,
+    );
 
     eased.addListener(() {
       final t = eased.value;
@@ -242,8 +310,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _startCompass() {
-    _compassSubscription =
-        CompassService.instance.headingStream.listen((heading) {
+    _compassSubscription = CompassService.instance.headingStream.listen((
+      heading,
+    ) {
       if (!mounted) return;
       _orientation.updateCompass(heading);
     });
@@ -320,7 +389,13 @@ class _HomeScreenState extends State<HomeScreen>
     //----------------------------------------------------------
 
     final latLng = _safeLatLng(point);
-    if (latLng != null && _orientation.isFollowing) {
+
+    // Coverage is checked against where the map is looking, so an archive of
+    // Dubai is not offered on a drive through Salalah. Presentation only: the
+    // settings service is told, and never asked.
+    if (latLng != null) MapSettingsService.instance.setLocation(latLng);
+
+    if (_mapReady && latLng != null && _orientation.isFollowing) {
       _mapController.move(latLng, _mapController.camera.zoom);
     }
   }
@@ -394,6 +469,9 @@ class _HomeScreenState extends State<HomeScreen>
         name: '',
         startPoint: startPoint,
         vehicleId: vehicle.id!,
+        // Captured once, here. From this point the trip owns the mode and the
+        // selector is locked.
+        travelMode: _travel.current,
       );
     } catch (e) {
       debugPrint('Failed to create trip: $e');
@@ -415,7 +493,7 @@ class _HomeScreenState extends State<HomeScreen>
     _listenForLocationUpdates();
 
     try {
-      await _locationService.startTracking();
+      await _locationService.startTracking(travelMode: _travel.current);
     } catch (e) {
       debugPrint('Failed to start tracking: $e');
 
@@ -739,8 +817,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   List<List<LatLng>> get _rawSegments => splitRouteAtGaps(_rawPoints);
 
-  List<List<LatLng>> get _filteredSegments =>
-      splitRouteAtGaps(_filteredPoints);
+  List<List<LatLng>> get _filteredSegments => splitRouteAtGaps(_filteredPoints);
 
   LatLng? _safeLatLng(LocationPoint? point) {
     if (point == null ||
@@ -768,6 +845,14 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildActionButtons(bool isDark) {
+    // Navigation mode does not offer to begin a recording — that is what
+    // Tracker mode is for. A recording already under way keeps its controls in
+    // both modes, though: a trip that could not be stopped from the mode the
+    // driver happens to be looking at would be a trap.
+    if (_mode == HomeMode.navigation && !_tracking && !_starting) {
+      return const SizedBox.shrink();
+    }
+
     if (!_tracking && !_starting) {
       return Row(
         mainAxisAlignment: MainAxisAlignment.end,
@@ -835,66 +920,112 @@ class _HomeScreenState extends State<HomeScreen>
         : '${_formatWholeNumber(currentPoint.accuracy, fallback: '0')} m';
     final safeAltitudeText = currentPoint == null ? '—' : '$safeAltitude m';
 
+    final modeLocked = _tracking || _starting || _stopping;
+
     return Scaffold(
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: HomeMap(
-                mapController: _mapController,
-                rawSegments: _rawSegments,
-                filteredSegments: _filteredSegments,
-                currentPoint: currentPoint,
-                initialLocation: _currentLocation,
-                isTracking: _tracking,
-                accuracy: safeAccuracy,
-                markerBearing: _orientation.markerBearing,
-                onUserMovedMap: _onUserMovedMap,
+      // Everything floating over the map takes its colours from what the map
+      // is drawing. Wrapping the whole stack rather than each control means
+      // switching to Satellite in Settings re-tints all of them at once, and
+      // no widget below here has to know a tile URL exists.
+      body: MapContrastScope(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: HomeMap(
+                  mapController: _mapController,
+                  rawSegments: _rawSegments,
+                  filteredSegments: _filteredSegments,
+                  currentPoint: currentPoint,
+                  initialLocation: _currentLocation,
+                  isTracking: _tracking,
+                  accuracy: safeAccuracy,
+                  markerBearing: _orientation.markerBearing,
+                  onUserMovedMap: _onUserMovedMap,
+                  onMapReady: () {
+                    if (mounted) setState(() => _mapReady = true);
+                  },
+                ),
               ),
             ),
-          ),
-          Positioned(
-            top: 50,
-            right: 16,
-            child: CompassWidget(
-              heading: _heading,
-              isFollowing: _orientation.isFollowing,
-              onTap: _recenterOnVehicle,
-            ),
-          ),
-          // Anchored above the nav bar. The column is bottom-aligned and sized
-          // to its children, so the card grows upward as it expands and the
-          // action buttons ride along with a constant gap.
-          Positioned(
-            bottom: bottomInset,
-            left: AppSpacing.screenTight,
-            right: AppSpacing.screenTight,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildActionButtons(isDark),
-                const SizedBox(height: AppSpacing.buttonCardGap),
-                HomeBottomCard(
-                  isDark: isDark,
-                  status: _statusMessage,
-                  isPaused: _paused,
-                  gpsAccuracy: safeGpsAccuracy,
-                  altitude: safeAltitudeText,
-                  coordinates: safeCoordinates,
-                  currentSpeed: safeSpeed,
-                  tripDuration: _tracking && _tripStartTime != null
-                      ? DateTime.now().difference(_tripStartTime!)
-                      : Duration.zero,
-                  tripDistance: _filteredPolyline.length >= 2
-                      ? _calculateDistance(_filteredPolyline)
-                      : 0.0,
-                  bearing: safeBearing,
+            // The compass dial has moved to its own tab. What the map needs is
+            // a recentre control, and one glyph could not honestly mean both
+            // "which way is north" and "put the camera back on my vehicle".
+            Positioned(
+              top: 50,
+              right: 16,
+              child: MapFloatButton(
+                icon: Icon(
+                  _orientation.isFollowing
+                      ? Icons.my_location_rounded
+                      : Icons.location_searching_rounded,
                 ),
-              ],
+                tooltip: 'Recentre',
+                semanticLabel: _orientation.isFollowing
+                    ? 'Map is following your vehicle'
+                    : 'Recentre map on your vehicle',
+                selected: _orientation.isFollowing,
+                onPressed: _recenterOnVehicle,
+              ),
             ),
-          ),
-        ],
+            // Both selectors in one column: what the map is for, then how the
+            // user is travelling. Right-bounded so four scaled-up travel labels
+            // cannot run under the recentre button on a narrow phone.
+            Positioned(
+              top: 50,
+              left: 16,
+              right: 16 + AppSpacing.floatButtonSize + AppSpacing.tight,
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HomeModeSelector(mode: _mode, onChanged: _setMode),
+                    const SizedBox(height: AppSpacing.tight),
+                    TravelModeSelector(
+                      mode: _travel.current,
+                      onChanged: _setTravelMode,
+                      enabled: !modeLocked,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // Anchored above the nav bar. The column is bottom-aligned and sized
+            // to its children, so the card grows upward as it expands and the
+            // action buttons ride along with a constant gap.
+            Positioned(
+              bottom: bottomInset,
+              left: AppSpacing.screenTight,
+              right: AppSpacing.screenTight,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildActionButtons(isDark),
+                  const SizedBox(height: AppSpacing.buttonCardGap),
+                  HomeBottomCard(
+                    isDark: isDark,
+                    status: _statusMessage,
+                    isPaused: _paused,
+                    gpsAccuracy: safeGpsAccuracy,
+                    altitude: safeAltitudeText,
+                    coordinates: safeCoordinates,
+                    currentSpeed: safeSpeed,
+                    tripDuration: _tracking && _tripStartTime != null
+                        ? DateTime.now().difference(_tripStartTime!)
+                        : Duration.zero,
+                    tripDistance: _filteredPolyline.length >= 2
+                        ? _calculateDistance(_filteredPolyline)
+                        : 0.0,
+                    bearing: safeBearing,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/database/database_constants.dart';
 
 class Trip {
@@ -90,6 +91,21 @@ class Trip {
   /// Free-form user note. Null when never written.
   final String? notes;
 
+  /// How the user was travelling, which is the context the trip's statistics
+  /// were recorded under.
+  ///
+  /// Null on trips recorded before travel modes existed. Deliberately not
+  /// defaulted to [TravelMode.car] here: "no mode was recorded" and "the user
+  /// chose Car" are different facts, and only the presentation layer should
+  /// blur them. Use [resolvedTravelMode] where a mode is required.
+  final TravelMode? travelMode;
+
+  /// The mode to show for this trip.
+  ///
+  /// Falls back to car, which is correct rather than convenient: before this
+  /// column existed the app recorded nothing but drives.
+  TravelMode get resolvedTravelMode => travelMode ?? TravelMode.car;
+
   const Trip({
     this.id,
     required this.name,
@@ -123,6 +139,7 @@ class Trip {
 
     this.isFavorite = false,
     this.notes,
+    this.travelMode,
   });
 
   Map<String, dynamic> toMap() {
@@ -151,6 +168,7 @@ class Trip {
       DatabaseConstants.tripObservedPointCount: observedPointCount,
       DatabaseConstants.tripIsFavorite: isFavorite ? 1 : 0,
       DatabaseConstants.tripNotes: notes,
+      DatabaseConstants.tripTravelMode: travelMode?.name,
     };
   }
 
@@ -192,11 +210,15 @@ class Trip {
       minElevation: _toDouble(map[DatabaseConstants.tripMinElevation]),
       pointCount: map[DatabaseConstants.tripPointCount] as int?,
       // Null on rows written before the v8 migration.
-      observedPointCount:
-          map[DatabaseConstants.tripObservedPointCount] as int?,
+      observedPointCount: map[DatabaseConstants.tripObservedPointCount] as int?,
       // Rows written before the v4 migration have no value for these.
       isFavorite: (map[DatabaseConstants.tripIsFavorite] as int? ?? 0) == 1,
       notes: map[DatabaseConstants.tripNotes] as String?,
+      // Null on rows written before the v9 migration, and null again if a
+      // future release removes a mode this build no longer knows.
+      travelMode: TravelMode.tryFromName(
+        map[DatabaseConstants.tripTravelMode] as String?,
+      ),
     );
   }
 
@@ -232,6 +254,8 @@ class Trip {
     int? observedPointCount,
     bool? isFavorite,
     String? notes,
+    TravelMode? travelMode,
+
     /// Clears the note, since a null [notes] means "leave unchanged".
     bool clearNotes = false,
   }) {
@@ -260,6 +284,7 @@ class Trip {
       observedPointCount: observedPointCount ?? this.observedPointCount,
       isFavorite: isFavorite ?? this.isFavorite,
       notes: clearNotes ? null : (notes ?? this.notes),
+      travelMode: travelMode ?? this.travelMode,
     );
   }
 }

@@ -4,6 +4,7 @@ import '../tokens/colors.dart';
 import '../tokens/spacing.dart';
 import '../tokens/radii.dart';
 import '../tokens/motion.dart';
+import '../map_contrast.dart';
 
 /// A map-specific floating button built on SpringIconButton principles.
 class MapFloatButton extends StatefulWidget {
@@ -79,7 +80,8 @@ class MapFloatButton extends StatefulWidget {
   State<MapFloatButton> createState() => _MapFloatButtonState();
 }
 
-class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProviderStateMixin {
+class _MapFloatButtonState extends State<MapFloatButton>
+    with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
 
@@ -128,7 +130,10 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: AppMotion.pressScale);
+    final springSim = pressSpec.simulation(
+      from: _controller.value,
+      to: AppMotion.pressScale,
+    );
     _controller.animateWith(springSim);
   }
 
@@ -157,21 +162,22 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.of(context).disableAnimations;
 
+    // Present only when this button floats over a map. Away from one it stays
+    // null and the button keeps its original theme-driven treatment.
+    final palette = MapControlPalette.maybeOf(context);
+
     final buttonSize = widget.size ?? AppSpacing.floatButtonSize;
     final iconSize = widget.iconSize ?? AppSpacing.iconMd;
 
-    final bgColor = _resolveBackgroundColor(colors, isDark);
-    final fgColor = _resolveForegroundColor(colors, isDark);
-    final shadowColor = _resolveShadowColor(colors);
+    final bgColor = _resolveBackgroundColor(colors, isDark, palette);
+    final fgColor = _resolveForegroundColor(colors, isDark, palette);
+    final shadowColor = _resolveShadowColor(colors, palette);
 
     final child = AnimatedBuilder(
       animation: reduceMotion ? _dummyListenable : _controller,
       builder: (context, child) {
         final scale = reduceMotion ? 1.0 : _scaleAnimation.value;
-        return Transform.scale(
-          scale: scale,
-          child: child,
-        );
+        return Transform.scale(scale: scale, child: child);
       },
       child: _MapFloatButtonContent(
         icon: widget.icon,
@@ -192,7 +198,9 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
         onTapCancel: widget.enabled ? _handleTapCancel : null,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
-          duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 100),
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 100),
           curve: Curves.easeOut,
           width: buttonSize,
           height: buttonSize,
@@ -201,7 +209,8 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
                 ? bgColor
                 : bgColor.withValues(alpha: AppMotion.disabledOpacity),
             borderRadius: AppRadii.floatButtonBR,
-            boxShadow: widget.enabled && widget.showShadow && shadowColor != null
+            boxShadow:
+                widget.enabled && widget.showShadow && shadowColor != null
                 ? [
                     BoxShadow(
                       color: shadowColor.withValues(alpha: 0.3),
@@ -215,21 +224,21 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
                     ),
                   ]
                 : widget.showShadow
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.05),
-                          blurRadius: 4,
-                          offset: const Offset(0, 1),
-                        ),
-                      ]
-                    : null,
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.1),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
             border: Border.all(
-              color: _resolveBorderColor(colors, isDark),
+              color: _resolveBorderColor(colors, isDark, palette),
               width: 1,
             ),
           ),
@@ -240,19 +249,29 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
     );
 
     if (widget.tooltip != null) {
-      button = Tooltip(
-        message: widget.tooltip!,
-        child: button,
-      );
+      button = Tooltip(message: widget.tooltip!, child: button);
     }
 
     return button;
   }
 
-  Color _resolveBackgroundColor(AppColorsData colors, bool isDark) {
+  Color _resolveBackgroundColor(
+    AppColorsData colors,
+    bool isDark,
+    MapControlPalette? palette,
+  ) {
     if (widget.backgroundColor != null) return widget.backgroundColor!;
-    if ((widget.selected || widget.isActive) && widget.selectedBackgroundColor != null) {
+    if ((widget.selected || widget.isActive) &&
+        widget.selectedBackgroundColor != null) {
       return widget.selectedBackgroundColor!;
+    }
+    // Over a map, what is behind the button decides how it paints — a
+    // translucent black wash is invisible against a night map and illegible
+    // against satellite imagery.
+    if (palette != null && widget.materialWeight == null) {
+      return widget.selected || widget.isActive
+          ? palette.selectedBackground
+          : palette.background;
     }
     if (widget.materialWeight != null) {
       final resolved = AppBlur.resolve(context, widget.materialWeight!);
@@ -270,10 +289,21 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
         : Colors.black.withValues(alpha: resolved.surfaceAlpha);
   }
 
-  Color _resolveForegroundColor(AppColorsData colors, bool isDark) {
+  Color _resolveForegroundColor(
+    AppColorsData colors,
+    bool isDark,
+    MapControlPalette? palette,
+  ) {
     if (widget.foregroundColor != null) return widget.foregroundColor!;
-    if ((widget.selected || widget.isActive) && widget.selectedForegroundColor != null) {
+    if ((widget.selected || widget.isActive) &&
+        widget.selectedForegroundColor != null) {
       return widget.selectedForegroundColor!;
+    }
+    if (palette != null) {
+      if (!widget.enabled) return palette.disabledForeground;
+      return widget.selected || widget.isActive
+          ? palette.selectedForeground
+          : palette.foreground;
     }
     if (widget.selected || widget.isActive) {
       return colors.brand;
@@ -281,14 +311,20 @@ class _MapFloatButtonState extends State<MapFloatButton> with SingleTickerProvid
     return colors.textPrimary;
   }
 
-  Color? _resolveShadowColor(AppColorsData colors) {
+  Color? _resolveShadowColor(AppColorsData colors, MapControlPalette? palette) {
+    if (palette != null) return palette.shadow;
     if (widget.selected || widget.isActive) {
       return colors.brand;
     }
     return null;
   }
 
-  Color _resolveBorderColor(AppColorsData colors, bool isDark) {
+  Color _resolveBorderColor(
+    AppColorsData colors,
+    bool isDark,
+    MapControlPalette? palette,
+  ) {
+    if (palette != null) return palette.border;
     if (widget.selected || widget.isActive) {
       return colors.brand.withValues(alpha: 0.5);
     }
@@ -314,10 +350,7 @@ class _MapFloatButtonContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconTheme(
-      data: IconThemeData(
-        color: fgColor,
-        size: iconSize,
-      ),
+      data: IconThemeData(color: fgColor, size: iconSize),
       child: icon,
     );
   }

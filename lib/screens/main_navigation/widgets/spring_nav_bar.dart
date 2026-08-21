@@ -17,6 +17,7 @@ class SpringNavBar extends StatelessWidget {
 
   static const List<NavigationPage> _pageOrder = [
     NavigationPage.home,
+    NavigationPage.compass,
     NavigationPage.trips,
     NavigationPage.settings,
   ];
@@ -79,14 +80,18 @@ class SpringNavBar extends StatelessWidget {
             ),
           ],
         ),
+        // Equal shares rather than intrinsic widths: with four destinations
+        // the labels no longer fit a narrow phone at their natural size, and
+        // an even split keeps the bar symmetrical as items are added.
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: _pageOrder.map((page) {
             final isSelected = page == currentPage;
-            return SpringNavItem(
-              page: page,
-              isSelected: isSelected,
-              onTap: () => onTap(page),
+            return Expanded(
+              child: SpringNavItem(
+                page: page,
+                isSelected: isSelected,
+                onTap: () => onTap(page),
+              ),
             );
           }).toList(),
         ),

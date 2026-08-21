@@ -10,6 +10,8 @@ import 'package:car_tracker/services/trip/trip_analyzer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/stub_tile_cache.dart';
+
 /// Diagnostic for a trip's duration breakdown.
 ///
 /// Two halves:
@@ -137,12 +139,18 @@ void report({
     final gap = stored[i].timestamp.difference(stored[i - 1].timestamp);
     if (gap > const Duration(seconds: 30)) gaps.add(gap);
   }
-  stdout.writeln('GPS gaps > 30s         : ${gaps.length}'
-      '${gaps.isEmpty ? '' : ' (${gaps.map(hms).join(', ')})'}');
+  stdout.writeln(
+    'GPS gaps > 30s         : ${gaps.length}'
+    '${gaps.isEmpty ? '' : ' (${gaps.map(hms).join(', ')})'}',
+  );
   stdout.writeln('pause events persisted : ${pauseColumn(trip)}');
 }
 
 void main() {
+  // Lets a map actually build: the default provider now draws, and
+  // flutter_map's tile cache asks path_provider for a directory.
+  stubTileCache('duration_diagnostic');
+
   group('reproduction through the real pipeline', () {
     test('continuous, never-paused drive', () {
       // Lifecycle, matching HomeScreen exactly:
@@ -203,9 +211,7 @@ void main() {
       // than after the naming dialog was dismissed.
       report(
         title: 'REPRO: same drive, end captured at the STOP press',
-        trip: trip.copyWith(
-          endTime: start.add(const Duration(seconds: 3600)),
-        ),
+        trip: trip.copyWith(endTime: start.add(const Duration(seconds: 3600))),
         stored: stored,
         rawStream: raw,
       );

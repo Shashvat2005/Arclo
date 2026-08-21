@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
+import 'support/stub_tile_cache.dart';
 import 'support/test_database.dart';
 import 'support/fake_platform_location.dart';
 
@@ -46,6 +47,10 @@ Future<void> settle(WidgetTester tester, {int frames = 12}) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Lets a map actually build: the default provider now draws, and
+  // flutter_map's tile cache asks path_provider for a directory.
+  stubTileCache('map_navigation');
 
   group('the camera convention, measured rather than assumed', () {
     late MapController controller;
@@ -281,6 +286,37 @@ void main() {
       await settle(tester);
     }
 
+    /// The camera Home is actually driving.
+    MapCamera cameraOf(WidgetTester tester) =>
+        tester.widget<HomeMap>(find.byType(HomeMap)).mapController.camera;
+
+    testWidgets('recentring really does move the camera', (tester) async {
+      await pumpHome(tester);
+
+      final start = cameraOf(tester).center;
+
+      await tester.drag(find.byType(FlutterMap), const Offset(-150, -100));
+      await settle(tester);
+
+      final panned = cameraOf(tester).center;
+      expect(panned, isNot(start));
+
+      await tester.tap(find.bySemanticsLabel(RegExp('Recentre map')));
+      await settle(tester);
+
+      // A regression guard with teeth. Home holds its camera calls behind a
+      // "the map has laid out" flag, because MapController.camera throws
+      // before the first frame. If that flag is never set, the screen still
+      // builds, every other test still passes, and recentring and rotation
+      // silently do nothing for good.
+      expect(
+        cameraOf(tester).center.latitude,
+        closeTo(start.latitude, 1e-6),
+        reason: 'the camera never came back, so the readiness guard is stuck',
+      );
+      expect(cameraOf(tester).center.longitude, closeTo(start.longitude, 1e-6));
+    });
+
     testWidgets('Home follows the vehicle until the user drags the map', (
       tester,
     ) async {
@@ -307,7 +343,9 @@ void main() {
       await tester.drag(find.byType(FlutterMap), const Offset(-150, -100));
       await settle(tester);
 
-      await tester.tap(find.byType(CompassWidget));
+      await tester.tap(
+        find.bySemanticsLabel(RegExp('Recentre map on your vehicle')),
+      );
       await settle(tester);
 
       expect(
@@ -321,11 +359,12 @@ void main() {
     ) async {
       await pumpHome(tester);
 
-      expect(find.byType(CompassWidget), findsOneWidget);
+      // The compass dial moved to its own tab in 2C; what remains is a single
+      // recentre control, which announces itself as following while it is.
+      expect(find.byType(CompassWidget), findsNothing);
       expect(
-        find.bySemanticsLabel(RegExp('[Rr]ecentre|[Rr]ecenter')),
-        findsNothing,
-        reason: 'while following there is nothing to recentre',
+        find.bySemanticsLabel(RegExp('Map is following your vehicle')),
+        findsOneWidget,
       );
     });
 
@@ -341,7 +380,9 @@ void main() {
 
       await tester.drag(find.byType(FlutterMap), const Offset(-80, -40));
       await settle(tester);
-      await tester.tap(find.byType(CompassWidget));
+      await tester.tap(
+        find.bySemanticsLabel(RegExp('Recentre map on your vehicle')),
+      );
       await settle(tester);
 
       expect(geolocator.streamRequests, before);

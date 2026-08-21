@@ -31,6 +31,13 @@ class TrackingSettingsService {
   LocationAccuracyMode get cachedAccuracyMode =>
       _accuracyMode ?? LocationAccuracyMode.defaultMode;
 
+  /// Whether both values have actually been read.
+  ///
+  /// Lets a screen tell "the stored value is 2 minutes" apart from "2 minutes
+  /// is the default and nothing has been read yet", so it can show a real
+  /// value immediately instead of an em-dash it does not need.
+  bool get isLoaded => _stopThreshold != null && _accuracyMode != null;
+
   Future<Duration> loadStopThreshold() async {
     final stored = await _read(stopThresholdKey);
     final seconds = int.tryParse(stored ?? '');

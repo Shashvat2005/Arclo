@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:flutter/foundation.dart';
 
 /// What the map is currently oriented by.
@@ -20,6 +21,23 @@ enum OrientationSource {
   manual,
 }
 
+/// What the map is being used for, which changes how a heading is chosen.
+///
+/// Kept here rather than as a boolean on the screen so the precedence rules
+/// stay in one place. A third mode — following a calculated route — is what
+/// this exists to make room for, and it will read the same way: another branch
+/// in [MapOrientationController.source], not another controller.
+enum MapUseMode {
+  /// Recording, or waiting to. The phone heading orients the map when no trip
+  /// is running; a running trip is oriented by its course.
+  tracker,
+
+  /// Driving. Prefers the direction of travel whenever one is known, whether
+  /// or not a trip happens to be recording, and falls back to the phone
+  /// heading at a standstill.
+  navigation,
+}
+
 /// Turns compass headings and GPS courses into one map rotation.
 ///
 /// Two different things feed this and must not be confused:
@@ -37,14 +55,17 @@ enum OrientationSource {
 ///
 /// The precedence, in full:
 ///
-/// | following | trip active | course usable | source   |
-/// |-----------|-------------|---------------|----------|
-/// | no        | —           | —             | manual   |
-/// | yes       | yes         | yes           | movement |
-/// | yes       | yes         | no            | compass¹ |
-/// | yes       | no          | —             | compass¹ |
+/// | following | trip active | mode       | course usable | source   |
+/// |-----------|-------------|------------|---------------|----------|
+/// | no        | —           | —          | —             | manual   |
+/// | yes       | yes         | —          | yes           | movement |
+/// | yes       | yes         | —          | no            | movement²|
+/// | yes       | no          | navigation | yes           | movement |
+/// | yes       | no          | navigation | no            | compass¹ |
+/// | yes       | no          | tracker    | —             | compass¹ |
 ///
 /// ¹ or north, when the phone has never reported a heading.
+/// ² the last course is held; a recording is never oriented by the handset.
 class MapOrientationController extends ChangeNotifier {
   /// [now] exists so bearing staleness can be tested without waiting.
   MapOrientationController({DateTime Function()? now})
@@ -54,6 +75,10 @@ class MapOrientationController extends ChangeNotifier {
 
   /// Below this speed the reported course is noise, so it is ignored (m/s).
   /// ~7 km/h: fast enough that the car is definitely under way.
+  ///
+  /// The car figure, and the default. A pedestrian never reaches it, so the
+  /// travel mode supplies its own through [setTravelMode] — otherwise a walk
+  /// would never orient the map at all.
   static const double minimumBearingSpeed = 2.0;
 
   /// A course older than this is stale — the car may have turned since.
@@ -69,6 +94,8 @@ class MapOrientationController extends ChangeNotifier {
   static const double compassSmoothing = 0.25;
 
   bool _following = true;
+  MapUseMode _useMode = MapUseMode.tracker;
+  TravelMode _travelMode = TravelMode.defaultMode;
 
   double _compassHeading = 0;
   bool _hasCompass = false;
@@ -76,6 +103,39 @@ class MapOrientationController extends ChangeNotifier {
   double? _smoothedBearing;
   DateTime? _bearingAt;
   bool _tracking = false;
+
+  /// What the map is being used for.
+  MapUseMode get useMode => _useMode;
+
+  /// How the user is travelling. Only affects the speed above which a reported
+  /// course is believed; following, the compass and recentring are untouched.
+  TravelMode get travelMode => _travelMode;
+
+  /// The speed a course has to exceed before it is trusted (m/s).
+  double get activeMinimumBearingSpeed =>
+      _travelMode.profile.minimumBearingSpeed;
+
+  /// Switches the travel profile.
+  ///
+  /// Presentation only, like [setUseMode]: it never touches the trip, the
+  /// location stream or the follow state. The last known bearing is kept —
+  /// changing mode does not make the direction the vehicle was pointing
+  /// untrue.
+  void setTravelMode(TravelMode mode) {
+    if (_travelMode == mode) return;
+    _travelMode = mode;
+    notifyListeners();
+  }
+
+  /// Switches between the tracker and navigation policies.
+  ///
+  /// Presentation only: it never touches the trip, the location stream or the
+  /// follow state, so changing mode mid-drive cannot disturb a recording.
+  void setUseMode(MapUseMode mode) {
+    if (_useMode == mode) return;
+    _useMode = mode;
+    notifyListeners();
+  }
 
   /// Whether the camera is tied to the vehicle.
   ///
@@ -119,6 +179,14 @@ class MapOrientationController extends ChangeNotifier {
           : OrientationSource.movement;
     }
 
+    // Navigation without a recording: the direction of travel still wins while
+    // the vehicle is actually moving, and only a stale course hands the map
+    // back to the phone. Staleness is enforced here, unlike during a
+    // recording, because nothing else guarantees a course is still current.
+    if (_useMode == MapUseMode.navigation && _isBearingUsable) {
+      return OrientationSource.movement;
+    }
+
     if (_hasCompass) return OrientationSource.compass;
     return OrientationSource.north;
   }
@@ -140,8 +208,7 @@ class MapOrientationController extends ChangeNotifier {
   /// the package, a rotation of +90 puts north at the right of the screen,
   /// which means the bearing shown at the top is the negation of the rotation.
   /// So to put [headingUp] at the top, rotate by its negative.
-  double? get mapRotation =>
-      _following ? normalizeDegrees(-headingUp) : null;
+  double? get mapRotation => _following ? normalizeDegrees(-headingUp) : null;
 
   /// The car marker's rotation, in degrees clockwise from map north.
   ///
@@ -156,8 +223,13 @@ class MapOrientationController extends ChangeNotifier {
   /// While a trip is running this is the course over ground, held through a
   /// stop rather than dropped, so a car waiting at a light keeps pointing the
   /// way it was going. Otherwise it is where the phone is pointing.
-  double? get markerBearing =>
-      _tracking ? _smoothedBearing : (_hasCompass ? _compassHeading : null);
+  double? get markerBearing {
+    if (_tracking) return _smoothedBearing;
+    if (_useMode == MapUseMode.navigation && _isBearingUsable) {
+      return _smoothedBearing;
+    }
+    return _hasCompass ? _compassHeading : null;
+  }
 
   /// Ties the camera back to the vehicle.
   ///
@@ -205,7 +277,7 @@ class MapOrientationController extends ChangeNotifier {
 
   /// Feeds a GPS fix's course and speed.
   ///
-  /// A course is only taken seriously above [minimumBearingSpeed]; Core
+  /// A course is only taken seriously above [activeMinimumBearingSpeed]; Core
   /// Location reports a negative course when it has none. Below that the last
   /// good bearing is held rather than replaced, so a car waiting at a light
   /// keeps pointing the way it was going instead of spinning.
@@ -215,7 +287,7 @@ class MapOrientationController extends ChangeNotifier {
     required DateTime at,
   }) {
     if (!bearingDegrees.isFinite || bearingDegrees < 0) return;
-    if (!speed.isFinite || speed < minimumBearingSpeed) return;
+    if (!speed.isFinite || speed < activeMinimumBearingSpeed) return;
 
     final incoming = normalizeDegrees(bearingDegrees);
     final previous = _smoothedBearing;

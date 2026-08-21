@@ -14,6 +14,7 @@ class CompassWidget extends StatefulWidget {
     required this.heading,
     this.size = 64,
     this.isFollowing = true,
+    this.showReadout = true,
     this.onTap,
   });
 
@@ -23,6 +24,10 @@ class CompassWidget extends StatefulWidget {
   /// Whether the camera is currently on the vehicle. Only affects the label:
   /// the dial itself reads the same either way, because it is a compass first.
   final bool isFollowing;
+
+  /// The small degree figure inside the dial. Turned off where the host shows
+  /// the heading at a larger size, so the same number is not printed twice.
+  final bool showReadout;
 
   final VoidCallback? onTap;
 
@@ -84,10 +89,8 @@ class _CompassWidgetState extends State<CompassWidget> {
             tween: Tween<double>(end: _dialAngle),
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
-            builder: (context, value, child) => Transform.rotate(
-              angle: value * math.pi / 180,
-              child: child,
-            ),
+            builder: (context, value, child) =>
+                Transform.rotate(angle: value * math.pi / 180, child: child),
             child: _CompassDial(
               size: size,
               tickColor: tickColor,
@@ -106,18 +109,19 @@ class _CompassWidgetState extends State<CompassWidget> {
           ),
 
           // Fixed heading readout.
-          Transform.translate(
-            offset: Offset(0, size * 0.16),
-            child: Text(
-              '${widget.heading.round()}°',
-              style: TextStyle(
-                fontSize: size * 0.115,
-                height: 1,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white70 : Colors.black54,
+          if (widget.showReadout)
+            Transform.translate(
+              offset: Offset(0, size * 0.16),
+              child: Text(
+                '${widget.heading.round()}°',
+                style: TextStyle(
+                  fontSize: size * 0.115,
+                  height: 1,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white70 : Colors.black54,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

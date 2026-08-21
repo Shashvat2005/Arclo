@@ -1,4 +1,5 @@
 import 'package:car_tracker/core/location/accuracy_mode.dart';
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
@@ -7,11 +8,15 @@ import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
+import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:flutter/material.dart';
 
 /// Settings that change how a trip is recorded.
 class TrackingSection extends StatefulWidget {
-  const TrackingSection({super.key});
+  const TrackingSection({super.key, this.travel});
+
+  /// Overridable for tests; production uses the singleton.
+  final TravelModeService? travel;
 
   @override
   State<TrackingSection> createState() => _TrackingSectionState();
@@ -20,9 +25,18 @@ class TrackingSection extends StatefulWidget {
 class _TrackingSectionState extends State<TrackingSection> {
   final _settings = TrackingSettingsService.instance;
 
+  TravelModeService get _travel => widget.travel ?? TravelModeService.instance;
+
   late Duration _threshold = _settings.cachedStopThreshold;
   late LocationAccuracyMode _accuracy = _settings.cachedAccuracyMode;
-  bool _loading = true;
+
+  /// Only true when the values on screen would be placeholders.
+  ///
+  /// The services cache what they have read, and Home warms them at launch,
+  /// so by the time Settings is opened the answers are usually already here.
+  /// Starting at `true` regardless meant showing an em-dash and a dead row
+  /// for a frame while re-reading something already known.
+  late bool _loading = !(_settings.isLoaded && _travel.isLoaded);
 
   @override
   void initState() {
@@ -31,6 +45,7 @@ class _TrackingSectionState extends State<TrackingSection> {
   }
 
   Future<void> _load() async {
+    if (!_travel.isLoaded) await _travel.load();
     final threshold = await _settings.loadStopThreshold();
     final accuracy = await _settings.loadAccuracyMode();
 
@@ -72,11 +87,48 @@ class _TrackingSectionState extends State<TrackingSection> {
     setState(() => _accuracy = chosen);
   }
 
+  Future<void> _editDefaultTravelMode() async {
+    final chosen = await showModalBottomSheet<TravelMode>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.35),
+      isScrollControlled: true,
+      builder: (_) => _TravelModeSheet(selected: _travel.defaultMode),
+    );
+
+    if (chosen == null || !mounted) return;
+
+    await _travel.setDefaultMode(chosen);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// Says what this setting is for, and what it is not.
+  ///
+  /// There is one control for travel mode on Home and one here, and they are
+  /// not the same control: this is the mode a new session starts in, Home is
+  /// the mode right now. Saying so is cheaper than letting the user discover
+  /// it by finding them disagreeing.
+  String get _defaultModeSubtitle {
+    if (_travel.isOverridden) {
+      return 'New sessions start here. Right now Home is set to '
+          '${_travel.current.label}.';
+    }
+    return 'The mode a new session starts in. Change it for one trip on Home.';
+  }
+
   @override
   Widget build(BuildContext context) {
     return SettingsSection(
       title: 'Tracking',
       children: [
+        SettingsTile(
+          icon: _travel.defaultMode.icon,
+          title: 'Default Travel Mode',
+          subtitle: _defaultModeSubtitle,
+          trailing: _Value(text: _loading ? '—' : _travel.defaultMode.label),
+          onTap: _loading ? null : _editDefaultTravelMode,
+        ),
         // One control, so the row and its slider stay in a single Column
         // rather than being split by a divider.
         Column(
@@ -118,6 +170,167 @@ class _TrackingSectionState extends State<TrackingSection> {
           onTap: _loading ? null : _editAccuracy,
         ),
       ],
+    );
+  }
+}
+
+/// The default travel mode picker.
+class _TravelModeSheet extends StatelessWidget {
+  const _TravelModeSheet({required this.selected});
+
+  final TravelMode selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return TranslucentSurface(
+      material: TranslucentMaterial.thick,
+      borderRadius: AppRadii.sheetBR,
+      child: Container(
+        color: colors.surfaceOverlay.withValues(alpha: 0.92),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(
+                      top: AppSpacing.buttonCardGap,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.borderStrong,
+                      borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                    AppSpacing.tight,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          'Default Travel Mode',
+                          style: AppTypography.headlineMedium.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Sets the GPS filtering and stop detection a new trip '
+                        'starts with. Home can change it for a single trip.',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                for (final mode in TravelMode.values)
+                  _TravelModeRow(
+                    mode: mode,
+                    isSelected: mode == selected,
+                    onTap: () => Navigator.pop(context, mode),
+                  ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TravelModeRow extends StatelessWidget {
+  const _TravelModeRow({
+    required this.mode,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final TravelMode mode;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      inMutuallyExclusiveGroup: true,
+      label: mode.semanticLabel(isSelected: isSelected),
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.buttonCardGap,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    mode.icon,
+                    size: AppSpacing.iconMd,
+                    color: isSelected ? colors.brand : colors.textSecondary,
+                  ),
+                  const SizedBox(width: AppSpacing.buttonCardGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          mode.label,
+                          style: AppTypography.labelLarge.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          mode.description,
+                          style: AppTypography.bodySmall.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isSelected) ...[
+                    const SizedBox(width: AppSpacing.buttonCardGap),
+                    Icon(
+                      Icons.check_rounded,
+                      size: AppSpacing.iconSm,
+                      color: colors.brand,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -212,9 +425,22 @@ class _Value extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          text,
-          style: AppTypography.labelMedium.copyWith(color: colors.textPrimary),
+        // Bounded and ellipsised. Unconstrained, a value like "Navigation" is
+        // 262pt wide at 2.0x text scale — wider than the row has left once the
+        // icon and the title are placed, which squeezed the title to zero and
+        // overflowed by 24pt. It went unnoticed because the section could
+        // never reach its loaded state in a widget test, so no test ever saw a
+        // real value here.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 140),
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.labelMedium.copyWith(
+              color: colors.textPrimary,
+            ),
+          ),
         ),
         if (showChevron) ...[
           const SizedBox(width: AppSpacing.xs),
@@ -265,9 +491,7 @@ class _SheetShell extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: colors.borderStrong,
-                      borderRadius: BorderRadius.circular(
-                        AppRadii.sheetHandle,
-                      ),
+                      borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
                     ),
                   ),
                 ),

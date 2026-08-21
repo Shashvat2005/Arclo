@@ -7,6 +7,8 @@ import 'package:car_tracker/database/tables/stops_table.dart';
 import 'package:car_tracker/database/tables/trips_table.dart';
 import 'package:car_tracker/database/tables/vehicles_table.dart';
 import 'package:car_tracker/models/metric_definition.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/screens/trip_details/widgets/metric_info.dart';
 import 'package:car_tracker/screens/trip_history/widgets/trip_summary_card.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:flutter/material.dart';
@@ -285,6 +287,146 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('the info button is its own control, not part of the icon', () {
+    /// The five supporting stats and the icon each one leads with.
+    const statIcons = <String, IconData>{
+      'Distance': Icons.route_outlined,
+      'Total Time': Icons.schedule_outlined,
+      'Moving': Icons.navigation_outlined,
+      'Avg Speed': Icons.trending_up_rounded,
+      'Max Speed': Icons.speed_rounded,
+    };
+
+    /// The tile, its metric icon and its ⓘ, as painted.
+    ///
+    /// The ⓘ is located through the metric icon's own row rather than by
+    /// index, so the test cannot quietly start measuring a different stat's
+    /// glyph if the card is ever reordered.
+    ({Rect tile, Rect icon, Rect info}) partsOf(
+      WidgetTester tester,
+      IconData metricIcon,
+    ) {
+      final iconFinder = find.byIcon(metricIcon);
+      final row = find
+          .ancestor(of: iconFinder, matching: find.byType(Row))
+          .first;
+
+      return (
+        tile: tester.getRect(
+          find
+              .ancestor(of: iconFinder, matching: find.byType(MetricInfoTarget))
+              .first,
+        ),
+        icon: tester.getRect(iconFinder),
+        info: tester.getRect(
+          find.descendant(
+            of: row,
+            matching: find.byIcon(Icons.info_outline_rounded),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('every metric leads with its icon and trails with its ⓘ', (
+      tester,
+    ) async {
+      await pump(tester, [trip(), trip()]);
+
+      for (final entry in statIcons.entries) {
+        final parts = partsOf(tester, entry.value);
+
+        expect(
+          parts.icon.left - parts.tile.left,
+          lessThanOrEqualTo(1),
+          reason: '${entry.key}: the metric icon should lead the tile',
+        );
+        expect(
+          parts.tile.right - parts.info.right,
+          lessThanOrEqualTo(1),
+          reason: '${entry.key}: the ⓘ should trail the tile',
+        );
+        expect(
+          parts.icon.center.dx,
+          lessThan(parts.tile.center.dx),
+          reason: '${entry.key}: the icon belongs on the leading half',
+        );
+        expect(
+          parts.info.center.dx,
+          greaterThan(parts.tile.center.dx),
+          reason: '${entry.key}: the ⓘ belongs on the trailing half',
+        );
+      }
+    });
+
+    testWidgets('the ⓘ never sits against the metric icon', (tester) async {
+      await pump(tester, [trip(), trip()]);
+
+      for (final entry in statIcons.entries) {
+        final parts = partsOf(tester, entry.value);
+
+        expect(
+          parts.icon.overlaps(parts.info),
+          isFalse,
+          reason: '${entry.key}: the two glyphs overlap',
+        );
+        expect(
+          parts.info.left - parts.icon.right,
+          greaterThanOrEqualTo(AppSpacing.tight),
+          reason: '${entry.key}: the two glyphs read as one two-part icon',
+        );
+      }
+    });
+
+    for (final width in [320.0, 375.0, 430.0]) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        testWidgets('they stay apart at ${width.toInt()}pt and ${scale}x', (
+          tester,
+        ) async {
+          await pump(tester, [trip(), trip()], width: width, scale: scale);
+
+          for (final entry in statIcons.entries) {
+            final parts = partsOf(tester, entry.value);
+
+            expect(
+              parts.info.left - parts.icon.right,
+              greaterThanOrEqualTo(AppSpacing.tight),
+              reason: entry.key,
+            );
+            expect(
+              parts.info.right,
+              lessThanOrEqualTo(parts.tile.right + 1),
+              reason: '${entry.key}: the ⓘ has been pushed out of its tile',
+            );
+          }
+
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    testWidgets('the whole tile is still what opens the definition', (
+      tester,
+    ) async {
+      await pump(tester, [trip(), trip()]);
+
+      // Tapping the value, nowhere near the ⓘ, still works: the affordance
+      // marks the tile rather than shrinking the target down to itself.
+      await tester.tap(find.text('Distance'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(MetricDefinitions.of(MetricId.historyTotalDistance).title),
+        findsWidgets,
+      );
+    });
+
+    testWidgets('all six ⓘ affordances are still there', (tester) async {
+      await pump(tester, [trip(), trip()]);
+
+      expect(find.byIcon(Icons.info_outline_rounded), findsNWidgets(6));
     });
   });
 

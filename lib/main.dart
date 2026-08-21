@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/design/app_theme.dart';
+import 'package:car_tracker/services/map_settings_service.dart';
+import 'package:car_tracker/services/offline_map_service.dart';
+import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/landing/landing.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +14,21 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await DatabaseHelper.instance.database;
+
+  // Loaded before the first frame so the first map draws the provider the user
+  // chose rather than flashing an unconfigured one.
+  await MapSettingsService.instance.load();
+
+  // The offline registry, so a map imported last week is available on the
+  // first frame. Deliberately after the database and deliberately not awaited
+  // by anything in the recording path.
+  await OfflineMapService.instance.load();
+  MapSettingsService.instance.setOfflineMaps(OfflineMapService.instance.maps);
+  unawaited(OfflineMapService.instance.verifyAll());
+
+  // The session starts in the user's default travel mode. Home may move it
+  // for one trip; it is deliberately not persisted back.
+  await TravelModeService.instance.load();
 
   runApp(
     ChangeNotifierProvider(
