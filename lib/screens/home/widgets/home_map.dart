@@ -1,5 +1,6 @@
 import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/screens/shared/app_tile_layer.dart';
+import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
@@ -96,10 +97,16 @@ class HomeMap extends StatelessWidget {
       options: MapOptions(
         initialCenter: center,
         initialZoom: 14,
-        // hasGesture separates the user's own panning from the camera moves
-        // this app makes while following, so following only ends when the
-        // user actually takes hold of the map.
-        onPositionChanged: (_, hasGesture) {
+        onPositionChanged: (camera, hasGesture) {
+          // Which offline archive applies depends on how far in the map is:
+          // a city archive that starts at z10 must not be asked to draw the
+          // whole country. Rounded and de-duplicated inside the service, so
+          // a pinch does not re-resolve the basemap every frame.
+          MapSettingsService.instance.setZoom(camera.zoom);
+
+          // hasGesture separates the user's own panning from the camera moves
+          // this app makes while following, so following only ends when the
+          // user actually takes hold of the map.
           if (hasGesture) onUserMovedMap?.call();
         },
         onMapReady: onMapReady,

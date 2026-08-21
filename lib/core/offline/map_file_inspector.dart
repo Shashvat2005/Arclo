@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:car_tracker/core/offline/geo_bounds.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/vector_schema.dart';
 import 'package:flutter/foundation.dart';
 
 /// What an inspected file turned out to be.
@@ -21,7 +23,9 @@ class MapFileReport {
     this.minZoom,
     this.maxZoom,
     this.tileFormat,
-    this.isVector = false,
+    this.content = TileContent.raster,
+    this.schema = VectorSchema.unknown,
+    this.vectorLayers = const {},
     this.problem,
     this.detail,
   });
@@ -38,7 +42,9 @@ class MapFileReport {
        minZoom = null,
        maxZoom = null,
        tileFormat = null,
-       isVector = false;
+       content = TileContent.raster,
+       schema = VectorSchema.unknown,
+       vectorLayers = const {};
 
   final OfflineMapFormat format;
   final Renderability renderability;
@@ -57,10 +63,16 @@ class MapFileReport {
   /// `png`, `jpg`, `pbf`, …, as the archive declares it.
   final String? tileFormat;
 
-  /// Vector tiles need a style and a vector renderer, neither of which this
-  /// app has. Worth surfacing, because a vector MBTiles is a perfectly good
-  /// file that will simply never draw here.
-  final bool isVector;
+  /// Whether the tiles are pictures or geometry.
+  final TileContent content;
+
+  /// For a vector archive, which schema its layers belong to.
+  final VectorSchema schema;
+
+  /// For a vector archive, the layer names it declares.
+  final Set<String> vectorLayers;
+
+  bool get isVector => content == TileContent.vector;
 
   final MapProblem? problem;
 
@@ -85,25 +97,29 @@ enum MapProblem {
   notAMap,
   corrupt,
   emptyArchive,
-  vectorTilesUnsupported,
+  tileEncodingUnsupported,
   formatNotSupportedYet,
   noGeoreferencing,
-  insufficientStorage;
+  insufficientStorage,
+  deleteFailed;
 
   String get message => switch (this) {
     MapProblem.unreadable => 'That file could not be read.',
     MapProblem.notAMap => 'This file isn’t a map this app can read.',
     MapProblem.corrupt => 'This offline map appears to be damaged.',
     MapProblem.emptyArchive => 'This map archive contains no tiles.',
-    MapProblem.vectorTilesUnsupported =>
-      'This archive holds vector tiles, which need a map style this app '
-          'does not have yet. Raster archives work today.',
+    MapProblem.tileEncodingUnsupported =>
+      'This archive stores its tiles in an image format Flutter cannot '
+          'decode. PNG, JPEG and WebP archives work today.',
     MapProblem.formatNotSupportedYet =>
       'This map format isn’t currently supported.',
     MapProblem.noGeoreferencing =>
       'This image has no geographic referencing, so it cannot be placed on '
           'the map.',
     MapProblem.insufficientStorage => 'Not enough storage to import this map.',
+    MapProblem.deleteFailed =>
+      'This map could not be removed from storage, so it is still taking up '
+          'space. Try again, or restart the app and retry.',
   };
 }
 
@@ -169,6 +185,9 @@ abstract final class MapFileInspector {
   ]; // DSDIMG
   static const int garminSignatureOffset = 0x10;
 
+  /// Mapsforge writes an ASCII magic at the very start of the file.
+  static const String mapsforgeMagic = 'mapsforge binary OSM';
+
   /// ZIP local file header, which is what a KMZ actually is.
   static const List<int> zipMagic = [0x50, 0x4B, 0x03, 0x04];
 
@@ -193,6 +212,12 @@ abstract final class MapFileInspector {
     if (head.isEmpty) return OfflineMapFormat.unknown;
 
     if (_startsWith(head, pmtilesMagic)) return OfflineMapFormat.pmtiles;
+
+    if (_startsWith(head, mapsforgeMagic.codeUnits)) {
+      return OfflineMapFormat.mapsforge;
+    }
+
+    if (_isOsmPbf(head)) return OfflineMapFormat.osmPbf;
 
     if (_startsWith(head, sqliteMagic)) {
       return _isGeoPackage(head)
@@ -310,6 +335,42 @@ abstract final class MapFileInspector {
     }
 
     return matches(garminSignature) || matches(garminDemoSignature);
+  }
+
+  /// Raw OpenStreetMap PBF.
+  ///
+  /// The format opens with a four-byte big-endian length, then a protobuf
+  /// `BlobHeader` whose first field is the ASCII type — `OSMHeader` for the
+  /// first blob of every well-formed file. Both are checked: the length alone
+  /// would match almost anything, and the string alone could appear in any
+  /// file that happened to contain it.
+  ///
+  /// Worth detecting precisely because it is *not* a map. Somebody who
+  /// downloads `india.osm.pbf` has downloaded the raw data a map is built
+  /// from, and deserves to be told that rather than left with a blank screen.
+  static bool _isOsmPbf(Uint8List head) {
+    if (head.length < 16) return false;
+
+    final headerLength = ByteData.sublistView(head).getUint32(0, Endian.big);
+    // Real BlobHeaders are tens of bytes. The spec caps them at 64 KiB.
+    if (headerLength < 8 || headerLength > 64 * 1024) return false;
+
+    const type = 'OSMHeader';
+    final limit = (4 + headerLength).clamp(0, head.length);
+    if (limit < 4 + type.length) return false;
+
+    for (var start = 4; start + type.length <= limit; start++) {
+      var matched = true;
+      for (var i = 0; i < type.length; i++) {
+        if (head[start + i] != type.codeUnitAt(i)) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return true;
+    }
+
+    return false;
   }
 
   /// GeoPackage stamps an application id into the SQLite header.

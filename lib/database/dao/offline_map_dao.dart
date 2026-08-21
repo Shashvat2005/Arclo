@@ -63,6 +63,24 @@ class OfflineMapDao extends Dao {
     );
   }
 
+  /// Records which style a vector archive should be drawn with.
+  ///
+  /// Both are written together, and setting one clears the other: a map is
+  /// drawn with a bundled style or with the user's own, never with a stale
+  /// remnant of whichever was chosen first.
+  Future<void> setStyle(int id, {String? styleId, String? styleJson}) async {
+    final database = await db;
+    await database.update(
+      DatabaseConstants.offlineMapsTable,
+      {
+        DatabaseConstants.offlineMapStyleId: styleId,
+        DatabaseConstants.offlineMapStyleJson: styleJson,
+      },
+      where: '${DatabaseConstants.offlineMapId} = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<void> setStatus(int id, OfflineMapStatus status) async {
     final database = await db;
     await database.update(

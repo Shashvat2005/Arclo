@@ -1,3 +1,6 @@
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/map_style_sheet.dart';
+
 /// Where map tiles come from.
 ///
 /// Everything downstream reads [MapProviderConfig] rather than asking which
@@ -221,6 +224,9 @@ enum MapProviderProblem {
   /// The archive is registered but will not open.
   offlineMapUnreadable,
 
+  /// A vector archive with no style that can draw it.
+  offlineMapNeedsStyle,
+
   /// A custom provider is selected but has no usable tile URL.
   missingTileUrl,
 
@@ -241,6 +247,9 @@ enum MapProviderProblem {
       'This offline map doesn’t cover this area.',
     MapProviderProblem.offlineMapUnreadable =>
       'This offline map could not be opened.',
+    MapProviderProblem.offlineMapNeedsStyle =>
+      'This vector map needs a style before it can be drawn. Choose one in '
+          'Settings › Maps › Offline Maps.',
   };
 }
 
@@ -269,8 +278,8 @@ enum MapSourceMode {
 
   String get description => switch (this) {
     MapSourceMode.automatic =>
-      'Use the online map, and fall back to a downloaded or imported map when '
-          'there is no connection.',
+      'Read an offline map wherever one covers you, and use the online '
+          'provider everywhere else.',
     MapSourceMode.online => 'Only fetch tiles from the online provider.',
     MapSourceMode.offline =>
       'Only use maps stored on this device. Never uses data.',
@@ -288,6 +297,10 @@ enum MapSourceMode {
 
 /// The offline archive a resolution should draw, described without opening it.
 ///
+/// Carries the style for a vector archive, because "which archive" and "how
+/// it should look" are one decision from the map widget's point of view and
+/// two from the service's.
+///
 /// Keeps [MapProviders.resolve] pure: the service decides *which* map applies
 /// at the current location, and hands the answer down as data. The provider
 /// layer never reaches into storage.
@@ -295,6 +308,8 @@ class OfflineMapDescriptor {
   const OfflineMapDescriptor({
     required this.id,
     required this.name,
+    this.content = TileContent.raster,
+    this.style,
     this.minZoom = 1,
     this.maxZoom = 19,
     this.attribution = '',
@@ -304,6 +319,14 @@ class OfflineMapDescriptor {
   final String name;
   final double minZoom;
   final double maxZoom;
+
+  /// Pictures or geometry.
+  final TileContent content;
+
+  /// The style a vector archive is drawn with. Always null for raster, and
+  /// never null for a vector archive that reached this far — an archive with
+  /// no compatible style is not usable and never becomes a descriptor.
+  final MapStyleSheet? style;
 
   /// Whatever the archive's own licence requires, where it declares one.
   final String attribution;
@@ -368,6 +391,8 @@ class MapProviderConfig {
     this.minZoom = 1,
     this.maxZoom = 19,
     this.offlineMapId,
+    this.content = TileContent.raster,
+    this.styleSheet,
   });
 
   /// A config that cannot draw anything, carrying the reason why.
@@ -380,7 +405,9 @@ class MapProviderConfig {
        attribution = '',
        minZoom = 1,
        maxZoom = 19,
-       offlineMapId = null;
+       offlineMapId = null,
+       content = TileContent.raster,
+       styleSheet = null;
 
   final MapProviderKind kind;
 
@@ -405,8 +432,24 @@ class MapProviderConfig {
   /// The archive to read, when [kind] is offline.
   final int? offlineMapId;
 
+  /// Whether the tiles are pictures or geometry.
+  ///
+  /// The one thing that decides which renderer draws this config. Online
+  /// providers are always raster: every provider the app offers serves
+  /// images.
+  final TileContent content;
+
+  /// The style sheet a vector archive is drawn with.
+  ///
+  /// Distinct from [style], which names one of the app's raster looks. A
+  /// vector archive's appearance is a whole document, not a menu choice.
+  final MapStyleSheet? styleSheet;
+
   /// Whether this config draws from a file rather than the network.
   bool get isOffline => kind == MapProviderKind.offline;
+
+  /// Whether drawing this needs the vector renderer rather than a tile layer.
+  bool get isVector => content == TileContent.vector;
 
   /// What the tiles look like under the app's controls.
   ///
@@ -419,9 +462,17 @@ class MapProviderConfig {
   /// so the caller should fall back to the app's own theme.
   MapSurface? get surface {
     if (!isUsable) return null;
-    // Same reasoning as a custom server: an imported archive can be a street
-    // map, a topographic sheet or an aerial mosaic, and the app has no way to
-    // know which. Imagery is the treatment that stays readable over all three.
+
+    // A vector archive is the one offline case where the app knows exactly
+    // what is being drawn, because it chose the colours: the style says
+    // whether the map is light or dark, and the controls can follow it
+    // properly instead of hedging.
+    final sheet = styleSheet;
+    if (sheet != null) return sheet.surface;
+
+    // Same reasoning as a custom server: an imported raster archive can be a
+    // street map, a topographic sheet or an aerial mosaic, and the app has no
+    // way to know which. Imagery is the treatment readable over all three.
     if (kind == MapProviderKind.custom || isOffline) return MapSurface.imagery;
     return style.surface;
   }
@@ -551,6 +602,8 @@ abstract final class MapProviders {
         return MapProviderConfig(
           kind: MapProviderKind.offline,
           name: offlineMap.name,
+          content: offlineMap.content,
+          styleSheet: offlineMap.style,
           // Deliberately empty: an offline config is drawn from a tile source,
           // not fetched from a URL, and a URL here would be a lie that some
           // future caller would try to open.

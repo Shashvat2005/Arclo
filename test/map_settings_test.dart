@@ -6,8 +6,13 @@ import 'package:car_tracker/database/dao/offline_map_dao.dart';
 import 'package:car_tracker/models/offline_map.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:car_tracker/services/settings_store.dart';
+import 'package:car_tracker/core/offline/geo_bounds.dart';
+import 'package:car_tracker/core/offline/offline_map_format.dart';
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/vector_schema.dart' as vs;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 
 /// A fresh, database-free service per test, so no test can inherit another's
 /// provider or leave a key behind in the app's own settings.
@@ -45,6 +50,39 @@ Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
     await tester.pump(const Duration(milliseconds: 60));
   }
 }
+
+/// A registered archive, described but never opened.
+OfflineMap archive({
+  required int id,
+  String name = 'Archive',
+  GeoBounds? bounds,
+  int minZoom = 8,
+  int maxZoom = 12,
+  OfflineMapStatus status = OfflineMapStatus.ready,
+  TileContent content = TileContent.raster,
+  vs.VectorSchema schema = vs.VectorSchema.unknown,
+}) {
+  return OfflineMap(
+    id: id,
+    name: name,
+    format: OfflineMapFormat.mbtiles,
+    origin: OfflineMapOrigin.imported,
+    path: '/nowhere/$name.mbtiles',
+    sizeBytes: 1024,
+    createdAt: DateTime(2026, 1, id),
+    bounds: bounds,
+    minZoom: minZoom,
+    maxZoom: maxZoom,
+    status: status,
+    content: content,
+    schema: schema,
+  );
+}
+
+const dubaiBounds = GeoBounds(west: 55.0, south: 24.8, east: 55.6, north: 25.4);
+const uaeBounds = GeoBounds(west: 51.5, south: 22.6, east: 56.4, north: 26.1);
+final inDubai = LatLng(25.2, 55.3);
+final inSalalah = LatLng(17.0, 54.1);
 
 /// Puts the section on MapTiler, which is where the key and style rows live.
 Future<void> selectMapTiler(WidgetTester tester) async {
@@ -299,6 +337,263 @@ void main() {
 
       expect(find.textContaining('super-secret-key'), findsNothing);
       expect(find.textContaining('http'), findsNothing);
+    });
+  });
+
+  group('Automatic chooses between the two', () {
+    setUp(() {
+      settings.setOfflineMaps([
+        archive(id: 1, name: 'Dubai', bounds: dubaiBounds),
+      ]);
+    });
+
+    test('an archive covering here wins outright', () {
+      settings.setLocation(inDubai);
+
+      // Offline-first, not offline-as-a-fallback. The file is already on the
+      // device: waiting for a network request to fail before reading it would
+      // be slower in every case and useless in a tunnel.
+      expect(settings.config.isOffline, isTrue);
+      expect(settings.config.offlineMapId, 1);
+      expect(settings.config.isUsable, isTrue);
+    });
+
+    test('the network still sits behind it', () {
+      settings.setLocation(inDubai);
+
+      expect(settings.offlineHasNetworkFallback, isTrue);
+      expect(settings.onlineConfig.kind, MapProviderKind.openStreetMap);
+    });
+
+    test('outside its coverage the online provider draws', () {
+      settings.setLocation(inSalalah);
+
+      expect(settings.config.isOffline, isFalse);
+      expect(settings.config.kind, MapProviderKind.openStreetMap);
+    });
+
+    test('with neither available, the message is the useful one', () async {
+      // MapTiler with no key cannot draw, and the archive does not reach
+      // Salalah, so there is genuinely no map for this area.
+      await settings.setKind(MapProviderKind.maptiler);
+      settings.setLocation(inSalalah);
+
+      expect(settings.config.isUsable, isFalse);
+      expect(
+        settings.config.problem,
+        MapProviderProblem.outsideOfflineCoverage,
+      );
+    });
+
+    test('a damaged archive is not chosen', () {
+      settings.setOfflineMaps([
+        archive(id: 1, bounds: dubaiBounds, status: OfflineMapStatus.damaged),
+      ]);
+      settings.setLocation(inDubai);
+
+      expect(settings.config.isOffline, isFalse);
+      expect(settings.hasOfflineMaps, isFalse);
+    });
+
+    test('Offline only never falls through to the network', () async {
+      await settings.setSourceMode(MapSourceMode.offline);
+      settings.setLocation(inSalalah);
+
+      expect(settings.offlineHasNetworkFallback, isFalse);
+      expect(settings.config.isUsable, isFalse);
+      expect(
+        settings.config.problem,
+        MapProviderProblem.outsideOfflineCoverage,
+      );
+    });
+
+    test('Online only ignores the archive entirely', () async {
+      await settings.setSourceMode(MapSourceMode.online);
+      settings.setLocation(inDubai);
+
+      expect(settings.config.isOffline, isFalse);
+      expect(settings.offlineHasNetworkFallback, isFalse);
+    });
+
+    test('a pinned map is never swapped for another', () async {
+      settings.setOfflineMaps([
+        archive(id: 1, name: 'Dubai', bounds: dubaiBounds),
+        archive(id: 2, name: 'World'),
+      ]);
+      await settings.setPreferredOfflineMap(1);
+      settings.setLocation(inSalalah);
+
+      // The world map would cover Salalah. Substituting it would put the user
+      // in front of a map they did not choose and cannot tell apart.
+      expect(settings.activeOfflineMap, isNull);
+      expect(settings.config.isOffline, isFalse);
+    });
+
+    test('deleting the pinned map hands the choice back', () async {
+      await settings.setPreferredOfflineMap(1);
+      settings.setOfflineMaps([archive(id: 2, name: 'Other')]);
+
+      expect(settings.preferredOfflineMapId, isNull);
+    });
+  });
+
+  group('zoom decides which archive, and how deep to ask', () {
+    test('a city archive is not asked to draw the whole country', () {
+      settings.setOfflineMaps([
+        archive(
+          id: 1,
+          name: 'City',
+          bounds: dubaiBounds,
+          minZoom: 12,
+          maxZoom: 16,
+        ),
+        archive(id: 2, name: 'Country', minZoom: 4, maxZoom: 9),
+      ]);
+      settings.setLocation(inDubai);
+
+      settings.setZoom(14);
+      expect(settings.activeOfflineMap!.name, 'City');
+
+      // At z6 the city archive holds nothing, and asking it for the country
+      // would be thousands of z12 tiles for one screen.
+      settings.setZoom(6);
+      expect(settings.activeOfflineMap!.name, 'Country');
+    });
+
+    test('a pinch does not re-resolve the basemap', () {
+      var notifications = 0;
+      settings.addListener(() => notifications++);
+
+      settings.setZoom(14.0);
+      settings.setZoom(14.1);
+      settings.setZoom(13.9);
+      settings.setZoom(14.4);
+
+      // All four round to 14. Only the first is a real change.
+      expect(notifications, 1);
+    });
+
+    test('Offline only scales the deepest tile instead of blanking', () async {
+      settings.setOfflineMaps([
+        archive(id: 1, bounds: dubaiBounds, minZoom: 8, maxZoom: 12),
+      ]);
+      settings.setLocation(inDubai);
+      await settings.setSourceMode(MapSourceMode.offline);
+
+      // `maxZoom` would hide the layer past z12 — a blank screen one pinch in.
+      // The native limit tells flutter_map to scale z12 up instead.
+      expect(settings.maxNativeZoom, 12);
+      expect(settings.minNativeZoom, 8);
+    });
+
+    test('Automatic hands the deeper zooms to the network', () {
+      settings.setOfflineMaps([
+        archive(id: 1, bounds: dubaiBounds, minZoom: 8, maxZoom: 12),
+      ]);
+      settings.setLocation(inDubai);
+
+      expect(settings.config.isOffline, isTrue);
+      // OpenStreetMap goes to 19, so zooming past the archive fetches real
+      // tiles rather than stretching one across the screen.
+      expect(settings.maxNativeZoom, 19);
+      expect(settings.minNativeZoom, 0);
+    });
+  });
+
+  group('Automatic understands vector archives too', () {
+    test('a vector archive with a style is chosen like any other', () {
+      settings.setOfflineMaps([
+        archive(
+          id: 1,
+          name: 'Dubai Vector',
+          bounds: dubaiBounds,
+          content: TileContent.vector,
+          schema: vs.VectorSchema.protomaps,
+        ),
+      ]);
+      settings.setLocation(inDubai);
+
+      expect(settings.config.isOffline, isTrue);
+      expect(settings.config.isVector, isTrue);
+      expect(settings.config.styleSheet!.schema, vs.VectorSchema.protomaps);
+    });
+
+    test('the style decides what the controls sit on', () async {
+      settings.setOfflineMaps([
+        archive(
+          id: 1,
+          bounds: dubaiBounds,
+          content: TileContent.vector,
+          schema: vs.VectorSchema.protomaps,
+        ),
+      ]);
+      settings.setLocation(inDubai);
+
+      // A raster archive reports `imagery`, because the app cannot know what
+      // it draws. A vector archive is drawn with colours the app chose, so
+      // the contrast system gets the real answer — and never learns that a
+      // vector renderer exists.
+      expect(settings.config.surface, MapSurface.light);
+    });
+
+    test('a vector archive with no possible style is not chosen', () {
+      settings.setOfflineMaps([
+        archive(
+          id: 1,
+          bounds: dubaiBounds,
+          content: TileContent.vector,
+          // Layers no bundled style knows.
+          schema: vs.VectorSchema.unknown,
+        ),
+      ]);
+      settings.setLocation(inDubai);
+
+      // Geometry with no appearance is not a map yet, and saying "ready"
+      // would be a promise of a blank screen.
+      expect(settings.config.isOffline, isFalse);
+      expect(settings.hasOfflineMaps, isFalse);
+    });
+
+    test('raster is preferred over nothing, vector over nothing, and the '
+        'rule between them is the usual one', () {
+      settings.setOfflineMaps([
+        archive(id: 1, name: 'Wide raster', bounds: uaeBounds),
+        archive(
+          id: 2,
+          name: 'Narrow vector',
+          bounds: dubaiBounds,
+          content: TileContent.vector,
+          schema: vs.VectorSchema.protomaps,
+        ),
+      ]);
+      settings.setLocation(inDubai);
+
+      // Smallest declared area wins, exactly as it did before vector existed.
+      // Renderer never enters the decision.
+      expect(settings.activeOfflineMap!.name, 'Narrow vector');
+    });
+
+    test('standing still does not make the map change under you', () {
+      settings.setOfflineMaps([
+        archive(id: 1, name: 'A', bounds: dubaiBounds),
+        archive(
+          id: 2,
+          name: 'B',
+          bounds: dubaiBounds,
+          content: TileContent.vector,
+          schema: vs.VectorSchema.protomaps,
+        ),
+      ]);
+      settings.setLocation(inDubai);
+      settings.setZoom(14);
+
+      final first = settings.activeOfflineMap!.id;
+
+      // GPS jitter while parked: the location and zoom barely move.
+      for (var i = 0; i < 20; i++) {
+        settings.setZoom(14 + i * 0.01);
+        expect(settings.activeOfflineMap!.id, first);
+      }
     });
   });
 

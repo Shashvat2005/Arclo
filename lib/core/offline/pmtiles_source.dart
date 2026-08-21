@@ -5,6 +5,7 @@ import 'package:car_tracker/core/offline/geo_bounds.dart';
 import 'package:car_tracker/core/offline/map_file_inspector.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
 import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/vector_schema.dart';
 import 'package:pmtiles/pmtiles.dart';
 
 /// A PMTiles archive, read in place.
@@ -24,6 +25,8 @@ class PmTilesSource implements OfflineTileSource {
     required this.maxZoom,
     required this.tileFormat,
     required this.name,
+    required this.content,
+    required this.vectorLayers,
   }) : _archive = archive;
 
   final PmTilesArchive _archive;
@@ -44,7 +47,18 @@ class PmTilesSource implements OfflineTileSource {
   final String name;
 
   @override
+  final TileContent content;
+
+  @override
+  final Set<String> vectorLayers;
+
+  @override
   OfflineMapFormat get format => OfflineMapFormat.pmtiles;
+
+  // Derived rather than stored: the layer names are the evidence, and two
+  // sources of truth for the same answer is how they drift apart.
+  @override
+  VectorSchema get schema => VectorSchema.identify(vectorLayers);
 
   static Future<PmTilesSource> open(String path) async {
     late final PmTilesArchive archive;
@@ -60,17 +74,34 @@ class PmTilesSource implements OfflineTileSource {
 
     try {
       final header = archive.header;
-      final tileFormat = _formatFor(header.tileType);
+      final isVector = header.tileType == TileType.mvt;
+      final tileFormat = isVector ? 'mvt' : _formatFor(header.tileType);
 
-      // mvt is a valid PMTiles archive and unusable here, for the same reason
-      // vector MBTiles is: no style sheet, no vector renderer.
+      // Neither a raster nor MVT: an encoding this app has no path for at
+      // all. `mlt` — MapLibre's newer vector format — lands here, and saying
+      // so beats copying two gigabytes for a blank map.
       if (tileFormat == null) {
-        throw const OfflineMapException(MapProblem.vectorTilesUnsupported);
+        throw OfflineMapException(
+          MapProblem.tileEncodingUnsupported,
+          header.tileType.name,
+        );
+      }
+
+      // A raster the image decoder cannot open is refused for the same reason
+      // and at the same moment. Vector tiles skip the check: their bytes are
+      // geometry and never reach an image decoder.
+      if (!isVector && !drawableTileFormats.contains(tileFormat)) {
+        throw OfflineMapException(
+          MapProblem.tileEncodingUnsupported,
+          tileFormat,
+        );
       }
 
       if (header.minZoom > header.maxZoom) {
         throw const OfflineMapException(MapProblem.corrupt, 'zoom range');
       }
+
+      final metadata = await _metadataOf(archive);
 
       return PmTilesSource._(
         archive: archive,
@@ -78,7 +109,9 @@ class PmTilesSource implements OfflineTileSource {
         minZoom: header.minZoom,
         maxZoom: header.maxZoom,
         tileFormat: tileFormat,
-        name: await _nameOf(archive),
+        name: _nameOf(metadata),
+        content: isVector ? TileContent.vector : TileContent.raster,
+        vectorLayers: isVector ? _vectorLayersOf(metadata) : const {},
       );
     } catch (e) {
       await archive.close();
@@ -102,6 +135,9 @@ class PmTilesSource implements OfflineTileSource {
         minZoom: source.minZoom,
         maxZoom: source.maxZoom,
         tileFormat: source.tileFormat,
+        content: source.content,
+        schema: source.schema,
+        vectorLayers: source.vectorLayers,
       );
     } on OfflineMapException catch (e) {
       return MapFileReport.rejected(
@@ -139,9 +175,12 @@ class PmTilesSource implements OfflineTileSource {
   @override
   bool coversZoom(int zoom) => zoom >= minZoom && zoom <= maxZoom;
 
-  /// The raster formats this app can hand to an image decoder.
+  /// The raster encodings PMTiles can declare.
   ///
-  /// Null for anything else, which currently means `mvt`.
+  /// Null means an encoding with no path at all — `mlt`, or a type this
+  /// reader does not know. AVIF is named rather than dropped so the refusal
+  /// can say which encoding it was; [drawableTileFormats] decides whether it
+  /// will draw. MVT is handled before this is reached.
   static String? _formatFor(TileType type) => switch (type) {
     TileType.png => 'png',
     TileType.jpeg => 'jpg',
@@ -170,15 +209,37 @@ class PmTilesSource implements OfflineTileSource {
     }
   }
 
-  static Future<String> _nameOf(PmTilesArchive archive) async {
+  /// The archive's metadata document, or an empty map.
+  ///
+  /// Optional in the format, so its absence is never an error.
+  static Future<Map<Object?, Object?>> _metadataOf(
+    PmTilesArchive archive,
+  ) async {
     try {
       final metadata = await archive.metadata;
-      if (metadata is Map && metadata['name'] is String) {
-        return (metadata['name'] as String).trim();
-      }
+      return metadata is Map ? metadata : const {};
     } catch (_) {
-      // Metadata is optional; a nameless archive is still a good archive.
+      return const {};
     }
-    return '';
+  }
+
+  static String _nameOf(Map<Object?, Object?> metadata) {
+    final name = metadata['name'];
+    return name is String ? name.trim() : '';
+  }
+
+  /// The layer names a vector archive declares, from `vector_layers`.
+  ///
+  /// The only place a PMTiles archive says what its features are called, and
+  /// so the only way to know which styles could draw it.
+  static Set<String> _vectorLayersOf(Map<Object?, Object?> metadata) {
+    final layers = metadata['vector_layers'];
+    if (layers is! List) return const {};
+
+    return {
+      for (final layer in layers)
+        if (layer is Map && layer['id'] is String)
+          (layer['id'] as String).toLowerCase(),
+    };
   }
 }

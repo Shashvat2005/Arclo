@@ -94,6 +94,24 @@ class GeoBounds {
 
   String get storageValue => '$west,$south,$east,$north';
 
+  /// A short phrase for a list row.
+  ///
+  /// Deliberately geographic rather than a place name. Turning a rectangle
+  /// into "Oman" needs a reverse geocoder, which means sending the user's
+  /// imported map's coverage to a server — exactly what an offline map is
+  /// for avoiding. A latitude and longitude is less friendly and entirely
+  /// true.
+  String get summary {
+    if (span >= GeoBounds.world.span * 0.9) return 'Worldwide';
+
+    final middle = center;
+    final lat = middle.latitude;
+    final lon = middle.longitude;
+
+    return 'Around ${lat.abs().toStringAsFixed(1)}°${lat >= 0 ? 'N' : 'S'}, '
+        '${lon.abs().toStringAsFixed(1)}°${lon >= 0 ? 'E' : 'W'}';
+  }
+
   /// "12.98, 77.59 to 13.05, 77.65", for the details sheet.
   String describe() {
     String coordinate(double lat, double lon) =>

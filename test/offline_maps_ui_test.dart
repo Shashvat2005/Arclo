@@ -38,6 +38,21 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+/// Lets database work started from the UI actually finish.
+///
+/// A widget test's clock never advances real file or database I/O, and each
+/// awaited round-trip needs both real time to run and a pump to deliver its
+/// result — so one of each is not enough for a write followed by a reload.
+Future<void> drainDatabase(WidgetTester tester, {int rounds = 3}) async {
+  for (var i = 0; i < rounds; i++) {
+    await real(
+      tester,
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await settle(tester);
+  }
+}
+
 Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await settle(tester);
@@ -52,6 +67,20 @@ Future<OfflineMap> given(
 }) async {
   return real(tester, () async {
     await writeMbTiles(source(file), name: name, format: format);
+    final map = await service.import(await service.inspect(source(file)));
+    return map!;
+  });
+}
+
+/// An imported vector map, ready before anything is pumped.
+Future<OfflineMap> givenVector(
+  WidgetTester tester,
+  String file, {
+  String name = 'Vector',
+  List<String> layers = const ['earth', 'water', 'roads', 'places'],
+}) async {
+  return real(tester, () async {
+    await writeVectorMbTiles(source(file), name: name, layers: layers);
     final map = await service.import(await service.inspect(source(file)));
     return map!;
   });
@@ -161,9 +190,16 @@ void main() {
       // SettingsSection upper-cases its headings.
       expect(find.text('IMPORTED'), findsOneWidget);
       expect(find.text('Dubai'), findsOneWidget);
-      // findsWidgets, not findsOneWidget: the Import row above also mentions
-      // the format.
-      expect(find.text('MBTiles · 12 KB'), findsOneWidget);
+
+      // Everything needed to judge the map without opening it: what it is,
+      // what it costs, how far in it goes, and roughly where it is.
+      expect(
+        find.text(
+          'MBTiles · Raster · 12 KB · Zoom 8–12 · Around 25.1°N, '
+          '55.3°E',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Available Offline'), findsOneWidget);
     });
 
@@ -203,6 +239,130 @@ void main() {
       await tapAndSettle(tester, find.text('Use This Map'));
 
       expect(settings.preferredOfflineMapId, map.id);
+    });
+
+    testWidgets('and the choice can be handed back to Automatic', (
+      tester,
+    ) async {
+      final map = await given(tester, 'pin.mbtiles', name: 'Pinned');
+      await pumpLibrary(tester);
+
+      await tapAndSettle(tester, find.text('Pinned'));
+      await tapAndSettle(tester, find.text('Use This Map'));
+      expect(settings.preferredOfflineMapId, map.id);
+
+      // Without this row, a user who pinned a map of Dubai would find no map
+      // at all on a drive to Salalah and nothing obvious to undo — a pinned
+      // map is deliberately never swapped for another.
+      await tapAndSettle(tester, find.text('Choose Automatically'));
+      expect(settings.preferredOfflineMapId, isNull);
+    });
+
+    testWidgets('a delete that fails does not claim the space back', (
+      tester,
+    ) async {
+      final map = await given(tester, 'stuck.mbtiles', name: 'Stuck');
+      await pumpLibrary(tester);
+
+      await real(tester, () async {
+        Process.runSync('chmod', ['500', storage.path]);
+      });
+      addTearDown(() => Process.runSync('chmod', ['700', storage.path]));
+
+      await tapAndSettle(tester, find.text('Stuck'));
+      await tapAndSettle(tester, find.text('Delete'));
+      await tapAndSettle(tester, find.widgetWithText(TextButton, 'Delete'));
+
+      // The deletion itself is real file I/O, which a widget test's clock
+      // never advances; the pause lets it actually fail.
+      await real(tester, () => Future<void>.delayed(Duration.zero));
+      await settle(tester);
+
+      // Still listed, still on disk, and the user is told rather than shown a
+      // library that quietly disagrees with their storage screen.
+      expect(service.maps, hasLength(1));
+      expect(File(map.path).existsSync(), isTrue);
+      expect(find.textContaining('could not be removed'), findsOneWidget);
+    });
+
+    testWidgets('a vector map says so, with its schema and style', (
+      tester,
+    ) async {
+      await givenVector(tester, 'city.mbtiles', name: 'City');
+      await pumpLibrary(tester);
+
+      expect(
+        find.textContaining('MBTiles · Vector'),
+        findsOneWidget,
+        reason:
+            'raster and vector fail in different ways and must be told '
+            'apart at a glance',
+      );
+      expect(find.textContaining('Available Offline · Light'), findsOneWidget);
+    });
+
+    testWidgets('a vector map with an unknown schema asks for a style', (
+      tester,
+    ) async {
+      await givenVector(
+        tester,
+        'odd.mbtiles',
+        name: 'Odd',
+        layers: const ['my_roads', 'my_rivers'],
+      );
+      await pumpLibrary(tester);
+
+      // Imported, listed, and honest: not "ready", not "damaged".
+      expect(find.text('Needs a style before it can be drawn'), findsOneWidget);
+    });
+
+    testWidgets('the style picker offers only compatible styles', (
+      tester,
+    ) async {
+      await givenVector(tester, 'styled.mbtiles', name: 'Styled');
+      await pumpLibrary(tester);
+
+      await tapAndSettle(tester, find.text('Styled'));
+      await tapAndSettle(tester, find.text('Map Style'));
+
+      // Protomaps geometry, so the Protomaps styles and nothing else. An
+      // OpenMapTiles style here would draw an empty map with no error.
+      expect(find.text('Map Style'), findsOneWidget);
+      expect(find.text('Light'), findsOneWidget);
+      expect(find.text('Dark'), findsOneWidget);
+      expect(find.textContaining('OpenMapTiles'), findsNothing);
+      expect(find.text('Use my own style…'), findsOneWidget);
+    });
+
+    testWidgets('choosing a style records it against that map', (tester) async {
+      final map = await givenVector(tester, 'pick.mbtiles', name: 'Pick');
+      await pumpLibrary(tester);
+
+      await tapAndSettle(tester, find.text('Pick'));
+      await tapAndSettle(tester, find.text('Map Style'));
+      await tapAndSettle(tester, find.text('Dark'));
+
+      // Two round-trips of real database work — the write, then the reload —
+      // each of which needs real time to run and a pump to deliver.
+      await drainDatabase(tester);
+
+      final updated = service.maps.firstWhere((m) => m.id == map.id);
+      expect(updated.styleId, 'protomaps-dark');
+      expect(updated.style!.surface.name, 'dark');
+    });
+
+    testWidgets('a raster map is offered no style control at all', (
+      tester,
+    ) async {
+      await given(tester, 'raster.mbtiles', name: 'Raster');
+      await pumpLibrary(tester);
+
+      await tapAndSettle(tester, find.text('Raster'));
+
+      // A raster archive carries its own appearance; a style row against one
+      // would be a control that does nothing.
+      expect(find.text('Map Style'), findsNothing);
+      expect(find.text('Raster tiles'), findsOneWidget);
     });
 
     testWidgets('deleting asks first', (tester) async {
@@ -279,20 +439,37 @@ void main() {
       expect(storage.listSync(), isEmpty);
     });
 
-    testWidgets('a vector archive explains itself rather than accusing', (
+    testWidgets('a vector archive is offered with its schema and style', (
       tester,
     ) async {
-      await real(
-        tester,
-        () => writeMbTiles(source('vector.mbtiles'), format: 'pbf'),
-      );
+      // Inverted deliberately: this used to assert that a vector archive was
+      // named and refused, which was the honest answer when the app had no
+      // vector renderer.
+      await real(tester, () => writeVectorMbTiles(source('vector.mbtiles')));
 
       await pumpImport(tester, source('vector.mbtiles'));
 
-      expect(find.text('Not supported'), findsOneWidget);
-      expect(find.textContaining('vector tiles'), findsOneWidget);
-      // Not "damaged": the file is fine and the app is the limitation.
+      expect(find.text('Supported'), findsOneWidget);
+      expect(find.text('Vector'), findsOneWidget);
+      expect(find.text('Protomaps'), findsOneWidget);
       expect(find.textContaining('damaged'), findsNothing);
+    });
+
+    testWidgets('a vector archive with an unknown schema says it needs a '
+        'style', (tester) async {
+      await real(
+        tester,
+        () => writeVectorMbTiles(
+          source('odd.mbtiles'),
+          layers: const ['my_roads', 'my_rivers'],
+        ),
+      );
+
+      await pumpImport(tester, source('odd.mbtiles'));
+
+      // Importable, and honest about what it will and will not do yet.
+      expect(find.text('Custom schema'), findsOneWidget);
+      expect(find.textContaining('style'), findsWidgets);
     });
 
     testWidgets('a GPX is called a track, not a basemap', (tester) async {

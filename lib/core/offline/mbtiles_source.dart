@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:car_tracker/core/offline/geo_bounds.dart';
 import 'package:car_tracker/core/offline/map_file_inspector.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
 import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/vector_schema.dart';
 import 'package:sqflite/sqflite.dart';
 
 /// An MBTiles archive, read in place.
@@ -24,6 +26,8 @@ class MbTilesSource implements OfflineTileSource {
     required this.maxZoom,
     required this.tileFormat,
     required this.name,
+    required this.content,
+    required this.vectorLayers,
   }) : _database = database;
 
   final Database _database;
@@ -44,7 +48,18 @@ class MbTilesSource implements OfflineTileSource {
   final String name;
 
   @override
+  final TileContent content;
+
+  @override
+  final Set<String> vectorLayers;
+
+  @override
   OfflineMapFormat get format => OfflineMapFormat.mbtiles;
+
+  // Derived rather than stored: the layer names are the evidence, and two
+  // sources of truth for the same answer is how they drift apart.
+  @override
+  VectorSchema get schema => VectorSchema.identify(vectorLayers);
 
   /// Opens [path], validating it far enough to know it will actually draw.
   ///
@@ -63,13 +78,17 @@ class MbTilesSource implements OfflineTileSource {
     try {
       final metadata = await _readMetadata(database);
       final tileFormat = (metadata['format'] ?? 'png').toLowerCase();
+      final isVector = _isVectorFormat(tileFormat);
 
-      // Vector tiles are a real MBTiles archive and a perfectly good file.
-      // They are also unusable here: drawing them needs a style sheet and a
-      // vector renderer, and this app has a raster tile layer. Refusing at
-      // import is the honest moment to say so.
-      if (_isVectorFormat(tileFormat)) {
-        throw const OfflineMapException(MapProblem.vectorTilesUnsupported);
+      // A raster the image decoder cannot open — an AVIF pyramid, say — is
+      // refused here, where the user can still go and find another file.
+      // Vector archives skip this: their bytes are geometry, and never reach
+      // an image decoder at all.
+      if (!isVector && !drawableTileFormats.contains(tileFormat)) {
+        throw OfflineMapException(
+          MapProblem.tileEncodingUnsupported,
+          tileFormat,
+        );
       }
 
       final zooms = await _readZoomRange(database, metadata);
@@ -84,6 +103,8 @@ class MbTilesSource implements OfflineTileSource {
         maxZoom: zooms.$2,
         tileFormat: tileFormat,
         name: metadata['name']?.trim() ?? '',
+        content: isVector ? TileContent.vector : TileContent.raster,
+        vectorLayers: isVector ? _readVectorLayers(metadata) : const {},
       );
     } catch (e) {
       await database.close();
@@ -111,6 +132,9 @@ class MbTilesSource implements OfflineTileSource {
         minZoom: source.minZoom,
         maxZoom: source.maxZoom,
         tileFormat: source.tileFormat,
+        content: source.content,
+        schema: source.schema,
+        vectorLayers: source.vectorLayers,
       );
     } on OfflineMapException catch (e) {
       return MapFileReport.rejected(
@@ -126,6 +150,10 @@ class MbTilesSource implements OfflineTileSource {
 
   @override
   Future<Uint8List?> tile(int z, int x, int y) async {
+    // Outside the archive's own range there is nothing to find, and asking
+    // anyway costs an indexed query per tile on every pan.
+    if (!coversZoom(z)) return null;
+
     try {
       final rows = await _database.query(
         'tiles',
@@ -154,8 +182,44 @@ class MbTilesSource implements OfflineTileSource {
   @override
   bool coversZoom(int zoom) => zoom >= minZoom && zoom <= maxZoom;
 
-  static bool _isVectorFormat(String format) =>
-      format == 'pbf' || format == 'mvt' || format == 'application/x-protobuf';
+  /// The `format` values that mean "these tiles are geometry".
+  ///
+  /// `pbf` is what the MBTiles spec and every common toolchain write; `mvt`
+  /// and the protobuf mime type both turn up in archives from other tools.
+  static bool _isVectorFormat(String format) => const {
+    'pbf',
+    'mvt',
+    'application/x-protobuf',
+    'application/vnd.mapbox-vector-tile',
+  }.contains(format);
+
+  /// The layer names a vector archive declares.
+  ///
+  /// The MBTiles spec puts them in a `json` metadata row holding a
+  /// `vector_layers` array — the only place an archive says what its features
+  /// are called, and therefore the only way to know which styles can draw it.
+  /// A malformed or absent row is not an error: it means the schema is
+  /// unknown, and the user will have to supply their own style.
+  static Set<String> _readVectorLayers(Map<String, String> metadata) {
+    final raw = metadata['json'];
+    if (raw == null || raw.isEmpty) return const {};
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+
+      final layers = decoded['vector_layers'];
+      if (layers is! List) return const {};
+
+      return {
+        for (final layer in layers)
+          if (layer is Map && layer['id'] is String)
+            (layer['id'] as String).toLowerCase(),
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
 
   static Future<Map<String, String>> _readMetadata(Database database) async {
     final rows = await database.query('metadata', columns: ['name', 'value']);

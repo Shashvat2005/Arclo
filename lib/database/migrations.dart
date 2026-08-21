@@ -10,42 +10,58 @@ import 'tables/stops_table.dart';
 class DatabaseMigrations {
   DatabaseMigrations._();
 
+  /// Brings [db] from [oldVersion] up to [newVersion].
+  ///
+  /// Both bounds are honoured. sqflite always passes the current version, so
+  /// in production the upper bound never bites — but a migration test that
+  /// wants a database as it stood at v10 has no other way to ask for one, and
+  /// a `run(db, 9, 10)` that silently applied v11 as well would make every
+  /// such test a test of the wrong thing.
   static Future<void> run(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await _migrationV2(db);
+    Future<void> step(int version, Future<void> Function(Database) apply) async {
+      if (oldVersion < version && newVersion >= version) await apply(db);
     }
 
-    if (oldVersion < 3) {
-      await _migrationV3(db);
-    }
+    await step(2, _migrationV2);
+    await step(3, _migrationV3);
+    await step(4, _migrationV4);
+    await step(5, _migrationV5);
+    await step(6, _migrationV6);
+    await step(7, _migrationV7);
+    await step(8, _migrationV8);
+    await step(9, _migrationV9);
+    await step(10, _migrationV10);
+    await step(11, _migrationV11);
+  }
 
-    if (oldVersion < 4) {
-      await _migrationV4(db);
-    }
+  /// Tells raster archives from vector ones.
+  ///
+  /// Three additive columns on the registry plus somewhere to keep a style
+  /// the user supplies, and no data rewritten. The default of 'raster' is a
+  /// statement of fact rather than a guess: before v11 a vector archive could
+  /// not be imported at all, so every existing row is a raster archive.
+  /// Schema and style stay null, which for a raster map is what they mean.
+  static Future<void> _migrationV11(Database db) async {
+    await db.execute('''
+      ALTER TABLE ${DatabaseConstants.offlineMapsTable}
+      ADD COLUMN ${DatabaseConstants.offlineMapContent}
+      TEXT NOT NULL DEFAULT 'raster';
+    ''');
 
-    if (oldVersion < 5) {
-      await _migrationV5(db);
-    }
+    await db.execute('''
+      ALTER TABLE ${DatabaseConstants.offlineMapsTable}
+      ADD COLUMN ${DatabaseConstants.offlineMapSchema} TEXT;
+    ''');
 
-    if (oldVersion < 6) {
-      await _migrationV6(db);
-    }
+    await db.execute('''
+      ALTER TABLE ${DatabaseConstants.offlineMapsTable}
+      ADD COLUMN ${DatabaseConstants.offlineMapStyleId} TEXT;
+    ''');
 
-    if (oldVersion < 7) {
-      await _migrationV7(db);
-    }
-
-    if (oldVersion < 8) {
-      await _migrationV8(db);
-    }
-
-    if (oldVersion < 9) {
-      await _migrationV9(db);
-    }
-
-    if (oldVersion < 10) {
-      await _migrationV10(db);
-    }
+    await db.execute('''
+      ALTER TABLE ${DatabaseConstants.offlineMapsTable}
+      ADD COLUMN ${DatabaseConstants.offlineMapStyleJson} TEXT;
+    ''');
   }
 
   /// The offline map registry.
@@ -54,7 +70,10 @@ class DatabaseMigrations {
   /// with no offline maps is indistinguishable from before. Holds metadata and
   /// a path — never an archive.
   static Future<void> _migrationV10(Database db) async {
-    await db.execute(OfflineMapsTable.createTable);
+    // The v10 shape, not today's: v11 adds three columns to this table, and
+    // creating the current table here would leave that migration adding
+    // columns that already exist.
+    await db.execute(OfflineMapsTable.createTableV10);
     await createOfflineMapIndexes(db);
   }
 

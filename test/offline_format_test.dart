@@ -7,6 +7,7 @@ import 'package:car_tracker/core/offline/mbtiles_source.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
 import 'package:car_tracker/core/offline/offline_tile_source.dart';
 import 'package:car_tracker/core/offline/pmtiles_source.dart';
+import 'package:car_tracker/core/offline/vector/vector_schema.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -90,6 +91,57 @@ void main() {
 
       expect(await MapFileInspector.detect(gpkg), OfflineMapFormat.geoPackage);
       expect(await MapFileInspector.detect(mbtiles), OfflineMapFormat.mbtiles);
+    });
+
+    test('a Mapsforge map is recognised by its magic', () async {
+      final bytes = Uint8List(512);
+      bytes.setRange(
+        0,
+        MapFileInspector.mapsforgeMagic.length,
+        MapFileInspector.mapsforgeMagic.codeUnits,
+      );
+      await File(at('oman.map')).writeAsBytes(bytes);
+
+      expect(
+        await MapFileInspector.detect(File(at('oman.map'))),
+        OfflineMapFormat.mapsforge,
+      );
+    });
+
+    test('raw OSM PBF is recognised, and is not a map', () async {
+      // The real opening of an .osm.pbf: a big-endian BlobHeader length, then
+      // a protobuf whose first field is the type string.
+      final header = <int>[
+        0x0A, 0x09, // field 1, length 9
+        ...'OSMHeader'.codeUnits,
+        0x18, 0x40, // field 3 (datasize)
+      ];
+
+      final bytes = BytesBuilder()
+        ..add([0, 0, 0, header.length])
+        ..add(header)
+        ..add(List<int>.filled(64, 0));
+
+      await File(at('india.osm.pbf')).writeAsBytes(bytes.toBytes());
+
+      final format = await MapFileInspector.detect(File(at('india.osm.pbf')));
+      expect(format, OfflineMapFormat.osmPbf);
+
+      // The whole point of detecting it: somebody who downloads india.osm.pbf
+      // has the raw data a map is built from, and must not be told it is a
+      // basemap.
+      expect(format.kind, OfflineMapKind.unusable);
+    });
+
+    test('a file that merely mentions OSMHeader is not a PBF', () async {
+      await File(at('notes.txt')).writeAsString(
+        'Remember to convert the OSMHeader thing before the trip',
+      );
+
+      expect(
+        await MapFileInspector.detect(File(at('notes.txt'))),
+        isNot(OfflineMapFormat.osmPbf),
+      );
     });
 
     test('a Garmin IMG is recognised by its signature', () async {
@@ -281,16 +333,19 @@ void main() {
       expect(source.maxZoom, 11);
     });
 
-    test('a vector archive is refused, and says why', () async {
-      // A perfectly good file that this app cannot draw. The distinction
-      // matters: the user should not go looking for corruption.
-      await writeMbTiles(at('vector.mbtiles'), format: 'pbf');
+    test('a vector archive opens as vector, and is importable', () async {
+      // Inverted deliberately. This test used to assert that a vector MBTiles
+      // was refused, which was true and honest while the app had only a
+      // raster tile layer. It now has a vector renderer, so refusing one
+      // would be the wrong answer.
+      await writeVectorMbTiles(at('vector.mbtiles'));
 
       final report = await MbTilesSource.inspect(at('vector.mbtiles'), 1024);
 
-      expect(report.canImport, isFalse);
-      expect(report.problem, MapProblem.vectorTilesUnsupported);
-      expect(report.problem!.message, contains('vector'));
+      expect(report.canImport, isTrue);
+      expect(report.content, TileContent.vector);
+      expect(report.schema, VectorSchema.protomaps);
+      expect(report.problem, isNull);
     });
 
     test('an archive with no tiles at all is refused', () async {
@@ -386,13 +441,15 @@ void main() {
       expect(await source.tile(15, 1, 1), isNull);
     });
 
-    test('a vector archive is refused, and says why', () async {
-      await writePmTiles(at('vector.pmtiles'), tileType: 1); // mvt
+    test('a vector archive opens as vector, and is importable', () async {
+      // Inverted for the same reason as its MBTiles twin above.
+      await writeVectorPmTiles(at('vector.pmtiles'));
 
       final report = await PmTilesSource.inspect(at('vector.pmtiles'), 1024);
 
-      expect(report.canImport, isFalse);
-      expect(report.problem, MapProblem.vectorTilesUnsupported);
+      expect(report.canImport, isTrue);
+      expect(report.content, TileContent.vector);
+      expect(report.tileFormat, 'mvt');
     });
 
     test('a truncated archive is reported as damaged', () async {

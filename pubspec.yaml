@@ -25,6 +25,25 @@ dependencies:
   share_plus: ^13.3.0
   file_picker: ^12.0.0
   pmtiles: ^2.2.0
+  vector_map_tiles: ^9.0.0-beta.11
+  # Used directly: the app builds its own themes from bundled style JSON
+  # rather than fetching a style over the network.
+  vector_tile_renderer: ^6.1.0
+
+# `vector_tile_renderer` pins `vector_tile: ^2.0.0`, which pins `protobuf: ^3`,
+# while `pmtiles` 2.x needs `protobuf: ^6`. Nothing resolves those together, so
+# the transitive `vector_tile` is moved *forward* to 4.0.0, which is the same
+# package regenerated against protobuf 6.
+#
+# Verified rather than assumed: `vector_tile_renderer` imports only
+# `package:vector_tile/vector_tile.dart`, never the generated protobuf classes,
+# and that file's public API is identical between 2.0.1 and 4.0.0 (the diff is
+# a `forEach` to `for` rewrite and a geometry bug fix). Remove this override
+# once `vector_tile_renderer` widens its own constraint.
+dependency_overrides:
+  vector_tile: ^4.0.0
+  # Int64, for MVT feature ids in fixtures.
+  fixnum: ^1.1.1
 
 dev_dependencies:
   flutter_test:
@@ -32,6 +51,10 @@ dev_dependencies:
 
   flutter_lints: ^5.0.0
   sqflite_common_ffi: ^2.4.2
+  # Test fixtures build genuine MVT tiles rather than mocking the decoder.
+  vector_tile: ^4.0.0
+  # Int64, for MVT feature ids in fixtures.
+  fixnum: ^1.1.1
 
 flutter:
   uses-material-design: true

@@ -1,5 +1,8 @@
 import 'package:car_tracker/core/offline/geo_bounds.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/map_style_sheet.dart';
+import 'package:car_tracker/core/offline/vector/vector_schema.dart';
 import 'package:car_tracker/database/database_constants.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -88,6 +91,10 @@ class OfflineMap {
     this.tileFormat,
     this.source,
     this.status = OfflineMapStatus.ready,
+    this.content = TileContent.raster,
+    this.schema = VectorSchema.unknown,
+    this.styleId,
+    this.styleJson,
   });
 
   final int? id;
@@ -120,7 +127,54 @@ class OfflineMap {
 
   final OfflineMapStatus status;
 
-  bool get isUsable => status.isUsable;
+  /// Pictures or geometry.
+  final TileContent content;
+
+  /// For a vector archive, the schema its layers belong to.
+  final VectorSchema schema;
+
+  /// The style the user chose, or null for "whatever suits the schema".
+  ///
+  /// Null rather than the resolved default, so a bundled style that improves
+  /// in a later release reaches maps imported before it existed.
+  final String? styleId;
+
+  /// A style document the user supplied for this archive.
+  ///
+  /// The escape hatch that makes a custom-schema archive usable: no bundled
+  /// style can know what its layers are called, but the person who built it
+  /// does.
+  final String? styleJson;
+
+  bool get isVector => content == TileContent.vector;
+
+  /// The style this archive would be drawn with, if any.
+  ///
+  /// A style the user supplied for this archive wins: they went and found it
+  /// for this file, which is a stronger signal than any schema guess.
+  MapStyleSheet? get style {
+    final custom = styleJson;
+    if (custom != null && custom.isNotEmpty) {
+      final (sheet, _) = MapStyleSheet.fromJson(
+        custom,
+        id: 'custom-$id',
+        label: 'Custom style',
+      );
+      if (sheet != null) return sheet;
+    }
+
+    return BundledStyles.byId(styleId) ?? BundledStyles.defaultFor(schema);
+  }
+
+  /// Whether the archive can actually be drawn right now.
+  ///
+  /// A raster archive needs only itself. A vector archive is geometry with no
+  /// appearance: without a style there is genuinely nothing to draw, and
+  /// saying "ready" would be a promise of a blank screen.
+  bool get isUsable => status.isUsable && (!isVector || style != null);
+
+  /// Why a vector archive cannot be drawn, when that is the reason.
+  bool get needsStyle => status.isUsable && isVector && style == null;
 
   /// Whether this map claims to cover [point].
   ///
@@ -170,10 +224,16 @@ class OfflineMap {
     String? name,
     OfflineMapStatus? status,
     int? sizeBytes,
+    String? styleId,
+    String? styleJson,
   }) {
     return OfflineMap(
       id: id ?? this.id,
       name: name ?? this.name,
+      content: content,
+      schema: schema,
+      styleId: styleId ?? this.styleId,
+      styleJson: styleJson ?? this.styleJson,
       format: format,
       origin: origin,
       path: path,
@@ -203,6 +263,10 @@ class OfflineMap {
       DatabaseConstants.offlineMapTileFormat: tileFormat,
       DatabaseConstants.offlineMapSource: source,
       DatabaseConstants.offlineMapStatus: status.name,
+      DatabaseConstants.offlineMapContent: content.name,
+      DatabaseConstants.offlineMapSchema: schema.name,
+      DatabaseConstants.offlineMapStyleId: styleId,
+      DatabaseConstants.offlineMapStyleJson: styleJson,
     };
   }
 
@@ -232,11 +296,21 @@ class OfflineMap {
       status: OfflineMapStatus.fromName(
         map[DatabaseConstants.offlineMapStatus] as String?,
       ),
+      content: map[DatabaseConstants.offlineMapContent] == 'vector'
+          ? TileContent.vector
+          : TileContent.raster,
+      schema: VectorSchema.fromName(
+        map[DatabaseConstants.offlineMapSchema] as String?,
+      ),
+      styleId: map[DatabaseConstants.offlineMapStyleId] as String?,
+      styleJson: map[DatabaseConstants.offlineMapStyleJson] as String?,
     );
   }
 
   /// Never prints [path]: a file path can carry the user's name, and it ends
   /// up in log lines while debugging an import.
   @override
-  String toString() => 'OfflineMap($id, $name, ${format.name}, ${status.name})';
+  String toString() =>
+      'OfflineMap($id, $name, ${format.name}, ${content.name}, '
+      '${status.name})';
 }

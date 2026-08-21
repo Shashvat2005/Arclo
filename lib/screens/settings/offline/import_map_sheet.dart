@@ -1,4 +1,5 @@
 import 'package:car_tracker/core/offline/map_file_inspector.dart';
+import 'package:car_tracker/core/offline/vector/map_style_sheet.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
@@ -50,7 +51,7 @@ Future<String?> _pickWithPlatformPicker() async {
     final file = await FilePicker.pickFile(dialogTitle: 'Choose a map file');
     return file?.path;
   } catch (e) {
-    debugPrint('File picker failed: \$e');
+    debugPrint('File picker failed: $e');
     return null;
   }
 }
@@ -137,6 +138,18 @@ class _ImportMapSheetState extends State<ImportMapSheet> {
         _failure = e;
       });
     }
+  }
+
+  /// "Copying… 1.2 GB of 1.8 GB", once there is something to count.
+  ///
+  /// A multi-gigabyte copy takes long enough that a bare spinner reads as a
+  /// hang. Derived from bytes actually written, never from a timer.
+  String _copyProgress(int total) {
+    if (_progress <= 0 || total <= 0) return 'Copying to this device…';
+
+    final copied = (total * _progress).round();
+    return 'Copying to this device… '
+        '${OfflineMap.formatBytes(copied)} of ${OfflineMap.formatBytes(total)}';
   }
 
   @override
@@ -240,7 +253,6 @@ class _ImportMapSheetState extends State<ImportMapSheet> {
 
   List<Widget> _report(AppColorsData colors, ImportCandidate candidate) {
     final report = candidate.report;
-    final supported = report.canImport;
 
     return [
       Semantics(
@@ -255,6 +267,9 @@ class _ImportMapSheetState extends State<ImportMapSheet> {
       const SizedBox(height: AppSpacing.md),
 
       _Row(label: 'Format', value: report.format.label),
+      _Row(label: 'Tiles', value: report.content.label),
+      if (report.isVector)
+        _Row(label: 'Schema', value: report.schema.label),
       _Row(label: 'Size', value: OfflineMap.formatBytes(report.sizeBytes)),
       _Row(label: 'Type', value: report.kind.label),
       if (report.hasCoverage)
@@ -262,24 +277,26 @@ class _ImportMapSheetState extends State<ImportMapSheet> {
       if (report.minZoom != null && report.maxZoom != null)
         _Row(label: 'Zoom', value: '${report.minZoom}–${report.maxZoom}'),
       if (report.tileFormat != null)
-        _Row(label: 'Tiles', value: report.tileFormat!.toUpperCase()),
+        _Row(label: 'Encoding', value: report.tileFormat!.toUpperCase()),
 
       const SizedBox(height: AppSpacing.buttonCardGap),
       _Status(report: report),
 
       if (_importing) ...[
         const SizedBox(height: AppSpacing.md),
+        // Indeterminate until the first chunk lands, rather than a confident
+        // 0% that has not measured anything yet.
         LinearProgressIndicator(value: _progress == 0 ? null : _progress),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Copying to this device…',
+          _copyProgress(report.sizeBytes),
           style: AppTypography.bodySmall.copyWith(color: colors.textTertiary),
         ),
       ],
 
       const SizedBox(height: AppSpacing.lg),
 
-      if (supported && !_importing)
+      if (candidate.canImport && !_importing)
         SpringButton(
           onPressed: _add,
           label: 'Add Map',
@@ -290,7 +307,7 @@ class _ImportMapSheetState extends State<ImportMapSheet> {
         const SizedBox(height: AppSpacing.tight),
         SpringButton(
           onPressed: () => Navigator.pop(context),
-          label: supported ? 'Cancel' : 'Close',
+          label: candidate.canImport ? 'Cancel' : 'Close',
           variant: SpringButtonVariant.secondary,
           fullWidth: true,
         ),
@@ -305,10 +322,19 @@ class _Status extends StatelessWidget {
 
   final MapFileReport report;
 
+  /// A vector archive nothing bundled can draw yet.
+  ///
+  /// Importable — the user may well have a style for it — but promising a
+  /// map would be wrong, so it gets its own note rather than a plain tick.
+  bool get _needsStyle =>
+      report.canImport &&
+      report.isVector &&
+      BundledStyles.defaultFor(report.schema) == null;
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final supported = report.canImport;
+    final supported = report.canImport && !_needsStyle;
 
     final tint = supported ? colors.success : colors.warning;
 
@@ -336,7 +362,9 @@ class _Status extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  supported ? 'Supported' : 'Not supported',
+                  supported
+                      ? 'Supported'
+                      : (_needsStyle ? 'Needs a style' : 'Not supported'),
                   style: AppTypography.labelMedium.copyWith(
                     color: colors.textPrimary,
                   ),
@@ -344,8 +372,12 @@ class _Status extends StatelessWidget {
                 if (!supported) ...[
                   const SizedBox(height: 2),
                   Text(
-                    report.problem?.message ??
-                        'This map format isn’t currently supported.',
+                    _needsStyle
+                        ? 'This archive uses layer names no bundled style '
+                              'knows. Import it, then add a matching '
+                              'style.json in Offline Maps.'
+                        : report.problem?.message ??
+                              'This map format isn’t currently supported.',
                     style: AppTypography.bodySmall.copyWith(
                       color: colors.textSecondary,
                     ),

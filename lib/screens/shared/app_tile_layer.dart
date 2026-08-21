@@ -4,11 +4,14 @@ import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/screens/shared/local_vector_tile_provider.dart';
 import 'package:car_tracker/screens/shared/offline_tile_provider.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:vector_map_tiles/vector_map_tiles.dart';
+import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 
 /// The app's tile layer, wherever a map is drawn.
 ///
@@ -18,6 +21,13 @@ import 'package:flutter_map/flutter_map.dart';
 ///
 /// Listens to [MapSettingsService] so switching provider in Settings redraws
 /// open maps without rebuilding the screens that contain them.
+///
+/// Two renderers sit behind this one widget: a `TileLayer` for pictures, and
+/// `vector_map_tiles`' `VectorTileLayer` for geometry. Both are ordinary
+/// children of `FlutterMap`, so flutter_map keeps the camera, gestures,
+/// rotation, markers, polylines and stop pins in every case. Nothing above
+/// this line — Home, Trip Details, the orientation controller — learns that
+/// vector maps exist.
 class AppTileLayer extends StatefulWidget {
   const AppTileLayer({super.key, this.settings, this.offline});
 
@@ -40,19 +50,42 @@ class _AppTileLayerState extends State<AppTileLayer> {
   OfflineTileSource? _source;
   int? _sourceMapId;
 
+  /// The provider handed to `TileLayer`, kept across rebuilds.
+  ///
+  /// Memoised rather than constructed in `build`, because a
+  /// [NetworkTileProvider] owns an HTTP client and flutter_map disposes only
+  /// the provider it was handed — never the ones a rebuild replaced under it.
+  /// A fresh one per frame leaked a client per frame.
+  ///
+  /// Disposal belongs to flutter_map: the `TileLayer` is keyed on
+  /// [_providerKey], so a new provider always means a new element, and the
+  /// old one is disposed with the layer that was using it.
+  TileProvider? _provider;
+  String? _providerKey;
+
+  /// The parsed style, held rather than re-read every frame.
+  vtr.Theme? _theme;
+  String? _themeStyleId;
+
   @override
   void initState() {
     super.initState();
-    _settings.addListener(_syncSource);
+    _settings.addListener(_onSettingsChanged);
     _syncSource();
   }
 
   @override
   void dispose() {
-    _settings.removeListener(_syncSource);
-    // The source itself belongs to OfflineMapService, which keeps archives
-    // open across screens; closing it here would reopen it on every rebuild.
+    _settings.removeListener(_onSettingsChanged);
+    // Neither the provider nor the source is ours to close: flutter_map
+    // disposes the provider with its own layer, and the archive belongs to
+    // OfflineMapService, which keeps it open across screens.
     super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    _syncSource();
+    if (mounted) setState(() {});
   }
 
   /// Opens whichever archive the current configuration needs.
@@ -61,21 +94,17 @@ class _AppTileLayerState extends State<AppTileLayer> {
   /// on a file, and an archive that will not open simply leaves [_source]
   /// null — a blank map, and nothing else in the app affected.
   Future<void> _syncSource() async {
-    final wanted = _settings.sourceMode == MapSourceMode.offline
-        ? _settings.offlineConfig.offlineMapId
-        : (_settings.wantsFallback
-              ? _settings.offlineConfig.offlineMapId
-              : null);
+    final config = _settings.config;
+    final wanted = config.isOffline ? config.offlineMapId : null;
 
     if (wanted == _sourceMapId) return;
 
     if (wanted == null) {
-      if (mounted) {
-        setState(() {
-          _source = null;
-          _sourceMapId = null;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _source = null;
+        _sourceMapId = null;
+      });
       return;
     }
 
@@ -91,51 +120,104 @@ class _AppTileLayerState extends State<AppTileLayer> {
     });
   }
 
+  /// The tile provider for [config], rebuilt only when the answer changes.
+  TileProvider? _providerFor(MapProviderConfig config) {
+    final source = _source;
+
+    final key = config.isOffline
+        ? 'offline:$_sourceMapId:${_settings.offlineHasNetworkFallback}'
+        : 'online:${config.tileUrl}';
+
+    if (key == _providerKey) return _provider;
+
+    final replacement = config.isOffline
+        ? (source == null
+              ? null
+              : (_settings.offlineHasNetworkFallback
+                    ? OfflineTileProvider.withNetworkFallback(source)
+                    : OfflineTileProvider(source)))
+        : NetworkTileProvider();
+
+    if (replacement == null) return null;
+
+    _provider = replacement;
+    _providerKey = key;
+
+    return replacement;
+  }
+
+  /// The vector basemap for [config].
+  ///
+  /// The renderer draws the basemap and nothing else: flutter_map still owns
+  /// the camera and still paints the route, the vehicle marker and the stop
+  /// pins on top, in that order, because this is just another child in the
+  /// same list.
+  Widget _vectorLayer(MapProviderConfig config, OfflineTileSource source) {
+    final sheet = config.styleSheet!;
+
+    if (_themeStyleId != sheet.id) {
+      _theme = sheet.buildTheme();
+      _themeStyleId = sheet.id;
+    }
+    final theme = _theme!;
+
+    final provider = LocalVectorTileProvider(source);
+
+    return VectorTileLayer(
+      key: ValueKey('vector-${config.offlineMapId}-${sheet.id}'),
+      theme: theme,
+      // The style names the sources it expects; the archive is the only one
+      // there is, so it answers to all of them. A style whose source id did
+      // not match would otherwise assert at construction.
+      tileProviders: TileProviders({
+        for (final name in theme.tileSources) name: provider,
+      }),
+      // Off. It writes decoded tiles to a second file on disk, which for an
+      // archive already on this device is the same bytes stored twice.
+      fileCacheMaximumSizeInBytes: 0,
+      // Parsing and rendering geometry is real work; keeping it off the UI
+      // isolate is what stops a pan from stuttering.
+      concurrency: 4,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _settings,
-      builder: (context, _) {
-        final config = _settings.config;
+    final config = _settings.config;
 
-        // A provider that cannot draw is not an error for the map to crash on:
-        // the layer contributes nothing and the host paints the explanation
-        // over it. Tracking is unaffected either way.
-        if (!config.isUsable) return const SizedBox.shrink();
+    // A provider that cannot draw is not an error for the map to crash on:
+    // the layer contributes nothing and the host paints the explanation over
+    // it. Tracking is unaffected either way.
+    if (!config.isUsable) return const SizedBox.shrink();
 
-        final source = _source;
+    // Selected offline, but the archive has not opened (yet, or at all).
+    if (config.isOffline && _source == null) return const SizedBox.shrink();
 
-        if (config.isOffline) {
-          // Selected offline, but the archive has not opened (yet, or at all).
-          if (source == null) return const SizedBox.shrink();
+    // Geometry rather than pictures: a different renderer, the same map.
+    if (config.isVector && config.styleSheet != null) {
+      return _vectorLayer(config, _source!);
+    }
 
-          return TileLayer(
-            key: ValueKey('offline-${config.offlineMapId}'),
-            tileProvider: OfflineTileProvider(source),
-            maxZoom: config.maxZoom,
-            minZoom: config.minZoom,
-          );
-        }
+    final provider = _providerFor(config);
+    if (provider == null) return const SizedBox.shrink();
 
-        return TileLayer(
-          // Keyed on the resolved template so flutter_map drops its tile cache
-          // when the source changes instead of blending two providers.
-          key: ValueKey('${config.tileUrl}|${_sourceMapId ?? ''}'),
-          urlTemplate: config.tileUrl,
-          userAgentPackageName: 'com.shashvat.carTracker',
-          maxZoom: config.maxZoom,
-          minZoom: config.minZoom,
-          // Automatic: the network is tried first and the archive answers when
-          // it cannot. The switch happens per tile, where the failure actually
-          // is, rather than from a connectivity guess made in advance.
-          tileProvider: source == null
-              ? null
-              : FallbackTileProvider(
-                  online: NetworkTileProvider(),
-                  offline: source,
-                ),
-        );
-      },
+    return TileLayer(
+      // Keyed on the resolved source so flutter_map drops its tile cache when
+      // it changes instead of blending two providers.
+      key: ValueKey(_providerKey),
+      // Empty for an archive, which is read by coordinate rather than
+      // fetched; flutter_map only consults it through the tile provider, and
+      // ours never asks.
+      urlTemplate: config.isOffline ? null : config.tileUrl,
+      userAgentPackageName: 'com.shashvat.carTracker',
+      tileProvider: provider,
+      // Native rather than display limits. `maxZoom` hides the layer entirely
+      // past its value, which for an archive that stops at z14 is a blank
+      // screen the moment the user zooms in one more step; the native limits
+      // scale the deepest available tile instead, or in Automatic hand those
+      // zoom levels to the network.
+      minNativeZoom: _settings.minNativeZoom.round(),
+      maxNativeZoom: _settings.maxNativeZoom.round(),
     );
   }
 }

@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:car_tracker/core/offline/offline_tile_source.dart';
 import 'package:path/path.dart' as p;
+import 'package:fixnum/fixnum.dart';
 import 'package:pmtiles/pmtiles.dart';
+import 'package:vector_tile/raw/raw_vector_tile.dart' as mvt;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Real map files, built byte by byte.
@@ -16,6 +19,117 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// A tile body. Not a real PNG; the readers move bytes and never decode them.
 Uint8List tileBytes(int z, int x, int y) =>
     Uint8List.fromList('tile-$z-$x-$y'.codeUnits);
+
+/// A genuine PNG, [size] pixels square and one flat colour.
+///
+/// Hand-encoded rather than pulled from a constant so a test can ask for two
+/// visibly different tiles and tell them apart afterwards. Needed wherever
+/// the assertion is about what reaches the *image decoder* rather than what
+/// reaches the reader: a placeholder byte string proves the plumbing carries
+/// bytes, and proves nothing about whether flutter_map can draw them.
+Uint8List pngBytes({int size = 2, int red = 0, int green = 0, int blue = 0}) {
+  // One filter byte then RGB triples, per scanline.
+  final raw = BytesBuilder();
+  for (var y = 0; y < size; y++) {
+    raw.addByte(0);
+    for (var x = 0; x < size; x++) {
+      raw
+        ..addByte(red)
+        ..addByte(green)
+        ..addByte(blue);
+    }
+  }
+
+  final header = BytesBuilder()
+    ..add(_uint32(size))
+    ..add(_uint32(size))
+    ..addByte(8) // bit depth
+    ..addByte(2) // colour type: truecolour
+    ..addByte(0)
+    ..addByte(0)
+    ..addByte(0);
+
+  return Uint8List.fromList([
+    0x89,
+    0x50,
+    0x4E,
+    0x47,
+    0x0D,
+    0x0A,
+    0x1A,
+    0x0A,
+    ..._chunk('IHDR', header.toBytes()),
+    ..._chunk('IDAT', Uint8List.fromList(zlib.encode(raw.toBytes()))),
+    ..._chunk('IEND', Uint8List(0)),
+  ]);
+}
+
+List<int> _uint32(int value) => [
+  value >> 24 & 0xFF,
+  value >> 16 & 0xFF,
+  value >> 8 & 0xFF,
+  value & 0xFF,
+];
+
+List<int> _chunk(String type, Uint8List body) {
+  final payload = <int>[...type.codeUnits, ...body];
+  return [..._uint32(body.length), ...payload, ..._uint32(_crc32(payload))];
+}
+
+int _crc32(List<int> bytes) {
+  var crc = 0xFFFFFFFF;
+
+  for (final byte in bytes) {
+    crc ^= byte;
+    for (var i = 0; i < 8; i++) {
+      crc = (crc & 1) == 1 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+    }
+  }
+
+  return crc ^ 0xFFFFFFFF;
+}
+
+/// A genuine Mapbox Vector Tile holding one filled polygon per named layer.
+///
+/// Real protobuf, encoded with the same library the renderer decodes with, so
+/// a test that draws one is testing the actual pipeline rather than a mock of
+/// it. The polygon covers the whole tile, which makes "did this render?" a
+/// question about pixel colour rather than about hairlines.
+Uint8List mvtBytes({List<String> layers = const ['water']}) {
+  // MoveTo(0,0), LineTo across and down the full 4096-unit extent, ClosePath.
+  // Parameters are zigzag-encoded, so 4096 is 8192 and -4096 is 8191.
+  const geometry = [9, 0, 0, 26, 8192, 0, 0, 8192, 8191, 0, 15];
+
+  final encoded = [
+    for (final name in layers)
+      mvt.createVectorTileLayer(
+        name: name,
+        extent: 4096,
+        version: 2,
+        keys: ['class'],
+        values: [mvt.createVectorTileValue(stringValue: 'fixture')],
+        features: [
+          mvt.createVectorTileFeature(
+            id: Int64(1),
+            tags: [0, 0],
+            type: mvt.VectorTile_GeomType.POLYGON,
+            geometry: geometry,
+          ),
+        ],
+      ),
+  ];
+
+  return Uint8List.fromList(
+    mvt.createVectorTile(layers: encoded).writeToBuffer(),
+  );
+}
+
+/// The `json` metadata row a vector MBTiles archive carries.
+String vectorLayersJson(List<String> layers) => jsonEncode({
+  'vector_layers': [
+    for (final name in layers) {'id': name, 'fields': <String, String>{}},
+  ],
+});
 
 /// Writes an MBTiles archive at [path].
 ///
@@ -30,6 +144,8 @@ Future<File> writeMbTiles(
   int? maxZoom = 12,
   List<(int z, int x, int y)> tiles = const [(8, 100, 60)],
   bool includeMetadata = true,
+  Uint8List Function(int z, int x, int y)? body,
+  Map<String, String> extraMetadata = const {},
 }) async {
   final file = File(path);
   if (file.existsSync()) file.deleteSync();
@@ -52,6 +168,8 @@ Future<File> writeMbTiles(
       'maxzoom': maxZoom?.toString(),
     };
 
+    rows.addAll(extraMetadata);
+
     for (final entry in rows.entries) {
       if (entry.value == null) continue;
       await database.insert('metadata', {
@@ -66,7 +184,7 @@ Future<File> writeMbTiles(
       'zoom_level': z,
       'tile_column': x,
       'tile_row': flipTmsRow(y, z),
-      'tile_data': tileBytes(z, x, y),
+      'tile_data': (body ?? tileBytes)(z, x, y),
     });
   }
 
@@ -90,6 +208,55 @@ Future<File> writeGeoPackage(String path) async {
   return file;
 }
 
+/// Writes a vector MBTiles archive: MVT tiles, `format=pbf`, declared layers.
+Future<File> writeVectorMbTiles(
+  String path, {
+  String name = 'Vector Map',
+  List<String> layers = const ['earth', 'water', 'roads', 'places'],
+  String? bounds = '55.0,24.8,55.6,25.4',
+  int? minZoom = 8,
+  int? maxZoom = 12,
+  List<(int z, int x, int y)> tiles = const [(8, 100, 60)],
+  bool declareLayers = true,
+}) {
+  return writeMbTiles(
+    path,
+    name: name,
+    format: 'pbf',
+    bounds: bounds,
+    minZoom: minZoom,
+    maxZoom: maxZoom,
+    tiles: tiles,
+    body: (_, _, _) => mvtBytes(layers: layers),
+    extraMetadata: declareLayers
+        ? {'json': vectorLayersJson(layers)}
+        : const {},
+  );
+}
+
+/// Writes a vector PMTiles archive: MVT tiles and a `vector_layers` document.
+Future<File> writeVectorPmTiles(
+  String path, {
+  String name = 'Vector PMTiles',
+  List<String> layers = const ['earth', 'water', 'roads', 'places'],
+  int minZoom = 8,
+  int maxZoom = 12,
+  List<(int z, int x, int y)> tiles = const [(8, 100, 60)],
+  bool declareLayers = true,
+}) {
+  return writePmTiles(
+    path,
+    name: name,
+    // Spec tile type 1 is mvt.
+    tileType: 1,
+    minZoom: minZoom,
+    maxZoom: maxZoom,
+    tiles: tiles,
+    body: (_, _, _) => mvtBytes(layers: layers),
+    vectorLayers: declareLayers ? layers : null,
+  );
+}
+
 /// Writes a spec-conformant PMTiles v3 archive at [path].
 ///
 /// Uncompressed throughout, which the spec permits, so the fixture stays
@@ -105,6 +272,8 @@ Future<File> writePmTiles(
   double east = 55.6,
   double north = 25.4,
   List<(int z, int x, int y)> tiles = const [(8, 100, 60)],
+  Uint8List Function(int z, int x, int y)? body,
+  List<String>? vectorLayers,
 }) async {
   final entries = [
     for (final (z, x, y) in tiles)
@@ -115,13 +284,24 @@ Future<File> writePmTiles(
   final tileData = BytesBuilder();
   final placed = <({int id, int offset, int length})>[];
   for (final entry in entries) {
-    final body = tileBytes(entry.z, entry.x, entry.y);
-    placed.add((id: entry.id, offset: tileData.length, length: body.length));
-    tileData.add(body);
+    final bytes = (body ?? tileBytes)(entry.z, entry.x, entry.y);
+    placed.add((id: entry.id, offset: tileData.length, length: bytes.length));
+    tileData.add(bytes);
   }
 
   final root = _directory(placed);
-  final metadata = Uint8List.fromList('{"name":"$name"}'.codeUnits);
+  final metadata = Uint8List.fromList(
+    utf8.encode(
+      jsonEncode({
+        'name': name,
+        if (vectorLayers != null)
+          'vector_layers': [
+            for (final layer in vectorLayers)
+              {'id': layer, 'fields': <String, String>{}},
+          ],
+      }),
+    ),
+  );
 
   const headerLength = 127;
   final rootOffset = headerLength;

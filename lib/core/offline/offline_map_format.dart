@@ -20,6 +20,20 @@ enum OfflineMapFormat {
     extensions: ['pmtiles'],
   ),
 
+  /// Mapsforge's binary vector map format, used by OsmAnd-style offline apps.
+  mapsforge(
+    label: 'Mapsforge',
+    description: 'Binary vector map.',
+    extensions: ['map'],
+  ),
+
+  /// Raw OpenStreetMap data. Not a map: the input a map is built from.
+  osmPbf(
+    label: 'OSM PBF',
+    description: 'Raw OpenStreetMap data, before any map is built from it.',
+    extensions: ['pbf', 'osm.pbf'],
+  ),
+
   /// Garmin's proprietary vector map container.
   garminImg(
     label: 'Garmin IMG',
@@ -83,11 +97,16 @@ enum OfflineMapFormat {
     OfflineMapFormat.mbtiles ||
     OfflineMapFormat.pmtiles ||
     OfflineMapFormat.garminImg ||
+    OfflineMapFormat.mapsforge ||
     OfflineMapFormat.geoPackage ||
     OfflineMapFormat.geoTiff => OfflineMapKind.basemap,
     OfflineMapFormat.kml ||
     OfflineMapFormat.kmz ||
     OfflineMapFormat.gpx => OfflineMapKind.overlay,
+    // Raw OSM data is neither: it holds every road in the region and no
+    // instruction for drawing any of them. Calling it a basemap would be the
+    // single most misleading thing this enum could say.
+    OfflineMapFormat.osmPbf ||
     OfflineMapFormat.plainTiff ||
     OfflineMapFormat.unknown => OfflineMapKind.unusable,
   };

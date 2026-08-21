@@ -249,8 +249,8 @@ class _MapsSectionState extends State<MapsSection> {
     return switch (_settings.sourceMode) {
       MapSourceMode.automatic =>
         _settings.hasOfflineMaps
-            ? 'Online, falling back to your offline maps'
-            : 'Online. Import an offline map to add a fallback.',
+            ? 'Your offline maps where they reach, online everywhere else'
+            : 'Online. Import an offline map to keep working without a signal.',
       MapSourceMode.online => 'Network only. No map without a connection.',
       MapSourceMode.offline => 'This device only. Never uses data.',
     };
@@ -270,12 +270,7 @@ class _MapsSectionState extends State<MapsSection> {
   }
 }
 
-/// Offline maps are not implemented, and this section says nothing about them.
-///
-/// A "Coming soon" row would be a promise the code cannot keep, and the
-/// provider abstraction is where the real groundwork went instead: an offline
-/// source becomes a third [MapProviderKind] resolving to local tiles, with no
-/// change to any map widget.
+/// The current setting, shown at the end of a row.
 class _Value extends StatelessWidget {
   const _Value({required this.text});
 

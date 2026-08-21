@@ -60,6 +60,14 @@ class MapSettingsService extends ChangeNotifier {
 
   /// Where the map is looking, for coverage checks.
   LatLng? _location;
+
+  /// The zoom the map is at, rounded, for coverage checks.
+  ///
+  /// Rounded on purpose. A continuous value would re-resolve the basemap on
+  /// every frame of a pinch; an integer changes about twenty times in a
+  /// session, and each change is a real question about which archive is the
+  /// right one to be reading.
+  int? _zoom;
   String _maptilerKey = '';
   CustomProviderSettings _custom = const CustomProviderSettings();
   bool _loaded = false;
@@ -83,6 +91,7 @@ class MapSettingsService extends ChangeNotifier {
   OfflineMap? get activeOfflineMap => OfflineMapSelection.choose(
     maps: _offlineMaps,
     location: _location,
+    zoom: _zoom,
     preferredId: _offlineMapId,
   );
 
@@ -117,20 +126,76 @@ class MapSettingsService extends ChangeNotifier {
 
   bool get isLoaded => _loaded;
 
-  /// The tile source to draw right now.
+  /// The online provider as configured, whatever the current mode.
   ///
-  /// Automatic resolves to the online provider: the *fallback* happens at the
-  /// tile layer, where a failed fetch is actually observed, rather than here
-  /// where the app would have to guess at connectivity.
-  MapProviderConfig get config {
-    if (_sourceMode == MapSourceMode.offline) return offlineConfig;
+  /// Still meaningful offline: it is what Automatic uses where no archive
+  /// reaches, and what Settings describes on the Provider row.
+  MapProviderConfig get onlineConfig => MapProviders.resolve(
+    kind: _kind,
+    style: _style,
+    custom: _custom,
+    maptilerKey: _maptilerKey,
+  );
 
-    return MapProviders.resolve(
-      kind: _kind,
-      style: _style,
-      custom: _custom,
-      maptilerKey: _maptilerKey,
-    );
+  /// The tile source to draw right now.
+  MapProviderConfig get config => switch (_sourceMode) {
+    MapSourceMode.online => onlineConfig,
+    MapSourceMode.offline => offlineConfig,
+    MapSourceMode.automatic => _automatic,
+  };
+
+  /// Automatic, in full.
+  ///
+  /// An archive that covers where the map is looking wins outright, rather
+  /// than sitting behind the network as a fallback. It is instant, it costs
+  /// no data, and it already works when the signal drops — waiting for a
+  /// request to fail before reading a file the user deliberately imported
+  /// would be slower and worse in every case. The network is still there
+  /// underneath: [offlineHasNetworkFallback] puts it behind the archive for
+  /// the tiles the archive does not hold.
+  ///
+  /// When neither can draw, the message shown is the more useful of the two:
+  /// an imported archive that does not reach here explains the blank map,
+  /// while a provider that was never configured is the thing the user can
+  /// actually go and fix.
+  MapProviderConfig get _automatic {
+    final offline = offlineConfig;
+    if (offline.isUsable) return offline;
+
+    final online = onlineConfig;
+    if (online.isUsable) return online;
+
+    return hasOfflineMaps ? offline : online;
+  }
+
+  /// Whether an archive being drawn should have the network behind it.
+  ///
+  /// True only in Automatic. Offline-only means offline: a mode whose whole
+  /// promise is "never uses data" must not quietly issue a request because a
+  /// tile was missing.
+  bool get offlineHasNetworkFallback =>
+      _sourceMode == MapSourceMode.automatic && onlineConfig.isUsable;
+
+  /// The deepest zoom the layer should ask the archive for.
+  ///
+  /// In Offline-only the archive's own maximum, so flutter_map scales its
+  /// deepest tiles up instead of hiding the layer past that point. In
+  /// Automatic the online provider's maximum, so zooming past what the
+  /// archive holds hands those tiles to the network rather than stretching
+  /// one tile across the screen.
+  double get maxNativeZoom {
+    if (!config.isOffline) return config.maxZoom;
+    return offlineHasNetworkFallback ? onlineConfig.maxZoom : config.maxZoom;
+  }
+
+  /// The shallowest zoom the layer should ask the archive for.
+  ///
+  /// Zero in Automatic: a city archive that starts at z10 must not be asked
+  /// for the whole world at z3, which would be thousands of tiles for one
+  /// screen. The network draws those instead.
+  double get minNativeZoom {
+    if (!config.isOffline) return config.minZoom;
+    return offlineHasNetworkFallback ? 0 : config.minZoom;
   }
 
   /// The offline configuration, whatever the current mode.
@@ -144,11 +209,19 @@ class MapSettingsService extends ChangeNotifier {
 
     if (chosen == null) {
       final anyUsable = _offlineMaps.any((map) => map.isUsable);
+
+      // A vector archive sitting there with no compatible style is a
+      // different problem from having no map at all, and it is one the user
+      // can fix in two taps once they are told which it is.
+      final awaitingStyle = _offlineMaps.any((map) => map.needsStyle);
+
       return MapProviders.resolve(
         kind: MapProviderKind.offline,
         offlineProblem: anyUsable
             ? MapProviderProblem.outsideOfflineCoverage
-            : MapProviderProblem.noOfflineMap,
+            : (awaitingStyle
+                  ? MapProviderProblem.offlineMapNeedsStyle
+                  : MapProviderProblem.noOfflineMap),
       );
     }
 
@@ -157,15 +230,16 @@ class MapSettingsService extends ChangeNotifier {
       offlineMap: OfflineMapDescriptor(
         id: chosen.id!,
         name: chosen.name,
+        content: chosen.content,
+        // Resolved here rather than in the widget: which style applies is a
+        // fact about the archive, and the map layer's job is to draw what it
+        // is given.
+        style: chosen.style,
         minZoom: (chosen.minZoom ?? 1).toDouble(),
         maxZoom: (chosen.maxZoom ?? 19).toDouble(),
       ),
     );
   }
-
-  /// Whether Automatic should keep an archive ready behind the online map.
-  bool get wantsFallback =>
-      _sourceMode == MapSourceMode.automatic && offlineConfig.isUsable;
 
   Future<void> load() async {
     // A stored provider always wins. Someone who already chose MapTiler or
@@ -233,6 +307,18 @@ class MapSettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Tells the resolver how far in the map is zoomed.
+  ///
+  /// Presentation only, and one-way, exactly like [setLocation]. Ignored when
+  /// the rounded value has not changed, so a pinch does not re-resolve the
+  /// basemap sixty times a second.
+  void setZoom(double? zoom) {
+    final rounded = zoom?.round();
+    if (_zoom == rounded) return;
+    _zoom = rounded;
+    notifyListeners();
+  }
+
   Future<void> setKind(MapProviderKind kind) async {
     if (_kind == kind) return;
     _kind = kind;
@@ -288,6 +374,7 @@ class MapSettingsService extends ChangeNotifier {
     _offlineMapId = null;
     _offlineMaps = const [];
     _location = null;
+    _zoom = null;
     _loaded = false;
   }
 

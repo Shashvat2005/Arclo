@@ -4,6 +4,7 @@ import 'package:car_tracker/core/offline/geo_bounds.dart';
 import 'package:car_tracker/core/offline/map_file_inspector.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
 import 'package:car_tracker/core/offline/offline_map_selection.dart';
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
 import 'package:car_tracker/models/offline_map.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -303,6 +304,155 @@ void main() {
       expect(renamed.name, 'My Map');
       expect(renamed.path, map.path);
       expect(renamed.sizeBytes, map.sizeBytes);
+    });
+  });
+
+  group('deletion tells the truth about storage', () {
+    test('a file that cannot be removed keeps its registration', () async {
+      await writeMbTiles(source('stuck.mbtiles'));
+      final map = await service.import(
+        await service.inspect(source('stuck.mbtiles')),
+      );
+
+      // A read-only directory is the ordinary version of this: a volume
+      // mounted read-only, a container the OS has locked. The archive is
+      // still there afterwards either way.
+      Process.runSync('chmod', ['500', storage.path]);
+      addTearDown(() => Process.runSync('chmod', ['700', storage.path]));
+
+      await expectLater(
+        service.delete(map!.id!),
+        throwsA(
+          isA<OfflineMapException>().having(
+            (e) => e.problem,
+            'problem',
+            MapProblem.deleteFailed,
+          ),
+        ),
+      );
+
+      // The row survives, because the gigabytes did. Dropping it would report
+      // the space as freed while leaving a file nothing in the app can find
+      // again — storage the user could only reclaim by reinstalling.
+      expect(service.maps, hasLength(1));
+      expect(File(map.path).existsSync(), isTrue);
+      expect(service.totalBytes, greaterThan(0));
+    });
+
+    test('a map whose file vanished stops counting against storage', () async {
+      await writeMbTiles(source('ghost.mbtiles'));
+      final map = await service.import(
+        await service.inspect(source('ghost.mbtiles')),
+      );
+
+      expect(service.totalBytes, greaterThan(0));
+
+      await File(map!.path).delete();
+      await service.verifyAll();
+
+      // Those bytes are already free. Still reporting them sends the user
+      // hunting for space they have.
+      expect(service.maps.single.status, OfflineMapStatus.missing);
+      expect(service.totalBytes, 0);
+    });
+
+    test('a file already gone still deletes cleanly', () async {
+      await writeMbTiles(source('vanished.mbtiles'));
+      final map = await service.import(
+        await service.inspect(source('vanished.mbtiles')),
+      );
+
+      await File(map!.path).delete();
+
+      // Nothing left to free, so there is nothing to report and the
+      // registration should go.
+      await service.delete(map.id!);
+      expect(service.maps, isEmpty);
+    });
+
+    test('deleting many reports how many resisted', () async {
+      await writeMbTiles(source('a.mbtiles'));
+      await writeMbTiles(source('b.mbtiles'));
+      await service.import(await service.inspect(source('a.mbtiles')));
+      await service.import(await service.inspect(source('b.mbtiles')));
+
+      Process.runSync('chmod', ['500', storage.path]);
+      addTearDown(() => Process.runSync('chmod', ['700', storage.path]));
+
+      expect(await service.deleteAllReportingFailures(), 2);
+      expect(service.maps, hasLength(2));
+    });
+  });
+
+  group('verification does not disturb a map being drawn', () {
+    test('an open archive keeps serving tiles afterwards', () async {
+      await writeMbTiles(source('live.mbtiles'), tiles: const [(8, 100, 60)]);
+      final map = await service.import(
+        await service.inspect(source('live.mbtiles')),
+      );
+
+      // What the tile layer holds while the user is looking at the map.
+      final open = await service.openSource(map!);
+      expect(await open!.tile(8, 100, 60), isNotNull);
+
+      await service.verifyAll();
+
+      // Verification used to open the archive through the shared cache and
+      // then close it, leaving a closed handle behind: every tile after the
+      // first Settings visit came back blank, with the map still insisting it
+      // was Available Offline.
+      final after = await service.openSource(service.maps.single);
+      expect(await after!.tile(8, 100, 60), isNotNull);
+      expect(service.maps.single.status, OfflineMapStatus.ready);
+    });
+  });
+
+  group('importing the same archive twice', () {
+    test('both copies are kept and neither is clobbered', () async {
+      await writeMbTiles(source('twice.mbtiles'), name: 'Twice');
+
+      final first = await service.import(
+        await service.inspect(source('twice.mbtiles')),
+      );
+      final second = await service.import(
+        await service.inspect(source('twice.mbtiles')),
+        name: 'Twice again',
+      );
+
+      expect(first!.path, isNot(second!.path));
+      expect(File(first.path).existsSync(), isTrue);
+      expect(File(second.path).existsSync(), isTrue);
+
+      // Deleting one leaves the other readable, which is the thing a shared
+      // filename would have broken.
+      await service.delete(first.id!);
+      expect(File(second.path).existsSync(), isTrue);
+      expect(await service.openSource(service.maps.single), isNotNull);
+    });
+
+    test('renaming leaves the identifier and the file alone', () async {
+      await writeMbTiles(source('rename.mbtiles'));
+      final map = await service.import(
+        await service.inspect(source('rename.mbtiles')),
+      );
+
+      await service.rename(map!.id!, 'My Map');
+      final renamed = service.maps.single;
+
+      expect(renamed.id, map.id);
+      expect(renamed.path, map.path);
+      expect(renamed.name, 'My Map');
+      expect(File(map.path).existsSync(), isTrue);
+    });
+
+    test('a blank name is refused rather than stored', () async {
+      await writeMbTiles(source('blank.mbtiles'), name: 'Keep');
+      final map = await service.import(
+        await service.inspect(source('blank.mbtiles')),
+      );
+
+      await service.rename(map!.id!, '   ');
+      expect(service.maps.single.name, 'Keep');
     });
   });
 

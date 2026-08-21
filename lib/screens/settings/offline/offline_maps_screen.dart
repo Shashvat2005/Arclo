@@ -1,3 +1,8 @@
+import 'dart:io';
+
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/map_style_sheet.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
@@ -57,6 +62,97 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
     _announce('${map.name} is now the offline map');
   }
 
+  /// Hands the choice back to the coverage rule.
+  Future<void> _useAutomatic() async {
+    await _settings.setPreferredOfflineMap(null);
+    _settings.setOfflineMaps(_service.maps);
+    if (!mounted) return;
+
+    _announce('Offline maps are now chosen automatically');
+  }
+
+  /// Chooses the style a vector archive is drawn with.
+  ///
+  /// Only offered for vector archives: a raster archive carries its own
+  /// appearance, and a style row against one would be a control that does
+  /// nothing.
+  Future<void> _chooseStyle(OfflineMap map) async {
+    final bundled = BundledStyles.forSchema(map.schema);
+
+    final chosen = await showModalBottomSheet<_StyleChoice>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.35),
+      isScrollControlled: true,
+      builder: (_) => _StyleSheet(map: map, bundled: bundled),
+    );
+
+    if (chosen == null || map.id == null || !mounted) return;
+
+    if (chosen.importCustom) {
+      await _importStyle(map);
+      return;
+    }
+
+    await _service.setStyle(map.id!, styleId: chosen.styleId);
+    if (!mounted) return;
+
+    _settings.setOfflineMaps(_service.maps);
+    _announce('${map.name} now uses ${chosen.label}');
+  }
+
+  /// Reads a style.json the user supplies, and refuses one that would draw an
+  /// empty map.
+  Future<void> _importStyle(OfflineMap map) async {
+    final String? path;
+    try {
+      final file = await FilePicker.pickFile(dialogTitle: 'Choose a style');
+      path = file?.path;
+    } catch (e) {
+      debugPrint('Style picker failed: $e');
+      return;
+    }
+
+    if (path == null || map.id == null) return;
+
+    final String styleJson;
+    try {
+      styleJson = await File(path).readAsString();
+    } catch (_) {
+      if (mounted) _announce('That style file could not be read.');
+      return;
+    }
+
+    final (sheet, problem) = MapStyleSheet.fromJson(
+      styleJson,
+      id: 'custom-${map.id}',
+    );
+
+    if (sheet == null) {
+      if (mounted) _announce(problem!.message);
+      return;
+    }
+
+    // Checked against this archive's own layer names, read from the file
+    // rather than assumed. A valid style whose layers the archive does not
+    // contain is the silent failure worth catching here rather than on a
+    // blank map later.
+    final archive = await _service.openSource(map);
+    final layers = archive?.vectorLayers ?? const <String>{};
+
+    final mismatch = sheet.problemFor(map.schema, layers);
+    if (mismatch != null) {
+      if (mounted) _announce(mismatch.message);
+      return;
+    }
+
+    await _service.setStyle(map.id!, styleJson: styleJson);
+    if (!mounted) return;
+
+    _settings.setOfflineMaps(_service.maps);
+    _announce('${map.name} now uses your style');
+  }
+
   Future<void> _rename(OfflineMap map) async {
     final name = await showDialog<String>(
       context: context,
@@ -83,7 +179,18 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
 
     if (confirmed != true || map.id == null) return;
 
-    await _service.delete(map.id!);
+    try {
+      await _service.delete(map.id!);
+    } on OfflineMapException catch (e) {
+      // The archive is still on disk, so the row is still there and the
+      // storage figure is still right. Saying "deleted" here would be the
+      // one outcome the user could not recover from.
+      if (!mounted) return;
+      _settings.setOfflineMaps(_service.maps);
+      _announce(e.problem.message);
+      return;
+    }
+
     if (!mounted) return;
     _settings.setOfflineMaps(_service.maps);
   }
@@ -102,9 +209,17 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
 
     if (confirmed != true) return;
 
-    await _service.deleteAll();
+    final failed = await _service.deleteAllReportingFailures();
     if (!mounted) return;
+
     _settings.setOfflineMaps(_service.maps);
+    if (failed > 0) {
+      _announce(
+        failed == 1
+            ? '1 map could not be removed from storage.'
+            : '$failed maps could not be removed from storage.',
+      );
+    }
   }
 
   void _announce(String message) {
@@ -125,7 +240,9 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
         surfaceTintColor: Colors.transparent,
       ),
       body: ListenableBuilder(
-        listenable: _service,
+        // Both: the registry owns the maps, the settings own which one is
+        // pinned, and a tap on one row changes a row in the other section.
+        listenable: Listenable.merge([_service, _settings]),
         builder: (context, _) {
           final maps = _service.maps;
           final imported = maps
@@ -157,6 +274,17 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
               if (maps.isEmpty)
                 const _EmptyState()
               else ...[
+                SettingsSection(
+                  title: 'Which map to use',
+                  children: [
+                    _AutomaticRow(
+                      isActive: _settings.preferredOfflineMapId == null,
+                      chosen: _settings.activeOfflineMap,
+                      onTap: _useAutomatic,
+                    ),
+                  ],
+                ),
+
                 if (downloaded.isNotEmpty)
                   _MapGroup(
                     title: 'Downloaded',
@@ -165,6 +293,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
                     onUse: _use,
                     onRename: _rename,
                     onDelete: _delete,
+                    onChooseStyle: _chooseStyle,
                   ),
                 if (imported.isNotEmpty)
                   _MapGroup(
@@ -174,6 +303,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
                     onUse: _use,
                     onRename: _rename,
                     onDelete: _delete,
+                    onChooseStyle: _chooseStyle,
                   ),
 
                 SettingsSection(
@@ -269,6 +399,7 @@ class _MapGroup extends StatelessWidget {
     required this.onUse,
     required this.onRename,
     required this.onDelete,
+    required this.onChooseStyle,
   });
 
   final String title;
@@ -277,6 +408,7 @@ class _MapGroup extends StatelessWidget {
   final ValueChanged<OfflineMap> onUse;
   final ValueChanged<OfflineMap> onRename;
   final ValueChanged<OfflineMap> onDelete;
+  final ValueChanged<OfflineMap> onChooseStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -290,6 +422,7 @@ class _MapGroup extends StatelessWidget {
             onUse: () => onUse(map),
             onRename: () => onRename(map),
             onDelete: () => onDelete(map),
+            onChooseStyle: () => onChooseStyle(map),
           ),
       ],
     );
@@ -303,6 +436,7 @@ class _MapRow extends StatelessWidget {
     required this.onUse,
     required this.onRename,
     required this.onDelete,
+    required this.onChooseStyle,
   });
 
   final OfflineMap map;
@@ -310,17 +444,49 @@ class _MapRow extends StatelessWidget {
   final VoidCallback onUse;
   final VoidCallback onRename;
   final VoidCallback onDelete;
+  final VoidCallback onChooseStyle;
+
+  /// Format, size, zoom and coverage on one line.
+  ///
+  /// The zoom range is the part that decides whether a map is any use where
+  /// the user is going, so it belongs on the row rather than two taps away.
+  static String _describe(OfflineMap map) {
+    final parts = <String>[
+      map.format.label,
+      // The single most important fact about an archive after its format:
+      // pictures and geometry are drawn by different renderers and fail in
+      // different ways.
+      map.content.label,
+      map.sizeLabel,
+    ];
+
+    if (map.minZoom != null && map.maxZoom != null) {
+      parts.add('Zoom ${map.zoomLabel}');
+    }
+    parts.add(map.bounds?.summary ?? 'Coverage not declared');
+
+    return parts.join(' · ');
+  }
+
+  /// The status line, which for a vector archive includes its style.
+  static String _statusLine(OfflineMap map, bool isActive) {
+    if (!map.status.isUsable) return map.status.message;
+    if (map.needsStyle) return 'Needs a style before it can be drawn';
+
+    final style = map.style;
+    final suffix = style == null ? '' : ' · ${style.label}';
+
+    return '${isActive ? 'In use' : map.status.label}$suffix';
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final broken = !map.isUsable;
+    final broken = !map.status.isUsable;
 
     return Semantics(
       button: true,
-      label:
-          '${map.name}. ${map.format.label}, ${map.sizeLabel}. '
-          '${broken ? map.status.label : (isActive ? 'In use' : map.status.label)}',
+      label: '${map.name}. ${_describe(map)}. ${_statusLine(map, isActive)}',
       excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,
@@ -336,9 +502,15 @@ class _MapRow extends StatelessWidget {
               child: Row(
                 children: [
                   Icon(
-                    broken ? Icons.error_outline_rounded : Icons.map_outlined,
+                    broken
+                        ? Icons.error_outline_rounded
+                        : (map.needsStyle
+                              ? Icons.palette_outlined
+                              : Icons.map_outlined),
                     size: AppSpacing.iconMd,
-                    color: broken ? colors.error : colors.brand,
+                    color: broken
+                        ? colors.error
+                        : (map.needsStyle ? colors.warning : colors.brand),
                   ),
                   const SizedBox(width: AppSpacing.buttonCardGap),
                   Expanded(
@@ -356,8 +528,8 @@ class _MapRow extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${map.format.label} · ${map.sizeLabel}',
-                          maxLines: 1,
+                          _describe(map),
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.bodySmall.copyWith(
                             color: colors.textTertiary,
@@ -365,10 +537,14 @@ class _MapRow extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          broken ? map.status.message : map.status.label,
+                          _statusLine(map, isActive),
                           maxLines: 2,
                           style: AppTypography.labelSmall.copyWith(
-                            color: broken ? colors.error : colors.success,
+                            color: broken
+                                ? colors.error
+                                : (map.needsStyle
+                                      ? colors.warning
+                                      : colors.success),
                           ),
                         ),
                       ],
@@ -399,6 +575,12 @@ class _MapRow extends StatelessWidget {
       builder: (sheetContext) => _ActionSheet(
         map: map,
         canUse: map.isUsable,
+        onChooseStyle: map.isVector
+            ? () {
+                Navigator.pop(sheetContext);
+                onChooseStyle();
+              }
+            : null,
         onUse: () {
           Navigator.pop(sheetContext);
           onUse();
@@ -416,6 +598,272 @@ class _MapRow extends StatelessWidget {
   }
 }
 
+/// What the style picker returned.
+typedef _StyleChoice = ({String? styleId, String label, bool importCustom});
+
+/// Picks the style a vector archive is drawn with.
+///
+/// A vector archive is geometry with no appearance of its own, so this is not
+/// a cosmetic preference the way a raster provider's style is — without one
+/// there is nothing to draw at all.
+class _StyleSheet extends StatelessWidget {
+  const _StyleSheet({required this.map, required this.bundled});
+
+  final OfflineMap map;
+  final List<MapStyleSheet> bundled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final current = map.style;
+
+    return TranslucentSurface(
+      material: TranslucentMaterial.thick,
+      borderRadius: AppRadii.sheetBR,
+      child: Container(
+        color: colors.surfaceOverlay.withValues(alpha: 0.92),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.buttonCardGap,
+              AppSpacing.lg,
+              AppSpacing.md,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.borderStrong,
+                      borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'Map Style',
+                    style: AppTypography.headlineMedium.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  bundled.isEmpty
+                      ? 'This archive uses layer names no bundled style '
+                            'knows, so it needs a style written for it.'
+                      : 'How this ${map.schema.label} archive is drawn. '
+                            'Separate from the app’s own light and dark '
+                            'theme.',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                for (final style in bundled)
+                  _StyleOption(
+                    label: style.label,
+                    detail: '${style.schema.label} · ${style.surface.name}',
+                    isSelected: current?.id == style.id,
+                    onTap: () => Navigator.pop(context, (
+                      styleId: style.id,
+                      label: style.label,
+                      importCustom: false,
+                    )),
+                  ),
+
+                _StyleOption(
+                  label: 'Use my own style…',
+                  detail: 'A Mapbox or MapLibre style.json from Files',
+                  isSelected: map.styleJson != null,
+                  onTap: () => Navigator.pop(context, (
+                    styleId: null,
+                    label: 'your style',
+                    importCustom: true,
+                  )),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StyleOption extends StatelessWidget {
+  const _StyleOption({
+    required this.label,
+    required this.detail,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String detail;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      inMutuallyExclusiveGroup: true,
+      label: '$label. $detail',
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: AppSpacing.buttonCardGap,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          style: AppTypography.labelLarge.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          detail,
+                          style: AppTypography.bodySmall.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isSelected)
+                    Icon(
+                      Icons.check_rounded,
+                      size: AppSpacing.iconSm,
+                      color: colors.brand,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hands the choice back to the coverage rule.
+///
+/// Worth its own row rather than a hidden "deselect" gesture: once a map is
+/// pinned it is never silently swapped, so without this the user who picked
+/// Dubai would find no map at all on a drive to Salalah and nothing obvious
+/// to undo.
+class _AutomaticRow extends StatelessWidget {
+  const _AutomaticRow({
+    required this.isActive,
+    required this.chosen,
+    required this.onTap,
+  });
+
+  final bool isActive;
+  final OfflineMap? chosen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    final detail = !isActive
+        ? 'Pick the best map for wherever you are'
+        : (chosen == null
+              ? 'No imported map covers where you are right now'
+              : 'Currently using ${chosen!.name}');
+
+    return Semantics(
+      button: true,
+      selected: isActive,
+      inMutuallyExclusiveGroup: true,
+      label: 'Choose automatically. $detail',
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.buttonCardGap,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome_outlined,
+                    size: AppSpacing.iconMd,
+                    color: colors.brand,
+                  ),
+                  const SizedBox(width: AppSpacing.buttonCardGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Choose Automatically',
+                          style: AppTypography.labelLarge.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          detail,
+                          maxLines: 2,
+                          style: AppTypography.bodySmall.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isActive) ...[
+                    const SizedBox(width: AppSpacing.tight),
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: AppSpacing.iconSm,
+                      color: colors.brand,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ActionSheet extends StatelessWidget {
   const _ActionSheet({
     required this.map,
@@ -423,6 +871,7 @@ class _ActionSheet extends StatelessWidget {
     required this.onUse,
     required this.onRename,
     required this.onDelete,
+    this.onChooseStyle,
   });
 
   final OfflineMap map;
@@ -430,6 +879,9 @@ class _ActionSheet extends StatelessWidget {
   final VoidCallback onUse;
   final VoidCallback onRename;
   final VoidCallback onDelete;
+
+  /// Null for a raster archive, which carries its own appearance.
+  final VoidCallback? onChooseStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -475,13 +927,27 @@ class _ActionSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 _Detail(label: 'Format', value: map.format.label),
+                _Detail(label: 'Tiles', value: map.content.label),
+                if (map.isVector) ...[
+                  _Detail(label: 'Schema', value: map.schema.label),
+                  _Detail(
+                    label: 'Style',
+                    value: map.style?.label ?? 'None yet',
+                  ),
+                  _Detail(label: 'Renderer', value: 'Vector'),
+                ] else
+                  _Detail(label: 'Renderer', value: 'Raster tiles'),
                 _Detail(label: 'Type', value: map.format.kind.label),
                 _Detail(label: 'Size', value: map.sizeLabel),
                 _Detail(label: 'Zoom', value: map.zoomLabel),
+                if (map.tileFormat != null)
+                  _Detail(label: 'Tiles', value: map.tileFormat!.toUpperCase()),
                 _Detail(
                   label: 'Coverage',
-                  value: map.bounds?.describe() ?? 'Not declared',
+                  value: map.bounds?.summary ?? 'Not declared',
                 ),
+                if (map.bounds != null)
+                  _Detail(label: 'Bounds', value: map.bounds!.describe()),
                 _Detail(label: 'Added', value: _formatDate(map.createdAt)),
                 _Detail(label: 'Status', value: map.status.label),
                 const SizedBox(height: AppSpacing.md),
@@ -492,6 +958,15 @@ class _ActionSheet extends StatelessWidget {
                     fullWidth: true,
                     hapticType: HapticType.mediumImpact,
                   ),
+                if (onChooseStyle != null) ...[
+                  const SizedBox(height: AppSpacing.tight),
+                  SpringButton(
+                    onPressed: onChooseStyle!,
+                    label: map.needsStyle ? 'Add a Style' : 'Map Style',
+                    variant: SpringButtonVariant.secondary,
+                    fullWidth: true,
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.tight),
                 SpringButton(
                   onPressed: onRename,

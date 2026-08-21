@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 10;
+  static const int databaseVersion = 11;
 
   // ===========================
   // Table Names
@@ -98,6 +98,15 @@ class DatabaseConstants {
   static const String offlineMapTileFormat = "tileFormat";
   static const String offlineMapSource = "source";
   static const String offlineMapStatus = "status";
+
+  /// v11. Raster or vector, which schema, and the chosen style.
+  static const String offlineMapContent = "content";
+  static const String offlineMapSchema = "schema";
+  static const String offlineMapStyleId = "styleId";
+
+  /// A user-supplied style document. Kilobytes of JSON, not map data — the
+  /// rule against putting maps in SQLite is about the archives, not this.
+  static const String offlineMapStyleJson = "styleJson";
 
   // ===========================
   // Collections Columns

@@ -1,5 +1,7 @@
 import 'package:car_tracker/core/offline/geo_bounds.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/vector/vector_schema.dart';
 import 'package:car_tracker/database/database_constants.dart';
 import 'package:car_tracker/database/migrations.dart';
 import 'package:car_tracker/database/tables/collections_table.dart';
@@ -146,6 +148,98 @@ void main() {
       // SQLite.
       expect(types.values, isNot(contains('BLOB')));
       expect(types[DatabaseConstants.offlineMapPath], 'TEXT');
+    });
+  });
+
+  group('the v11 migration', () {
+    /// A v10 database: the registry as it was before vector archives.
+    Future<Database> openV10() async {
+      final db = await openV9();
+      await DatabaseMigrations.run(db, 9, 10);
+      return db;
+    }
+
+    test('existing maps stay raster, and stay exactly as they were', () async {
+      final db = await openV10();
+      addTearDown(db.close);
+
+      await db.insert(DatabaseConstants.offlineMapsTable, {
+        DatabaseConstants.offlineMapName: 'Dubai',
+        DatabaseConstants.offlineMapFormat: 'mbtiles',
+        DatabaseConstants.offlineMapOrigin: 'imported',
+        DatabaseConstants.offlineMapPath: '/maps/dubai.mbtiles',
+        DatabaseConstants.offlineMapSizeBytes: 4096,
+        DatabaseConstants.offlineMapCreatedAt: 1000,
+        DatabaseConstants.offlineMapStatus: 'ready',
+      });
+
+      final before = (await db.query(DatabaseConstants.offlineMapsTable)).first;
+
+      await DatabaseMigrations.run(db, 10, DatabaseConstants.databaseVersion);
+
+      final row = (await db.query(DatabaseConstants.offlineMapsTable)).first;
+
+      for (final key in before.keys) {
+        expect(row[key], before[key], reason: key);
+      }
+
+      // A statement of fact rather than a guess: before v11 a vector archive
+      // could not be imported at all, so every existing row is raster.
+      expect(row[DatabaseConstants.offlineMapContent], 'raster');
+      expect(row[DatabaseConstants.offlineMapSchema], isNull);
+      expect(row[DatabaseConstants.offlineMapStyleId], isNull);
+
+      expect(OfflineMap.fromMap(row).isVector, isFalse);
+    });
+
+    test('a vector map round-trips with its schema and style', () async {
+      final db = await openV10();
+      addTearDown(db.close);
+      await DatabaseMigrations.run(db, 10, DatabaseConstants.databaseVersion);
+
+      final stored = OfflineMap(
+        name: 'Oman Vector',
+        format: OfflineMapFormat.pmtiles,
+        origin: OfflineMapOrigin.imported,
+        path: '/maps/oman.pmtiles',
+        sizeBytes: 8192,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(2000),
+        content: TileContent.vector,
+        schema: VectorSchema.protomaps,
+        styleId: 'protomaps-dark',
+      );
+
+      final id = await db.insert(
+        DatabaseConstants.offlineMapsTable,
+        stored.toMap()..remove(DatabaseConstants.offlineMapId),
+      );
+
+      final row = (await db.query(
+        DatabaseConstants.offlineMapsTable,
+        where: '${DatabaseConstants.offlineMapId} = ?',
+        whereArgs: [id],
+      )).first;
+
+      final read = OfflineMap.fromMap(row);
+      expect(read.isVector, isTrue);
+      expect(read.schema, VectorSchema.protomaps);
+      expect(read.style!.id, 'protomaps-dark');
+      expect(read.needsStyle, isFalse);
+    });
+
+    test('still no archive bytes anywhere in the table', () async {
+      final db = await openV10();
+      addTearDown(db.close);
+      await DatabaseMigrations.run(db, 10, DatabaseConstants.databaseVersion);
+
+      final columns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseConstants.offlineMapsTable})',
+      );
+
+      // The rule the whole design rests on: a multi-gigabyte archive is a
+      // file, and this table holds a path to it. A style document is a few
+      // kilobytes of text and is not the same thing.
+      expect(columns.map((c) => c['type']), isNot(contains('BLOB')));
     });
   });
 

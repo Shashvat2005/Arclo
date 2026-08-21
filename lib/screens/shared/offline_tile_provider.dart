@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:car_tracker/core/offline/offline_tile_source.dart';
@@ -14,222 +13,267 @@ import 'package:flutter_map/flutter_map.dart';
 ///
 /// Tiles are read one at a time, on demand. Nothing is unpacked and nothing is
 /// held: panning across a 2 GB archive touches only the tiles on screen.
+///
+/// The archive is always tried first. [fallback], when present, answers for
+/// the tiles it does not hold — a hole in the coverage, or a zoom deeper than
+/// it was built for. That ordering is what "Automatic" means once an archive
+/// covers where you are: the local file is instant and free, and the network
+/// only fills the gaps. In Offline-only mode there is no fallback at all,
+/// because going to the network is precisely what the user asked the app not
+/// to do.
 class OfflineTileProvider extends TileProvider {
-  OfflineTileProvider(this.source);
+  OfflineTileProvider(this.source, {super.headers})
+    : fallback = null,
+      onFellBack = null;
+
+  /// An archive backed by the network for whatever it cannot serve.
+  ///
+  /// The two providers share one headers map on purpose. [TileLayer] injects
+  /// its `User-Agent` into the provider it is given *after* construction, and
+  /// OpenStreetMap's tile policy requires an identifying agent — a wrapped
+  /// provider with its own empty map would fetch their tiles anonymously.
+  factory OfflineTileProvider.withNetworkFallback(
+    OfflineTileSource source, {
+    VoidCallback? onFellBack,
+    TileProvider? network,
+  }) {
+    final headers = <String, String>{};
+
+    return OfflineTileProvider._(
+      source,
+      headers: headers,
+      fallback: network ?? NetworkTileProvider(headers: headers),
+      onFellBack: onFellBack,
+    );
+  }
+
+  OfflineTileProvider._(
+    this.source, {
+    required Map<String, String> headers,
+    required this.fallback,
+    required this.onFellBack,
+  }) : super(headers: headers);
 
   final OfflineTileSource source;
 
-  @override
-  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
-    return _OfflineTileImage(
-      source: source,
-      z: coordinates.z,
-      x: coordinates.x,
-      y: coordinates.y,
-    );
-  }
-}
+  /// Where to look when the archive has nothing at these coordinates.
+  final TileProvider? fallback;
 
-/// Falls back to an archive when the network cannot answer.
-///
-/// Wraps the ordinary network provider and hands a failed fetch to the offline
-/// source instead of showing a hole. This is what "Automatic" means, and it is
-/// the only place the two worlds touch.
-///
-/// A failure here is always a blank tile and never an exception: the map is
-/// allowed to be incomplete, and nothing about a missing tile may reach the
-/// recording running underneath it.
-class FallbackTileProvider extends TileProvider {
-  FallbackTileProvider({
-    required this.online,
-    required this.offline,
-    this.onFellBack,
-  });
-
-  final TileProvider online;
-  final OfflineTileSource offline;
-
-  /// Called the first time a tile has to come from the archive, so the UI can
-  /// tell the user the map went offline without polling anything.
+  /// Called the first time a tile has to come from the network, so the host
+  /// can say the archive is incomplete here without polling anything.
   final VoidCallback? onFellBack;
 
   @override
   ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
-    return _FallbackTileImage(
-      online: online.getImage(coordinates, options),
-      source: offline,
+    final network = fallback;
+
+    return _TileImage(
+      source: source,
+      // Resolved lazily by the completer, so the common case — the archive
+      // has the tile — never constructs a request at all.
+      fallback: network == null
+          ? null
+          : () => network.getImage(coordinates, options),
       z: coordinates.z,
       x: coordinates.x,
       y: coordinates.y,
       onFellBack: onFellBack,
     );
   }
+
+  @override
+  void dispose() {
+    // The archive belongs to OfflineMapService, which keeps it open across
+    // screens; only the network client is ours to release.
+    fallback?.dispose();
+    super.dispose();
+  }
 }
 
-/// One tile, decoded from archive bytes.
+/// One tile, from the archive if it has one and the network if not.
 @immutable
-class _OfflineTileImage extends ImageProvider<_OfflineTileImage> {
-  const _OfflineTileImage({
+class _TileImage extends ImageProvider<_TileImage> {
+  const _TileImage({
     required this.source,
-    required this.z,
-    required this.x,
-    required this.y,
-  });
-
-  final OfflineTileSource source;
-  final int z;
-  final int x;
-  final int y;
-
-  @override
-  Future<_OfflineTileImage> obtainKey(ImageConfiguration configuration) =>
-      SynchronousFuture(this);
-
-  @override
-  ImageStreamCompleter loadImage(
-    _OfflineTileImage key,
-    ImageDecoderCallback decode,
-  ) {
-    return MultiFrameImageStreamCompleter(
-      codec: _decode(decode),
-      scale: 1,
-      debugLabel: 'offline z$z/$x/$y',
-    );
-  }
-
-  Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
-    final bytes = await source.tile(z, x, y);
-
-    // A tile the archive does not hold is normal — archives are not dense —
-    // and throwing here is how flutter_map is told to draw nothing rather
-    // than an error glyph.
-    if (bytes == null || bytes.isEmpty) {
-      throw _MissingTile(z, x, y);
-    }
-
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is _OfflineTileImage &&
-      other.source == source &&
-      other.z == z &&
-      other.x == x &&
-      other.y == y;
-
-  @override
-  int get hashCode => Object.hash(source, z, x, y);
-}
-
-/// One tile, from the network if possible and the archive if not.
-@immutable
-class _FallbackTileImage extends ImageProvider<_FallbackTileImage> {
-  const _FallbackTileImage({
-    required this.online,
-    required this.source,
+    required this.fallback,
     required this.z,
     required this.x,
     required this.y,
     this.onFellBack,
   });
 
-  final ImageProvider online;
   final OfflineTileSource source;
+  final ImageProvider Function()? fallback;
   final int z;
   final int x;
   final int y;
   final VoidCallback? onFellBack;
 
   @override
-  Future<_FallbackTileImage> obtainKey(ImageConfiguration configuration) =>
+  Future<_TileImage> obtainKey(ImageConfiguration configuration) =>
       SynchronousFuture(this);
 
   @override
-  ImageStreamCompleter loadImage(
-    _FallbackTileImage key,
-    ImageDecoderCallback decode,
-  ) {
-    return MultiFrameImageStreamCompleter(
-      codec: _decode(decode),
-      scale: 1,
-      debugLabel: 'fallback z$z/$x/$y',
+  ImageStreamCompleter loadImage(_TileImage key, ImageDecoderCallback decode) {
+    return _TileCompleter(
+      source: source,
+      fallback: fallback,
+      z: z,
+      x: x,
+      y: y,
+      decode: decode,
+      onFellBack: onFellBack,
     );
-  }
-
-  Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
-    try {
-      return await _fromOnline(decode);
-    } catch (_) {
-      // No connection, a timeout, a 404, a dead tile server: from the map's
-      // point of view these are all the same event, and the archive is the
-      // answer to all of them.
-      onFellBack?.call();
-
-      final bytes = await source.tile(z, x, y);
-      if (bytes == null || bytes.isEmpty) throw _MissingTile(z, x, y);
-
-      return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
-    }
-  }
-
-  /// Resolves the wrapped provider and waits for its bytes.
-  Future<ui.Codec> _fromOnline(ImageDecoderCallback decode) async {
-    final completer = Completer<Uint8List>();
-    final stream = online.resolve(ImageConfiguration.empty);
-
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (image, _) async {
-        stream.removeListener(listener);
-        // The frame is already decoded, so it is re-encoded rather than
-        // decoded twice. Only reached on the happy path.
-        final data = await image.image.toByteData(
-          format: ui.ImageByteFormat.png,
-        );
-        if (completer.isCompleted) return;
-        if (data == null) {
-          completer.completeError(const _OnlineTileFailed());
-        } else {
-          completer.complete(data.buffer.asUint8List());
-        }
-      },
-      onError: (error, stackTrace) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) completer.completeError(error);
-      },
-    );
-
-    stream.addListener(listener);
-
-    final bytes = await completer.future;
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
   }
 
   @override
   bool operator ==(Object other) =>
-      other is _FallbackTileImage &&
-      other.online == online &&
+      other is _TileImage &&
       other.source == source &&
       other.z == z &&
       other.x == x &&
-      other.y == y;
+      other.y == y &&
+      // Two otherwise identical tiles differ if one may go to the network and
+      // the other may not, and caching them together would freeze whichever
+      // resolved first into the other's mode.
+      (other.fallback == null) == (fallback == null);
 
   @override
-  int get hashCode => Object.hash(online, source, z, x, y);
+  int get hashCode => Object.hash(source, z, x, y, fallback == null);
 }
 
+/// Resolves one tile, archive first.
+///
+/// A hand-written completer rather than [MultiFrameImageStreamCompleter]
+/// because the fallback is an [ImageProvider], not bytes. The obvious
+/// alternative — resolve the network provider, then re-encode its decoded
+/// frame to PNG so a codec can be built — decodes and encodes every online
+/// tile twice, on the main isolate, while the user pans. Forwarding the
+/// delegate's frames costs nothing instead.
+class _TileCompleter extends ImageStreamCompleter {
+  _TileCompleter({
+    required OfflineTileSource source,
+    required ImageProvider Function()? fallback,
+    required int z,
+    required int x,
+    required int y,
+    required ImageDecoderCallback decode,
+    VoidCallback? onFellBack,
+  }) {
+    debugLabel = 'tile $z/$x/$y';
+    _resolve(source, fallback, z, x, y, decode, onFellBack);
+  }
+
+  ImageStream? _delegate;
+  ImageStreamListener? _listener;
+  bool _disposed = false;
+
+  Future<void> _resolve(
+    OfflineTileSource source,
+    ImageProvider Function()? fallback,
+    int z,
+    int x,
+    int y,
+    ImageDecoderCallback decode,
+    VoidCallback? onFellBack,
+  ) async {
+    try {
+      final bytes = await source.tile(z, x, y);
+
+      if (bytes != null && bytes.isNotEmpty) {
+        final codec = await decode(
+          await ui.ImmutableBuffer.fromUint8List(bytes),
+        );
+        final frame = await codec.getNextFrame();
+
+        // Map tiles are single-frame images. An animated WebP would show its
+        // first frame, which is the right still picture of the ground.
+        if (!_disposed) setImage(ImageInfo(image: frame.image, scale: 1));
+        return;
+      }
+    } catch (error, stack) {
+      // A tile the archive cannot produce is not a failure of the app, and
+      // certainly not of the recording underneath. Try the network, and if
+      // there is none, report it as a missing tile so flutter_map draws
+      // nothing rather than an error glyph.
+      if (fallback == null) {
+        _fail(error, stack, z, x, y);
+        return;
+      }
+    }
+
+    if (_disposed) return;
+
+    if (fallback == null) {
+      _fail(const _MissingTile(), null, z, x, y);
+      return;
+    }
+
+    onFellBack?.call();
+    _forward(fallback());
+  }
+
+  /// Hands this tile over to [provider], relaying its frames as our own.
+  void _forward(ImageProvider provider) {
+    final stream = provider.resolve(ImageConfiguration.empty);
+
+    final listener = ImageStreamListener(
+      (info, _) {
+        // Cloned because the frame belongs to the delegate's completer, which
+        // disposes it once its own listeners go.
+        if (!_disposed) setImage(info.clone());
+      },
+      onChunk: (event) {
+        if (!_disposed) reportImageChunkEvent(event);
+      },
+      onError: (error, stack) {
+        if (_disposed) return;
+        reportError(
+          exception: error,
+          stack: stack,
+          context: ErrorDescription('while loading a map tile'),
+          silent: true,
+        );
+      },
+    );
+
+    _delegate = stream;
+    _listener = listener;
+    stream.addListener(listener);
+  }
+
+  void _fail(Object error, StackTrace? stack, int z, int x, int y) {
+    reportError(
+      exception: error,
+      stack: stack,
+      context: ErrorDescription('while reading offline tile $z/$x/$y'),
+      // Missing tiles are ordinary — archives are not dense — and logging
+      // every one of them would bury real errors during a pan.
+      silent: true,
+    );
+  }
+
+  @override
+  void onDisposed() {
+    _disposed = true;
+
+    final stream = _delegate;
+    final listener = _listener;
+    if (stream != null && listener != null) stream.removeListener(listener);
+
+    _delegate = null;
+    _listener = null;
+
+    super.onDisposed();
+  }
+}
+
+/// The archive holds no tile at these coordinates.
+///
+/// Normal, and the documented way to tell flutter_map to draw nothing.
 class _MissingTile implements Exception {
-  const _MissingTile(this.z, this.x, this.y);
-
-  final int z;
-  final int x;
-  final int y;
+  const _MissingTile();
 
   @override
-  String toString() => 'No tile at $z/$x/$y';
-}
-
-class _OnlineTileFailed implements Exception {
-  const _OnlineTileFailed();
+  String toString() => 'No tile in the offline archive';
 }

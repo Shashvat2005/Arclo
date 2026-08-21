@@ -24,7 +24,17 @@ void main() async {
   // by anything in the recording path.
   await OfflineMapService.instance.load();
   MapSettingsService.instance.setOfflineMaps(OfflineMapService.instance.maps);
-  unawaited(OfflineMapService.instance.verifyAll());
+
+  // Files move and volumes unmount between launches. The re-check runs behind
+  // the first frame rather than in front of it, and its result is pushed to
+  // the resolver when it lands so a map that disappeared stops being offered.
+  unawaited(
+    OfflineMapService.instance.verifyAll().then(
+      (_) => MapSettingsService.instance.setOfflineMaps(
+        OfflineMapService.instance.maps,
+      ),
+    ),
+  );
 
   // The session starts in the user's default travel mode. Home may move it
   // for one trip; it is deliberately not persisted back.

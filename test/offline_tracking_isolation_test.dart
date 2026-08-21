@@ -156,6 +156,64 @@ void main() {
       expect((await TripDao().getById(id))!.endTime, isNotNull);
     });
 
+    test('cycling through every provider never restarts the trip', () async {
+      await writeMbTiles(
+        p.join(incoming.path, 'here.mbtiles'),
+        bounds: '55.0,24.8,55.6,25.4',
+      );
+      await offline.import(
+        await offline.inspect(p.join(incoming.path, 'here.mbtiles')),
+      );
+      settings.setOfflineMaps(offline.maps);
+      settings.setLocation(LatLng(25.2, 55.3));
+
+      final id = await startTrip();
+      await trips.recordPoint(fix(second: 2, north: 40));
+
+      // The tour a user can actually perform from Settings while driving.
+      final tour = <Future<void> Function()>[
+        () => settings.setKind(MapProviderKind.openStreetMap),
+        () => settings.setKind(MapProviderKind.maptiler),
+        () => settings.setSourceMode(MapSourceMode.offline),
+        () => settings.setKind(MapProviderKind.custom),
+        () => settings.setSourceMode(MapSourceMode.automatic),
+        () => settings.setKind(MapProviderKind.openStreetMap),
+      ];
+
+      final before = (await LocationPointDao().getByTripId(id)).length;
+
+      var recorded = 1;
+      for (final step in tour) {
+        await step();
+
+        // Panning and pinching between each change, which is what the map
+        // feeds back into the resolver.
+        settings.setZoom(9);
+        settings.setZoom(16);
+
+        await trips.recordPoint(
+          fix(second: 4 + recorded * 2, north: 40.0 * recorded),
+        );
+        recorded++;
+
+        expect(trips.isRecording, isTrue);
+        expect(trips.currentTripId, id);
+      }
+
+      await trips.finishTrip(endPoint: fix(second: 40, north: 300));
+
+      // One unbroken trip that kept collecting fixes throughout. Not an exact
+      // count: the location filter legitimately drops some, and asserting on
+      // its judgement here would make this a test of the filter.
+      final stored = await LocationPointDao().getByTripId(id);
+      expect(stored.length, greaterThan(before));
+
+      // The same trip that started, closed once. A provider switch that
+      // restarted recording would show up here as a second trip id.
+      expect((await TripDao().getById(id))!.endTime, isNotNull);
+      expect(trips.isRecording, isFalse);
+    });
+
     test('an import failing mid-recording changes nothing', () async {
       final id = await startTrip();
       await trips.recordPoint(fix(second: 2, north: 40));
@@ -280,7 +338,9 @@ void main() {
         settings.config;
         settings.offlineConfig;
         settings.activeOfflineMap;
-        settings.wantsFallback;
+        settings.onlineConfig;
+        settings.offlineHasNetworkFallback;
+        settings.maxNativeZoom;
         OfflineMapSelection.rank(maps: offline.maps);
       }
 
@@ -289,18 +349,43 @@ void main() {
       expect(settings.config.offlineMapId, map!.id);
     });
 
-    test('the offline registry knows nothing about trips', () async {
-      // A structural check, cheap to keep and hard to violate by accident:
-      // if the offline service ever imports TripService, this file stops
-      // compiling in review long before a drive is lost.
-      final serviceSource = await File(
+    test('nothing in the offline layer mentions the recorder', () async {
+      // A structural check, cheap to keep and hard to violate by accident: if
+      // any of these ever imports TripService, this test fails in review long
+      // before a drive is lost. The list grows with the layer — the vector
+      // renderer and its style handling are held to the same rule as the
+      // readers were.
+      const files = [
         'lib/services/offline_map_service.dart',
-      ).readAsString();
+        'lib/core/offline/offline_tile_source.dart',
+        'lib/core/offline/mbtiles_source.dart',
+        'lib/core/offline/pmtiles_source.dart',
+        'lib/core/offline/map_file_inspector.dart',
+        'lib/core/offline/offline_map_selection.dart',
+        'lib/core/offline/vector/vector_schema.dart',
+        'lib/core/offline/vector/map_style_sheet.dart',
+        'lib/core/offline/vector/bundled_styles.dart',
+        'lib/screens/shared/local_vector_tile_provider.dart',
+        'lib/screens/shared/offline_tile_provider.dart',
+      ];
 
-      expect(serviceSource, isNot(contains('TripService')));
-      expect(serviceSource, isNot(contains('LocationService')));
-      expect(serviceSource, isNot(contains('StopDetector')));
-      expect(serviceSource, isNot(contains('TripAnalyzer')));
+      for (final path in files) {
+        final source = await File(path).readAsString();
+
+        for (final forbidden in const [
+          'TripService',
+          'LocationService',
+          'StopDetector',
+          'TripAnalyzer',
+          'LocationFilter',
+        ]) {
+          expect(
+            source,
+            isNot(contains(forbidden)),
+            reason: '$path must not know about $forbidden',
+          );
+        }
+      }
     });
 
     test('and the recorder knows nothing about maps', () async {
@@ -311,6 +396,61 @@ void main() {
       expect(tripSource, isNot(contains('OfflineMap')));
       expect(tripSource, isNot(contains('MapSettingsService')));
       expect(tripSource, isNot(contains('MapProvider')));
+
+      // And no part of the recording pipeline pulled in the vector renderer.
+      for (final path in const [
+        'lib/services/trip/trip_service.dart',
+        'lib/services/trip/stop_detector.dart',
+        'lib/services/location_service.dart',
+      ]) {
+        final source = await File(path).readAsString();
+        expect(source, isNot(contains('vector_map_tiles')));
+        expect(source, isNot(contains('vector_tile_renderer')));
+      }
+    });
+
+    test('a vector map failing mid-recording changes nothing', () async {
+      await writeVectorMbTiles(
+        p.join(incoming.path, 'v.mbtiles'),
+        bounds: '55.0,24.8,55.6,25.4',
+      );
+      final map = await offline.import(
+        await offline.inspect(p.join(incoming.path, 'v.mbtiles')),
+      );
+      settings.setOfflineMaps(offline.maps);
+      settings.setLocation(LatLng(25.2, 55.3));
+      await settings.setSourceMode(MapSourceMode.offline);
+
+      final id = await startTrip();
+      await trips.recordPoint(fix(second: 2, north: 40));
+      expect(settings.config.isVector, isTrue);
+
+      // Every way a vector basemap can fail, one after another.
+      final breakages = <String, Future<void> Function()>{
+        'the style is cleared, leaving geometry with no appearance': () =>
+            offline.setStyle(map!.id!, styleId: null, styleJson: '{}'),
+        'the archive file is deleted underneath us': () async {
+          await File(map!.path).delete();
+          await offline.verifyAll();
+          settings.setOfflineMaps(offline.maps);
+        },
+        'nothing is registered at all': () async =>
+            settings.setOfflineMaps(const []),
+      };
+
+      for (final entry in breakages.entries) {
+        await entry.value();
+        settings.setOfflineMaps(offline.maps);
+
+        expect(trips.isRecording, isTrue, reason: entry.key);
+        expect(trips.currentTripId, id, reason: entry.key);
+      }
+
+      await trips.recordPoint(fix(second: 8, north: 160));
+      await trips.finishTrip(endPoint: fix(second: 12, north: 240));
+
+      expect((await TripDao().getById(id))!.endTime, isNotNull);
+      expect(await LocationPointDao().getByTripId(id), isNotEmpty);
     });
   });
 }
