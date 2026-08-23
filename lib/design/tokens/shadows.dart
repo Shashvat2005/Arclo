@@ -1,6 +1,6 @@
 library;
 
-/// Centralized elevation/shadow system for Car Tracker.
+/// Centralized elevation/shadow system for Arclo.
 /// Minimal, intentional depth hierarchy. Relies on material, contrast,
 /// and spacing more than heavy shadows.
 /// Supports light and dark modes appropriately.

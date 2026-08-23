@@ -1,19 +1,55 @@
-# car_tracker
+# Arclo
 
-A new Flutter project.
+**Every drive, drawn.**
 
-## Getting Started
+Arclo records where you went and draws it on a map. Trips, routes, stops and
+vehicles live in one SQLite database on the device; nothing is uploaded and
+there is no account to sign in to.
 
-This project is a starting point for a Flutter application.
+- **Tracking** — start, pause, resume and stop a recording, with automatic stop
+  detection, GPS filtering, background recording and interrupted-trip recovery.
+- **Travel modes** — walking, cycling, car and train, each with its own
+  filtering and its own idea of what counts as movement.
+- **Maps** — OpenStreetMap, MapTiler, any custom XYZ server, and offline raster
+  or vector archives (MBTiles and PMTiles) that work in airplane mode.
+- **History** — search, filters, sorting, favourites, collections and month
+  grouping, with per-trip statistics and a full-screen route map.
+- **Compass** — a standalone compass, on its own tab.
 
-A few resources to get you started if this is your first Flutter project:
+Navigation is implemented and deliberately switched off for V1.0. See
+[Navigation](#navigation--implemented-and-frozen-out-of-v10) for what that
+means and what has to happen before it is turned on.
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+## Brand
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+The mark is one arc and one node: the node's centre sits on the arc's own
+58-unit circle, so it reads as something continuing along a route rather than a
+dot parked beside it. Two primitives, no arrow, no compass rose, no car.
+
+`lib/design/brand/trace_mark.dart` draws it from that geometry and takes its two
+colours from the app's palette, so the splash mark is the same blue as the
+controls on Home in either theme. The launcher icons are rasterised from the
+same numbers — `AppIcon-1024-{light,dark,tinted}.png` for iOS, an adaptive icon
+with a monochrome layer for Android.
+
+Every user-visible occurrence of the product name reads from `Arclo` in
+`lib/design/brand/arclo_brand.dart` rather than being spelled out, which is what
+stops the app drifting back into having three names for itself.
+
+## Getting started
+
+```
+flutter pub get
+flutter run
+```
+
+MapTiler is optional. To compile a key in:
+
+```
+flutter run --dart-define=MAPTILER_API_KEY=your_key
+```
+
+Without one the app draws OpenStreetMap, which needs no account.
 
 ## Maps
 

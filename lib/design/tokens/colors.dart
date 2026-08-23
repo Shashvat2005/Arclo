@@ -1,6 +1,6 @@
 library;
 
-/// Semantic color system for Car Tracker.
+/// Semantic color system for Arclo.
 /// Provides light/dark variants for every semantic role.
 /// Do not use literal color values in widgets; reference these tokens.
 

@@ -75,7 +75,7 @@ class EmptyState extends StatelessWidget {
   };
 
   IconData get _icon => switch (kind) {
-    EmptyStateKind.noTrips => Icons.directions_car_outlined,
+    EmptyStateKind.noTrips => Icons.route_outlined,
     EmptyStateKind.noSearchResults => Icons.search_off_rounded,
     EmptyStateKind.noFilterResults => Icons.filter_list_off_rounded,
     EmptyStateKind.noFavorites => Icons.star_outline_rounded,

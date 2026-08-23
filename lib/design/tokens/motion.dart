@@ -1,6 +1,6 @@
 library;
 
-/// Centralized motion specification for Car Tracker.
+/// Centralized motion specification for Arclo.
 /// Based on spring physics (damping + response) rather than fixed durations.
 /// Supports interruptibility, velocity handoff, and reduced motion.
 ///

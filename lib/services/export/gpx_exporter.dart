@@ -1,4 +1,5 @@
 import '../../models/location_point.dart';
+import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'trip_exporter.dart';
 
 class GPXExporter implements TripExporter {
@@ -12,7 +13,7 @@ class GPXExporter implements TripExporter {
     buffer.writeln('<?xml version="1.0" encoding="UTF-8"?>');
 
     buffer.writeln(
-      '<gpx version="1.1" creator="Car Tracker" '
+      '<gpx version="1.1" creator="${Arclo.fileCreator}" '
       'xmlns="http://www.topografix.com/GPX/1/1">',
     );
 

@@ -231,7 +231,7 @@ void main() {
 
       expect(plist, contains('<key>UIBackgroundModes</key>'));
       expect(plist, contains('<string>location</string>'));
-      expect(plist, contains('<string>Car Tracker</string>'));
+      expect(plist, contains('<string>Arclo</string>'));
     });
 
     test('the app icon set is complete and well formed', () {
@@ -381,7 +381,7 @@ void main() {
       // The label under the icon. It shipped as the package name.
       expect(
         File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
-        contains('android:label="Car Tracker"'),
+        contains('android:label="Arclo"'),
       );
     });
   });

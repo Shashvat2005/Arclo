@@ -1,6 +1,6 @@
 library;
 
-/// Centralized spacing system for Car Tracker.
+/// Centralized spacing system for Arclo.
 /// Based on a 4-point grid. All values are multiples of 4.
 /// Use semantic names rather than raw numbers.
 

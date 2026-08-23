@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AppColors.light.background. The native launch window uses this so a
+         cold start does not flash a different white before Flutter draws. -->
+    <color name="arclo_launch_background">#F8FAFC</color>
+</resources>

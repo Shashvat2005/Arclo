@@ -1,4 +1,5 @@
 import 'package:car_tracker/core/map/map_provider.dart';
+import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
@@ -98,7 +99,7 @@ class MapProviderIntroSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.tight),
                 Text(
-                  'Car Tracker draws maps with OpenStreetMap, which works '
+                  '${Arclo.name} draws maps with OpenStreetMap, which works '
                   'straight away and needs no account or API key.',
                   style: AppTypography.bodyMedium.copyWith(
                     color: colors.textSecondary,

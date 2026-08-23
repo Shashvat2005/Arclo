@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/design/app_theme.dart';
+import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:car_tracker/services/navigation/routing_settings_service.dart';
@@ -62,7 +63,7 @@ class MyApp extends StatelessWidget {
     return Consumer<ThemeProvider>(
       builder: (context, themeProvider, _) {
         return MaterialApp(
-          title: 'Car Tracker',
+          title: Arclo.name,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),

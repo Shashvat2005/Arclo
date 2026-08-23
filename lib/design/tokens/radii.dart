@@ -1,6 +1,6 @@
 library;
 
-/// Centralized corner radius system for Car Tracker.
+/// Centralized corner radius system for Arclo.
 /// Semantic names for different component types.
 /// Avoids "everything is a giant pill" - uses appropriate rounding per component.
 

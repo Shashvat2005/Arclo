@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'package:geolocator/geolocator.dart';
 
 /// How hard the app asks the platform to work for a position.
@@ -102,7 +103,7 @@ enum LocationAccuracyMode {
   /// is about how hard the sensor works, which is this mode's business rather
   /// than the travel mode's.
   LocationSettings platformSettings({
-    String notificationTitle = 'Car Tracker',
+    String notificationTitle = Arclo.name,
     String notificationText = 'Tracking your trip',
     ActivityType activityType = ActivityType.automotiveNavigation,
   }) {

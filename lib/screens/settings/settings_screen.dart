@@ -1,5 +1,7 @@
 import 'package:car_tracker/core/navigation/navigation_availability.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
+import 'package:car_tracker/design/brand/arclo_brand.dart';
+import 'package:car_tracker/design/brand/trace_mark.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
@@ -202,16 +204,14 @@ class SettingsScreen extends StatelessWidget {
 
     showAboutDialog(
       context: context,
-      applicationName: 'Car Tracker',
+      applicationName: Arclo.name,
       applicationVersion: '1.0.0',
-      applicationIcon: Icon(
-        Icons.directions_car_filled_rounded,
-        size: AppSpacing.xxl,
-        color: colors.brand,
-      ),
+      // The mark, not a car. Arclo records walks, rides and train journeys as
+      // readily as drives, and the brand is the arc rather than the vehicle.
+      applicationIcon: const TraceMark(size: AppSpacing.xxl),
       children: [
         Text(
-          'A simple and elegant app to track your drives.',
+          '${Arclo.tagline} Recorded on this device, drawn on your map.',
           style: AppTypography.bodyMedium.copyWith(color: colors.textSecondary),
         ),
         const SizedBox(height: AppSpacing.md),

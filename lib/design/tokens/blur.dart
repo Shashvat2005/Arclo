@@ -1,6 +1,6 @@
 library;
 
-/// Centralized blur and translucent material specifications for Car Tracker.
+/// Centralized blur and translucent material specifications for Arclo.
 /// Prevents every widget from inventing its own blur radius and opacity.
 /// Materials are used selectively for depth hierarchy, not everywhere.
 

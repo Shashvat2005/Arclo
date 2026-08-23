@@ -1,6 +1,6 @@
 library;
 
-/// Centralized typography system for Car Tracker.
+/// Centralized typography system for Arclo.
 /// Uses platform/system fonts (San Francisco on iOS, Roboto on Android)
 /// with optical sizing: tighter tracking for display, comfortable for body.
 /// All text styles respect Flutter's textScaleFactor for accessibility.
