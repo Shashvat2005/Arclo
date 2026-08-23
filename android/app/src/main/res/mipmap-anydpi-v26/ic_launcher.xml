@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One adaptive icon for both appearances. The background is a colour rather
+  than a drawable, so values-night swaps it; the foreground is a density
+  bucketed PNG, so mipmap-night-* swaps that. Neither needs a second XML.
+
+  monochrome drives Android 13+ themed icons: the system takes the alpha and
+  applies its own wallpaper colours, which is why the asset is a single flat
+  colour rather than the navy-and-blue mark.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>

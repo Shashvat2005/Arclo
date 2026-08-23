@@ -1,4 +1,4 @@
-library design.tokens.colors;
+library;
 
 /// Semantic color system for Car Tracker.
 /// Provides light/dark variants for every semantic role.

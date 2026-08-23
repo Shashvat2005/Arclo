@@ -4,6 +4,7 @@ import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/design/app_theme.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
+import 'package:car_tracker/services/navigation/routing_settings_service.dart';
 import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/landing/landing.dart';
@@ -35,6 +36,11 @@ void main() async {
       ),
     ),
   );
+
+  // Where routes come from, and how the user wants to be routed. Loaded
+  // before the first frame so Navigation can say whether routing is available
+  // rather than flickering through "not configured".
+  await RoutingSettingsService.instance.load();
 
   // The session starts in the user's default travel mode. Home may move it
   // for one trip; it is deliberately not persisted back.

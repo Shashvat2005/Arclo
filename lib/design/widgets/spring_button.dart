@@ -78,10 +78,17 @@ class SpringButton extends StatefulWidget {
   State<SpringButton> createState() => _SpringButtonState();
 }
 
-class _SpringButtonState extends State<SpringButton> with SingleTickerProviderStateMixin {
+class _SpringButtonState extends State<SpringButton>
+    with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
-  bool _isPressed = false;
+
+  // The controller runs 0 (at rest) to 1 (fully pressed); [_scaleAnimation]
+  // maps that onto 1.0 -> AppMotion.pressScale. It used to be driven in scale
+  // space — released to 1.0, pressed to pressScale — which the tween then
+  // mapped a second time, so a released button settled at pressScale and a
+  // pressed one at 0.9436. Every button in the app shrank on its first tap
+  // and stayed shrunk.
   bool _reduceMotion = false;
 
   @override
@@ -95,12 +102,6 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
     _scaleAnimation = _controller.drive(
       Tween<double>(begin: 1.0, end: AppMotion.pressScale),
     );
-
-    _controller.addListener(() {
-      if (!_controller.isAnimating && _controller.value == 0.0) {
-        // Animation completed (returned to 1.0)
-      }
-    });
   }
 
   @override
@@ -117,7 +118,6 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
 
   void _handleTapDown(TapDownDetails details) {
     if (!widget.enabled || widget.isLoading) return;
-    setState(() => _isPressed = true);
     _animateToPressed();
   }
 
@@ -137,11 +137,11 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
     final pressSpec = AppMotion.press.resolveReduced(_reduceMotion);
 
     if (_reduceMotion) {
-      _controller.value = 1.0 - (1.0 - AppMotion.pressScale);
+      _controller.value = 1.0;
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: AppMotion.pressScale);
+    final springSim = pressSpec.simulation(from: _controller.value, to: 1.0);
     _controller.animateWith(springSim);
   }
 
@@ -149,15 +149,12 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
     final pressSpec = AppMotion.press.resolveReduced(_reduceMotion);
 
     if (_reduceMotion) {
-      _controller.value = 1.0;
-      setState(() => _isPressed = false);
+      _controller.value = 0.0;
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: 1.0);
-    _controller.animateWith(springSim).then((_) {
-      if (mounted) setState(() => _isPressed = false);
-    });
+    final springSim = pressSpec.simulation(from: _controller.value, to: 0.0);
+    _controller.animateWith(springSim);
   }
 
   void _triggerHaptic() {
@@ -171,16 +168,16 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
     final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final (bgColor, fgColor, borderColor, shadowColor) = _resolveColors(colors, isDark);
+    final (bgColor, fgColor, borderColor, shadowColor) = _resolveColors(
+      colors,
+      isDark,
+    );
 
     final child = AnimatedBuilder(
       animation: _reduceMotion ? _dummyListenable : _controller,
       builder: (context, child) {
         final scale = _reduceMotion ? 1.0 : _scaleAnimation.value;
-        return Transform.scale(
-          scale: scale,
-          child: child,
-        );
+        return Transform.scale(scale: scale, child: child);
       },
       child: _ButtonContent(
         label: widget.label,
@@ -199,19 +196,28 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
       child: GestureDetector(
         onTapDown: widget.enabled && !widget.isLoading ? _handleTapDown : null,
         onTapUp: widget.enabled && !widget.isLoading ? _handleTapUp : null,
-        onTapCancel: widget.enabled && !widget.isLoading ? _handleTapCancel : null,
+        onTapCancel: widget.enabled && !widget.isLoading
+            ? _handleTapCancel
+            : null,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
-          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 100),
+          duration: _reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 100),
           curve: Curves.easeOut,
           constraints: BoxConstraints(
-            minWidth: widget.minWidth ?? (widget.fullWidth ? double.infinity : 0),
+            minWidth:
+                widget.minWidth ?? (widget.fullWidth ? double.infinity : 0),
             minHeight: widget.height ?? AppSpacing.actionButtonHeight,
           ),
           decoration: BoxDecoration(
-            color: widget.enabled ? bgColor : bgColor.withValues(alpha: AppMotion.disabledOpacity),
+            color: widget.enabled
+                ? bgColor
+                : bgColor.withValues(alpha: AppMotion.disabledOpacity),
             borderRadius: AppRadii.buttonBR,
-            border: borderColor != null ? Border.all(color: borderColor, width: 1.5) : null,
+            border: borderColor != null
+                ? Border.all(color: borderColor, width: 1.5)
+                : null,
             boxShadow: widget.enabled && shadowColor != null
                 ? [
                     BoxShadow(
@@ -246,7 +252,10 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
     );
   }
 
-  (Color, Color, Color?, Color?) _resolveColors(AppColorsData colors, bool isDark) {
+  (Color, Color, Color?, Color?) _resolveColors(
+    AppColorsData colors,
+    bool isDark,
+  ) {
     switch (widget.variant) {
       case SpringButtonVariant.primary:
         return (
@@ -270,12 +279,7 @@ class _SpringButtonState extends State<SpringButton> with SingleTickerProviderSt
           colors.error.withValues(alpha: 0.35),
         );
       case SpringButtonVariant.subtle:
-        return (
-          Colors.transparent,
-          colors.brand,
-          null,
-          null,
-        );
+        return (Colors.transparent, colors.brand, null, null);
     }
   }
 }

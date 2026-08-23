@@ -49,6 +49,97 @@ MapTiler the key rides on it as a query parameter.
 (`https://…/{z}/{x}/{y}.png`), with an optional key appended as `?key=` or
 substituted into a `{key}` placeholder.
 
+### Navigation — implemented, and frozen out of V1.0
+
+**Navigation is not reachable in V1.0.** The implementation below is complete
+and under test, but it has never run against a real routing server or a moving
+vehicle, so the ways in are closed: the Home mode selector, the destination
+search, the route preview, the guidance card, the speed-limit badge and the
+Settings › Navigation section are all hidden. Home offers Tracker and nothing
+else.
+
+Nothing was deleted to achieve that. One flag —
+`NavigationAvailability.isEnabled` in
+`lib/core/navigation/navigation_availability.dart` — gates the entry points;
+the models, services, providers, guidance widgets, `TripType.navigation` and
+the navigation columns on `Trips` all remain, and
+`test/navigation_freeze_test.dart` asserts both halves: that the freeze holds,
+and that nothing behind it was removed. Turning it back on is one line, after
+the device validation listed at the end of this section.
+
+The rest of this section describes what is behind the flag.
+
+Home's Navigation mode plans and follows a route. Tracker is unchanged.
+
+**The map and the router are two systems.** Any map — OpenStreetMap,
+MapTiler, a custom XYZ server, an offline raster or vector archive — works
+with any routing provider, and neither reads the other's settings. A
+structural test in `test/navigation_isolation_test.dart` enforces this by
+checking that neither layer references the other.
+
+**Routing** is `RoutingProvider`, implemented once by `ValhallaRoutingProvider`.
+Nothing above it knows Valhalla's JSON. Settings › Navigation chooses the
+provider and its server; **there is no default server**, because pointing a
+fresh install at somebody else's public deployment would make every user of
+this app a load problem for another project. The OSM demo server is offered
+in the UI with that warning attached.
+
+| Capability | Valhalla |
+|---|---|
+| Walking, cycling, car | yes (`pedestrian`, `bicycle`, `auto`) |
+| Train | **no** — refused with an explanation, never routed along roads |
+| Fastest, Shortest | yes |
+| Economy | yes, as a *documented approximation* — see below |
+| Balanced | **no** — Valhalla has nothing between fastest and shortest |
+| Avoid tolls, highways, ferries | yes |
+| Avoid unpaved | **no** — no costing option means this |
+| Alternatives | yes, up to 3 |
+| Speed limits | only where the server actually returns one |
+
+Each provider declares its `RoutingCapabilities`, and Settings shows only what
+the active one honours. A preference it cannot apply is dropped rather than
+sent and ignored.
+
+**Economy is not fuel-optimal routing.** No engine the app talks to has a
+consumption model. It prefers shorter, steadier, toll-free roads, which
+correlates with lower use and is a different claim — the option says so in
+the UI.
+
+**Search** is `GeocodingProvider`, implemented by MapTiler using the key
+already stored for tiles. Coordinates are parsed locally *before* any request:
+`28.6139, 77.2090` needs no key, no network and no account. Longitude-first
+input is supported only when it says so (`106.8272 E, 6.1754 S`) — a bare
+`100, 20` is rejected rather than silently reinterpreted.
+
+**Guidance** runs off the existing location stream. `LocationService →
+TripService → NavigationController`: fixes are pushed in, never subscribed to.
+There is exactly one `Geolocator.getPositionStream` in the app and a test
+asserts it.
+
+`RouteProgressMatcher` places the vehicle on the route — nearest point,
+walked forward from where it was last seen. It is not map matching, and is a
+seam so a real matcher can replace it. Rerouting needs a **sustained**
+deviation (50 m plus the fix's own error, across four consecutive fixes), so
+one bad fix never throws away a good route; arrival needs proximity *and* a
+stopped vehicle across three fixes, so driving past does not count.
+
+**Rerouting keeps the trip.** A new route, the same drive, the same
+statistics, one Trip row. If routing fails mid-drive the old route stays on
+screen and recording continues.
+
+**Planned and actual are never mixed.** The planned route is its own map
+layer, drawn under the recorded track; Trip Details shows them in separate
+sections. Navigation trips carry an explicit `TripType` — never inferred from
+the trip's name — and show a NAV badge in Trips.
+
+**An offline map is not an offline routing graph.** Routing always needs a
+connection, and the app says so rather than implying otherwise.
+
+**Before the flag is flipped**, in order of risk: a real Valhalla server's
+response shape (every parsing test uses hand-built JSON), off-route thresholds
+measured while actually driving, and arrival detection at a destination set
+back from the road or across a dual carriageway.
+
 ### Offline maps
 
 Settings › Maps › Offline Maps imports a map file from Files, iCloud Drive or
@@ -67,6 +158,16 @@ and read in place — nothing is unpacked, and nothing leaves the device.
 `maxZoom`: past an archive's deepest level flutter_map scales its own tiles up
 rather than hiding the layer, and in Automatic those levels go to the network
 instead.
+
+Vector archives fill that gap differently, because the two renderers fail
+differently. A raster archive keeps its layer and lets the network answer the
+individual tiles it does not hold. The vector renderer has no such seam —
+below an archive's shallowest zoom it returns an empty tile — so in Automatic
+the whole basemap swaps to the online provider at those levels. Above the
+archive's deepest zoom it stays vector, because the renderer re-draws the
+deepest tile's geometry at the larger scale and it stays sharp, unlike a
+stretched raster tile. Offline-only does neither: a mode that promises never
+to use data keeps that promise, blank levels and all.
 
 **Formats.** The importer identifies files by their contents, not their
 extension.

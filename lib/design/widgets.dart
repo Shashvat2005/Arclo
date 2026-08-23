@@ -1,5 +1,5 @@
 /// Design system reusable interaction components.
-library design.widgets;
+library;
 
 export 'widgets/spring_button.dart'
     show SpringButton, SpringButtonVariant;

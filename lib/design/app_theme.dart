@@ -1,4 +1,4 @@
-library design.app_theme;
+library;
 
 /// Application theme that integrates the design system with Material 3.
 /// This becomes the single source of truth for the app's visual language

@@ -5,7 +5,9 @@ import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/stop_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
+import 'package:car_tracker/core/navigation/trip_type.dart';
 import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/navigation_metadata.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/repository/location_repository.dart';
@@ -143,6 +145,7 @@ class TripService {
     required LocationPoint startPoint,
     required int vehicleId,
     TravelMode travelMode = TravelMode.defaultMode,
+    TripType type = TripType.tracking,
   }) async {
     // Starting on top of a live recording used to overwrite the current trip
     // id, abandoning a half-written trip in the database with no end time and
@@ -166,6 +169,11 @@ class TripService {
       // measured under: the same route filtered as a walk and as a drive does
       // not produce the same distance.
       travelMode: travelMode,
+
+      // Recorded at the start rather than inferred at the end. A trip that
+      // began under navigation is a navigation trip even if the user stopped
+      // following the route halfway.
+      type: type,
     );
 
     _currentTripId = await _tripRepository.startTrip(trip);
@@ -323,6 +331,7 @@ class TripService {
   Future<void> finishTrip({
     required LocationPoint endPoint,
     String? tripName,
+    NavigationMetadata? navigation,
   }) async {
     //----------------------------------------------------------
     // Flush any remaining buffered points
@@ -408,6 +417,19 @@ class TripService {
       maxSpeed: statistics.maxSpeed,
       maxElevation: statistics.maxElevation,
       minElevation: statistics.minElevation,
+
+      // Navigation metadata, where there was any. Deliberately alongside the
+      // measured statistics rather than mixed into them: the planned figures
+      // are what a router promised and the rest is what the GPS saw, and the
+      // only reason to keep both is to be able to tell them apart.
+      destinationLatitude: navigation?.destination?.latitude,
+      destinationLongitude: navigation?.destination?.longitude,
+      destinationName: navigation?.destinationName,
+      plannedDistance: navigation?.plannedDistance,
+      plannedDuration: navigation?.plannedDuration,
+      finalPlannedDistance: navigation?.finalPlannedDistance,
+      finalPlannedDuration: navigation?.finalPlannedDuration,
+      rerouteCount: navigation?.rerouteCount,
     );
 
     //----------------------------------------------------------
@@ -549,6 +571,36 @@ class TripService {
     if (tripId == _currentTripId) {
       throw StateError('Cannot discard the trip that is recording.');
     }
+    await deleteTrip(tripId);
+  }
+
+  /// Abandons the recording in progress and deletes everything it collected.
+  ///
+  /// The same [deleteTrip] every other deletion goes through — a second
+  /// removal path is how two of them end up disagreeing about what a stop or
+  /// a route point belongs to. What is different here is only the order: the
+  /// recorder lets go of the trip first, so nothing is still writing to rows
+  /// that are about to disappear.
+  ///
+  /// Idempotent: discarding when nothing is recording does nothing.
+  Future<void> discardCurrentTrip() async {
+    final tripId = _currentTripId;
+    if (tripId == null) return;
+
+    // Buffered points are dropped rather than flushed. They belong to a trip
+    // the user has just said they do not want.
+    _pendingPoints.clear();
+    _flushTimer?.cancel();
+    _flushTimer = null;
+
+    _currentTripId = null;
+    _filter = null;
+    _stopDetector = null;
+    _openStopId = null;
+    _observedPoints = 0;
+    _isRecoveredTrip = false;
+    _pauses.reset();
+
     await deleteTrip(tripId);
   }
 

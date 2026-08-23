@@ -1,3 +1,4 @@
+import 'package:car_tracker/core/navigation/navigation_availability.dart';
 import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
@@ -7,6 +8,7 @@ import 'package:car_tracker/screens/home/home_screen.dart';
 import 'package:car_tracker/screens/home/widgets/compass_widget.dart';
 import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/screens/home/widgets/home_mode_selector.dart';
+import 'package:car_tracker/screens/home/navigation/navigation_search.dart';
 import 'package:car_tracker/screens/home/widgets/travel_mode_selector.dart';
 import 'package:car_tracker/screens/main_navigation_screen.dart';
 import 'package:car_tracker/screens/settings/settings_screen.dart';
@@ -105,7 +107,69 @@ void main() {
     await settle(tester);
   }
 
-  group('Home offers two modes', () {
+  /// The V1.0 shipping state: one mode, and no way to reach the other.
+  ///
+  /// Kept as its own group rather than folded into the ones below, because
+  /// the two things being asserted are different. This group proves the
+  /// freeze; the groups that follow prove the frozen implementation still
+  /// works, and turn it on to do so.
+  group('Navigation is frozen out of V1.0', () {
+    test('Tracker is the only selectable mode', () {
+      expect(HomeMode.selectable, [HomeMode.tracker]);
+      expect(HomeMode.hasChoice, isFalse);
+      // Retained, not deleted: the implementation behind it is still here.
+      expect(HomeMode.values, contains(HomeMode.navigation));
+    });
+
+    testWidgets('Home shows no mode selector at all', (tester) async {
+      await pumpHome(tester);
+
+      // Not an empty or disabled segment — nothing. A one-option segmented
+      // control is a dead button dressed as a choice.
+      expect(find.byType(HomeModeSelector), findsNothing);
+      expect(find.text('Navigation'), findsNothing);
+      expect(find.text('Tracker'), findsNothing);
+    });
+
+    testWidgets('what Tracker offers is all still there', (tester) async {
+      await pumpHome(tester);
+
+      expect(find.byType(TravelModeSelector), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Start drive tracking')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('Map is following your vehicle')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('no navigation surface is reachable', (tester) async {
+      await pumpHome(tester);
+
+      expect(find.byType(NavigationSearchField), findsNothing);
+      expect(find.text('Search destination'), findsNothing);
+    });
+
+    testWidgets('the freeze survives a tab round trip', (tester) async {
+      await pumpShell(tester);
+      final scope = MainNavigationScope.maybeOf(
+        tester.element(find.byType(HomeScreen)),
+      )!;
+
+      await goTo(tester, scope, NavigationPage.trips);
+      await goTo(tester, scope, NavigationPage.home);
+
+      expect(find.byType(HomeModeSelector), findsNothing);
+      expect(find.byType(TravelModeSelector), findsOneWidget);
+    });
+  });
+
+  group('Home offers two modes, once Navigation is unfrozen', () {
+    setUp(NavigationAvailability.enableForTesting);
+    tearDown(NavigationAvailability.reset);
+
     testWidgets('Tracker is where it starts', (tester) async {
       await pumpHome(tester);
 
@@ -370,6 +434,11 @@ void main() {
   });
 
   group('Home offers a travel mode as well as a map mode', () {
+    // The map-mode half of this group only exists with Navigation enabled;
+    // the travel-mode half is V1.0 behaviour either way.
+    setUp(NavigationAvailability.enableForTesting);
+    tearDown(NavigationAvailability.reset);
+
     testWidgets('both selectors are on the map, and independent', (
       tester,
     ) async {
@@ -427,10 +496,31 @@ void main() {
       await tester.tap(find.text(HomeMode.navigation.label));
       await settle(tester);
 
+      // Navigation shows a destination field where the travel selector was —
+      // the mode still applies, since it is what routes are planned for, but
+      // it is not a control to offer over a map the driver is following.
+      expect(find.byType(TravelModeSelector), findsNothing);
+
+      // The choice survives the round trip, which is what this test is about.
+      await tester.tap(find.text(HomeMode.tracker.label));
+      await settle(tester);
+
       expect(
         tester.widget<TravelModeSelector>(find.byType(TravelModeSelector)).mode,
         TravelMode.train,
       );
+    });
+
+    testWidgets('Navigation offers a destination search instead', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+
+      await tester.tap(find.text(HomeMode.navigation.label));
+      await settle(tester);
+
+      expect(find.byType(NavigationSearchField), findsOneWidget);
+      expect(find.text('Search destination'), findsOneWidget);
     });
   });
 }

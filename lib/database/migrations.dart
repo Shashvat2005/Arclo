@@ -32,6 +32,41 @@ class DatabaseMigrations {
     await step(9, _migrationV9);
     await step(10, _migrationV10);
     await step(11, _migrationV11);
+    await step(12, _migrationV12);
+  }
+
+  /// Tells navigation trips from tracked ones, and records what was planned.
+  ///
+  /// Nine additive columns and no data rewritten. The default of 'tracking'
+  /// is a statement of fact: navigation did not exist before v12, so every
+  /// existing trip was a tracked one. The destination and planned figures
+  /// stay null, which for a tracked trip is exactly what they mean — and no
+  /// existing statistic is touched, because distance, duration and speeds
+  /// were measured from GPS and have nothing to do with any plan.
+  static Future<void> _migrationV12(Database db) async {
+    await db.execute('''
+      ALTER TABLE ${DatabaseConstants.tripsTable}
+      ADD COLUMN ${DatabaseConstants.tripType}
+      TEXT NOT NULL DEFAULT 'tracking';
+    ''');
+
+    const nullableColumns = <String, String>{
+      DatabaseConstants.tripDestinationLatitude: 'REAL',
+      DatabaseConstants.tripDestinationLongitude: 'REAL',
+      DatabaseConstants.tripDestinationName: 'TEXT',
+      DatabaseConstants.tripPlannedDistance: 'REAL',
+      DatabaseConstants.tripPlannedDuration: 'REAL',
+      DatabaseConstants.tripFinalPlannedDistance: 'REAL',
+      DatabaseConstants.tripFinalPlannedDuration: 'REAL',
+      DatabaseConstants.tripRerouteCount: 'INTEGER',
+    };
+
+    for (final entry in nullableColumns.entries) {
+      await db.execute('''
+        ALTER TABLE ${DatabaseConstants.tripsTable}
+        ADD COLUMN ${entry.key} ${entry.value};
+      ''');
+    }
   }
 
   /// Tells raster archives from vector ones.

@@ -125,12 +125,7 @@ abstract final class BundledStyleData {
           'source': 'protomaps',
           'source-layer': 'roads',
           'minzoom': 12,
-          'filter': [
-            '!in',
-            'kind',
-            'highway',
-            'major_road',
-          ],
+          'filter': ['!in', 'kind', 'highway', 'major_road'],
           'layout': {'line-cap': 'round', 'line-join': 'round'},
           'paint': {
             'line-color': roadFill,
@@ -147,12 +142,7 @@ abstract final class BundledStyleData {
           'source': 'protomaps',
           'source-layer': 'roads',
           'minzoom': 6,
-          'filter': [
-            'in',
-            'kind',
-            'highway',
-            'major_road',
-          ],
+          'filter': ['in', 'kind', 'highway', 'major_road'],
           'layout': {'line-cap': 'round', 'line-join': 'round'},
           'paint': {
             'line-color': major,
@@ -177,10 +167,7 @@ abstract final class BundledStyleData {
           'source': 'protomaps',
           'source-layer': 'places',
           'minzoom': 4,
-          'layout': {
-            'text-field': '{name}',
-            'text-size': 12.0,
-          },
+          'layout': {'text-field': '{name}', 'text-size': 12.0},
           'paint': {
             'text-color': text,
             'text-halo-color': halo,
@@ -275,13 +262,7 @@ abstract final class BundledStyleData {
           'source': 'openmaptiles',
           'source-layer': 'transportation',
           'minzoom': 12,
-          'filter': [
-            '!in',
-            'class',
-            'motorway',
-            'trunk',
-            'primary',
-          ],
+          'filter': ['!in', 'class', 'motorway', 'trunk', 'primary'],
           'layout': {'line-cap': 'round', 'line-join': 'round'},
           'paint': {
             'line-color': roadFill,
@@ -298,13 +279,7 @@ abstract final class BundledStyleData {
           'source': 'openmaptiles',
           'source-layer': 'transportation',
           'minzoom': 5,
-          'filter': [
-            'in',
-            'class',
-            'motorway',
-            'trunk',
-            'primary',
-          ],
+          'filter': ['in', 'class', 'motorway', 'trunk', 'primary'],
           'layout': {'line-cap': 'round', 'line-join': 'round'},
           'paint': {
             'line-color': major,
@@ -329,10 +304,7 @@ abstract final class BundledStyleData {
           'source': 'openmaptiles',
           'source-layer': 'place',
           'minzoom': 4,
-          'layout': {
-            'text-field': '{name}',
-            'text-size': 12.0,
-          },
+          'layout': {'text-field': '{name}', 'text-size': 12.0},
           'paint': {
             'text-color': text,
             'text-halo-color': halo,

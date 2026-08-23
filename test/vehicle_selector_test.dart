@@ -23,10 +23,10 @@ class _Harness extends StatefulWidget {
   final Vehicle? initialSelection;
 
   @override
-  State<_Harness> createState() => _HarnessState();
+  State<_Harness> createState() => HarnessState();
 }
 
-class _HarnessState extends State<_Harness> {
+class HarnessState extends State<_Harness> {
   Vehicle? result;
   bool completed = false;
   int opens = 0;
@@ -61,7 +61,7 @@ class _HarnessState extends State<_Harness> {
   }
 }
 
-Future<_HarnessState> openSelector(
+Future<HarnessState> openSelector(
   WidgetTester tester, {
   required List<Vehicle> vehicles,
   Vehicle? initialSelection,
@@ -74,7 +74,7 @@ Future<_HarnessState> openSelector(
   await tester.tap(find.text('Start Trip'));
   await tester.pumpAndSettle();
 
-  return tester.state<_HarnessState>(find.byType(_Harness));
+  return tester.state<HarnessState>(find.byType(_Harness));
 }
 
 void main() {

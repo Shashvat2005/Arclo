@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 11;
+  static const int databaseVersion = 12;
 
   // ===========================
   // Table Names
@@ -75,6 +75,22 @@ class DatabaseConstants {
   /// How the user was travelling. Null on trips recorded before v9,
   /// which is not the same fact as a trip explicitly recorded as a drive.
   static const String tripTravelMode = "travelMode";
+
+  /// v12. How the trip was recorded, and what it was navigating to.
+  ///
+  /// Metadata only: never the routing response, and never the planned
+  /// geometry. The recorded GPS track is already the record of where the
+  /// vehicle went; storing the plan's shape beside it would double the rows
+  /// to say something different.
+  static const String tripType = "tripType";
+  static const String tripDestinationLatitude = "destinationLatitude";
+  static const String tripDestinationLongitude = "destinationLongitude";
+  static const String tripDestinationName = "destinationName";
+  static const String tripPlannedDistance = "plannedDistance";
+  static const String tripPlannedDuration = "plannedDuration";
+  static const String tripFinalPlannedDistance = "finalPlannedDistance";
+  static const String tripFinalPlannedDuration = "finalPlannedDuration";
+  static const String tripRerouteCount = "rerouteCount";
 
   // ---------------------------------------------------------------------------
   // Offline maps

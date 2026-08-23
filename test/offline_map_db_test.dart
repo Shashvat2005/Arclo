@@ -8,7 +8,8 @@ import 'package:car_tracker/database/tables/collections_table.dart';
 import 'package:car_tracker/database/tables/location_points_table.dart';
 import 'package:car_tracker/database/tables/offline_maps_table.dart';
 import 'package:car_tracker/database/tables/stops_table.dart';
-import 'package:car_tracker/database/tables/trips_table.dart';
+
+import 'support/legacy_schema.dart';
 import 'package:car_tracker/database/tables/vehicles_table.dart';
 import 'package:car_tracker/models/offline_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +27,14 @@ Future<Database> openV9() {
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON;'),
       onCreate: (db, _) async {
         await db.execute(VehiclesTable.createTable);
-        await db.execute(TripsTable.createTable);
+        // The v9-era Trips table, not today's. `TripsTable.createTable` is the
+        // current shape and grows with the app; building it here and then
+        // running migrations would try to add columns that are already there.
+        await db.execute(tripsTablePreV9);
+        await db.execute('''
+          ALTER TABLE ${DatabaseConstants.tripsTable}
+          ADD COLUMN ${DatabaseConstants.tripTravelMode} TEXT;
+        ''');
         await db.execute(LocationPointsTable.createTable);
         await db.execute(CollectionsTable.createTable);
         await db.execute(TripCollectionsTable.createTable);

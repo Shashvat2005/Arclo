@@ -1,4 +1,4 @@
-library design.tokens.typography;
+library;
 
 /// Centralized typography system for Car Tracker.
 /// Uses platform/system fonts (San Francisco on iOS, Roboto on Android)

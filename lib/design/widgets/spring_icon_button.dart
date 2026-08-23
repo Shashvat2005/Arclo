@@ -75,9 +75,17 @@ class SpringIconButton extends StatefulWidget {
   State<SpringIconButton> createState() => _SpringIconButtonState();
 }
 
-class _SpringIconButtonState extends State<SpringIconButton> with SingleTickerProviderStateMixin {
+class _SpringIconButtonState extends State<SpringIconButton>
+    with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
+
+  // The controller runs 0 (at rest) to 1 (fully pressed); [_scaleAnimation]
+  // maps that onto 1.0 -> AppMotion.pressScale. It used to be driven in scale
+  // space — released to 1.0, pressed to pressScale — which the tween then
+  // mapped a second time, so a released button settled at pressScale and a
+  // pressed one at 0.9436. Every button in the app shrank on its first tap
+  // and stayed shrunk.
   bool _reduceMotion = false;
 
   @override
@@ -126,11 +134,11 @@ class _SpringIconButtonState extends State<SpringIconButton> with SingleTickerPr
     final pressSpec = AppMotion.press.resolveReduced(_reduceMotion);
 
     if (_reduceMotion) {
-      _controller.value = 1.0 - (1.0 - AppMotion.pressScale);
+      _controller.value = 1.0;
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: AppMotion.pressScale);
+    final springSim = pressSpec.simulation(from: _controller.value, to: 1.0);
     _controller.animateWith(springSim);
   }
 
@@ -138,11 +146,11 @@ class _SpringIconButtonState extends State<SpringIconButton> with SingleTickerPr
     final pressSpec = AppMotion.press.resolveReduced(_reduceMotion);
 
     if (_reduceMotion) {
-      _controller.value = 1.0;
+      _controller.value = 0.0;
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: 1.0);
+    final springSim = pressSpec.simulation(from: _controller.value, to: 0.0);
     _controller.animateWith(springSim);
   }
 
@@ -168,10 +176,7 @@ class _SpringIconButtonState extends State<SpringIconButton> with SingleTickerPr
       animation: _reduceMotion ? _dummyListenable : _controller,
       builder: (context, child) {
         final scale = _reduceMotion ? 1.0 : _scaleAnimation.value;
-        return Transform.scale(
-          scale: scale,
-          child: child,
-        );
+        return Transform.scale(scale: scale, child: child);
       },
       child: _IconButtonContent(
         icon: widget.icon,
@@ -192,7 +197,9 @@ class _SpringIconButtonState extends State<SpringIconButton> with SingleTickerPr
         onTapCancel: widget.enabled ? _handleTapCancel : null,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
-          duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 100),
+          duration: _reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 100),
           curve: Curves.easeOut,
           width: buttonSize,
           height: buttonSize,
@@ -225,10 +232,7 @@ class _SpringIconButtonState extends State<SpringIconButton> with SingleTickerPr
     );
 
     if (widget.tooltip != null) {
-      button = Tooltip(
-        message: widget.tooltip!,
-        child: button,
-      );
+      button = Tooltip(message: widget.tooltip!, child: button);
     }
 
     return button;
@@ -287,10 +291,7 @@ class _IconButtonContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconTheme(
-      data: IconThemeData(
-        color: fgColor,
-        size: iconSize,
-      ),
+      data: IconThemeData(color: fgColor, size: iconSize),
       child: icon,
     );
   }

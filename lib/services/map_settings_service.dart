@@ -124,6 +124,16 @@ class MapSettingsService extends ChangeNotifier {
   /// working key came from when the user has not entered one.
   bool get hasBuildTimeKey => MapProviders.buildTimeMapTilerKey.isNotEmpty;
 
+  /// The MapTiler key, for the services that need to send it.
+  ///
+  /// Geocoding uses the same account as tiles, so it reads the same key
+  /// rather than asking the user for a second copy of a string they already
+  /// gave the app. Nothing in the UI calls this — Settings shows
+  /// [hasStoredMapTilerKey] — and no caller may print it.
+  String get mapTilerKeyForServices => _maptilerKey.trim().isNotEmpty
+      ? _maptilerKey.trim()
+      : MapProviders.buildTimeMapTilerKey.trim();
+
   bool get isLoaded => _loaded;
 
   /// The online provider as configured, whatever the current mode.
@@ -160,12 +170,43 @@ class MapSettingsService extends ChangeNotifier {
   /// actually go and fix.
   MapProviderConfig get _automatic {
     final offline = offlineConfig;
-    if (offline.isUsable) return offline;
+    if (offline.isUsable) {
+      if (_isBelowFloorOf(offline)) {
+        final online = onlineConfig;
+        if (online.isUsable) return online;
+      }
+      return offline;
+    }
 
     final online = onlineConfig;
     if (online.isUsable) return online;
 
     return hasOfflineMaps ? offline : online;
+  }
+
+  /// Whether the chosen archive is a vector one the map has zoomed out past.
+  ///
+  /// The raster and vector paths fill a zoom gap differently, because their
+  /// renderers fail differently. A raster archive keeps its layer and lets
+  /// [OfflineTileProvider.withNetworkFallback] answer the individual tiles it
+  /// does not hold. The vector renderer has no such seam: below the archive's
+  /// shallowest zoom it returns an empty tile, and the result is a blank
+  /// world where Automatic is supposed to fill in. So Automatic swaps the
+  /// whole basemap for the online one at those levels instead.
+  ///
+  /// Deliberately one-sided. Past the archive's *deepest* zoom the renderer
+  /// re-draws the deepest tile's geometry at the larger scale, which stays
+  /// sharp — unlike a stretched raster tile — so there is nothing to fix, and
+  /// swapping the basemap mid-pinch would be a worse map, not a better one.
+  @visibleForTesting
+  bool get isBelowVectorFloor =>
+      _sourceMode == MapSourceMode.automatic && _isBelowFloorOf(offlineConfig);
+
+  bool _isBelowFloorOf(MapProviderConfig offline) {
+    if (!offline.isVector || !offline.isUsable) return false;
+
+    final zoom = _zoom;
+    return zoom != null && zoom < offline.minZoom;
   }
 
   /// Whether an archive being drawn should have the network behind it.

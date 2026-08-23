@@ -46,6 +46,28 @@ class TripsTable {
 
       ${DatabaseConstants.tripTravelMode} TEXT,
 
+      -- v12. 'tracking' or 'navigation'. Everything recorded before v12 was
+      -- tracking: navigation did not exist to produce anything else.
+      ${DatabaseConstants.tripType} TEXT NOT NULL DEFAULT 'tracking',
+
+      -- Where the driver was heading, for a navigation trip. All null for a
+      -- tracked one, which is what having no destination means.
+      ${DatabaseConstants.tripDestinationLatitude} REAL,
+      ${DatabaseConstants.tripDestinationLongitude} REAL,
+      ${DatabaseConstants.tripDestinationName} TEXT,
+
+      -- What the first route promised, in metres and seconds. Kept apart from
+      -- the actual figures on purpose: comparing plan to outcome is the only
+      -- reason to store either.
+      ${DatabaseConstants.tripPlannedDistance} REAL,
+      ${DatabaseConstants.tripPlannedDuration} REAL,
+
+      -- What the last route promised, after any rerouting.
+      ${DatabaseConstants.tripFinalPlannedDistance} REAL,
+      ${DatabaseConstants.tripFinalPlannedDuration} REAL,
+
+      ${DatabaseConstants.tripRerouteCount} INTEGER,
+
       FOREIGN KEY (${DatabaseConstants.tripVehicleId})
       REFERENCES ${DatabaseConstants.vehiclesTable}(${DatabaseConstants.vehicleId})
       ON DELETE RESTRICT

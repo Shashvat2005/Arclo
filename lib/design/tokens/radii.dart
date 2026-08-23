@@ -1,4 +1,4 @@
-library design.tokens.radii;
+library;
 
 /// Centralized corner radius system for Car Tracker.
 /// Semantic names for different component types.

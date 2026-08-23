@@ -1,4 +1,4 @@
-library design.tokens.shadows;
+library;
 
 /// Centralized elevation/shadow system for Car Tracker.
 /// Minimal, intentional depth hierarchy. Relies on material, contrast,

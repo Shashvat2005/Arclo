@@ -3,7 +3,10 @@ import 'dart:math';
 
 import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/core/orientation/map_orientation.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
@@ -25,6 +28,19 @@ import 'package:car_tracker/services/permission_service.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/core/navigation/coordinate_parser.dart';
+import 'package:car_tracker/core/navigation/geocoding_provider.dart';
+import 'package:car_tracker/core/navigation/navigation_state.dart';
+import 'package:car_tracker/core/navigation/trip_type.dart';
+import 'package:car_tracker/models/navigation_metadata.dart';
+import 'package:car_tracker/screens/home/navigation/navigation_card.dart';
+import 'package:car_tracker/screens/home/navigation/navigation_route_layer.dart';
+import 'package:car_tracker/screens/home/navigation/navigation_search.dart';
+import 'package:car_tracker/screens/home/navigation/route_preview_sheet.dart';
+import 'package:car_tracker/screens/home/navigation/speed_limit_badge.dart';
+import 'package:car_tracker/services/navigation/navigation_controller.dart';
+import 'package:car_tracker/services/navigation/navigation_services.dart';
+import 'package:car_tracker/services/navigation/routing_settings_service.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -93,6 +109,32 @@ class _HomeScreenState extends State<HomeScreen>
 
   StreamSubscription<double>? _compassSubscription;
 
+  /// Routing and search, built from Settings. Deliberately unrelated to the
+  /// map provider: the visible map and the routing engine are two systems,
+  /// and neither reads the other's configuration.
+  final NavigationServices _navigationServices = NavigationServices();
+
+  /// The navigation session. Owns the state machine, the route, the progress
+  /// and the reroute policy — and no location stream of its own.
+  late final NavigationController _navigation = NavigationController(
+    routingProvider: () => _navigationServices.routing,
+  );
+
+  final RoutingSettingsService _routingSettings =
+      RoutingSettingsService.instance;
+
+  /// Recently chosen destinations, newest first.
+  ///
+  /// Held in memory and capped. A destination history worth persisting is its
+  /// own feature with its own privacy questions; a short list that survives
+  /// until the app closes is genuinely useful and costs nothing.
+  final List<GeoPlace> _recentDestinations = [];
+  static const int _maxRecents = 5;
+
+  /// Set while the user is picking a destination by tapping the map.
+  bool _choosingOnMap = false;
+  LatLng? _chosenPoint;
+
   /// Whether the map has laid out yet.
   ///
   /// [MapController.camera] throws before the first frame, and headings do not
@@ -115,6 +157,15 @@ class _HomeScreenState extends State<HomeScreen>
     _travel.addListener(_onTravelModeChanged);
     if (!_travel.isLoaded) _travel.load();
     _orientation.setTravelMode(_travel.current);
+
+    _navigation.addListener(_onNavigationChanged);
+    _navigation.setTravelMode(_travel.current);
+    _routingSettings.addListener(_onRoutingSettingsChanged);
+    if (!_routingSettings.isLoaded) {
+      _routingSettings.load().then((_) => _onRoutingSettingsChanged());
+    } else {
+      _onRoutingSettingsChanged();
+    }
 
     // A recording the app never got to finish is offered back to the user
     // before anything else can start a new one on top of it.
@@ -176,8 +227,215 @@ class _HomeScreenState extends State<HomeScreen>
     _orientation.removeListener(_onOrientationChanged);
     _orientation.dispose();
 
+    _navigation.removeListener(_onNavigationChanged);
+    _navigation.dispose();
+    _routingSettings.removeListener(_onRoutingSettingsChanged);
+    _navigationServices.dispose();
+
     _locationService.dispose();
     super.dispose();
+  }
+
+  void _onNavigationChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Keeps the session routing with the preferences the user last chose.
+  void _onRoutingSettingsChanged() {
+    if (!mounted) return;
+    _navigation.preferences = _routingSettings.preferencesFor(
+      _navigationServices.routing.capabilities,
+    );
+    setState(() {});
+  }
+
+  //----------------------------------------------------------------------
+  // Navigation
+  //----------------------------------------------------------------------
+
+  /// Opens the destination search.
+  Future<void> _openSearch() async {
+    _navigation.beginSearch();
+
+    final chosen = await Navigator.of(context).push<GeoPlace>(
+      MaterialPageRoute<GeoPlace>(
+        fullscreenDialog: true,
+        builder: (_) => NavigationSearchOverlay(
+          geocoding: _navigationServices.geocoding,
+          near: _safeLatLng(_currentPoint ?? _currentLocation),
+          recents: _recentDestinations,
+          onChooseOnMap: () {
+            Navigator.of(context).pop();
+            _beginChooseOnMap();
+          },
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (chosen == null) {
+      _navigation.cancelSearch();
+      return;
+    }
+
+    await _setDestination(chosen);
+  }
+
+  /// Lets the user tap the map instead of typing.
+  void _beginChooseOnMap() {
+    _navigation.cancelSearch();
+    setState(() {
+      _choosingOnMap = true;
+      _chosenPoint = null;
+    });
+  }
+
+  void _onMapTapped(LatLng point) {
+    if (!_choosingOnMap) return;
+    setState(() => _chosenPoint = point);
+  }
+
+  /// Confirms a tapped point as the destination.
+  ///
+  /// No reverse lookup is required to route there — a point is a point. The
+  /// name is decoration, fetched only if a key happens to be configured, and
+  /// its absence never blocks anything.
+  Future<void> _confirmChosenPoint() async {
+    final point = _chosenPoint;
+    if (point == null) return;
+
+    setState(() {
+      _choosingOnMap = false;
+      _chosenPoint = null;
+    });
+
+    final named = await _navigationServices.geocoding.describe(point);
+    if (!mounted) return;
+
+    await _setDestination(
+      named ??
+          GeoPlace(
+            title: CoordinateParser.format(point),
+            subtitle: 'Dropped pin',
+            coordinate: point,
+            kind: PlaceKind.coordinate,
+          ),
+    );
+  }
+
+  Future<void> _setDestination(GeoPlace place) async {
+    _recentDestinations
+      ..removeWhere((p) => p == place)
+      ..insert(0, place);
+    if (_recentDestinations.length > _maxRecents) {
+      _recentDestinations.removeRange(_maxRecents, _recentDestinations.length);
+    }
+
+    await _navigation.setDestination(
+      place,
+      origin: _safeLatLng(_currentPoint ?? _currentLocation),
+    );
+
+    if (!mounted) return;
+    if (_navigation.phase == NavigationPhase.routePreview) {
+      await _showRoutePreview();
+    }
+  }
+
+  Future<void> _showRoutePreview() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.25),
+      isScrollControlled: true,
+      builder: (sheetContext) => AnimatedBuilder(
+        animation: _navigation,
+        builder: (_, _) => RoutePreviewSheet(
+          session: _navigation.session,
+          preferences: _routingSettings.preferences,
+          now: DateTime.now(),
+          onSelect: _navigation.selectRoute,
+          onStart: () {
+            Navigator.pop(sheetContext);
+            _startNavigation();
+          },
+          onCancel: () {
+            Navigator.pop(sheetContext);
+            _navigation.reset();
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Begins following the selected route.
+  ///
+  /// Recording starts first and guidance second, in that order and through
+  /// the ordinary trip lifecycle. There is no navigation-specific recording
+  /// path: TripService starts the trip exactly as Tracker does, and only the
+  /// trip's type differs.
+  Future<void> _startNavigation() async {
+    if (_navigation.session.route == null) return;
+
+    if (!_tracking) {
+      await _startTracking(type: TripType.navigation);
+      if (!mounted) return;
+      if (!_tracking) return; // Cancelled, or permission refused.
+    }
+
+    _navigation.start();
+  }
+
+  /// Ends guidance, and asks what to do with the drive.
+  Future<void> _stopNavigation() async {
+    final choice = await showDialog<_NavigationEnding>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.dialogBR),
+        title: Text('End navigation?', style: AppTypography.headlineSmall),
+        content: Text(
+          'The drive has been recorded. Saving keeps it in Trips; discarding '
+          'removes it.',
+          style: AppTypography.bodyMedium,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text('Cancel', style: AppTypography.labelLarge),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, _NavigationEnding.discard),
+            child: Text(
+              'Discard Trip',
+              style: AppTypography.labelLarge.copyWith(
+                color: AppColors.of(dialogContext).error,
+              ),
+            ),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, _NavigationEnding.save),
+            child: Text('Save Trip', style: AppTypography.labelLarge),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted || choice == null) return;
+
+    if (choice == _NavigationEnding.save) {
+      await _stopAndSaveTracking(navigation: _navigation.outcome.toMetadata());
+    } else {
+      // Straight through the existing lifecycle. Navigation has no discard
+      // logic of its own: a trip is a trip, and duplicating the deletion path
+      // is how the two drift apart.
+      await _discardCurrentTrip();
+    }
+
+    if (!mounted) return;
+    _navigation.reset();
   }
 
   /// Applies the orientation to the map, and repaints the compass.
@@ -205,6 +463,10 @@ class _HomeScreenState extends State<HomeScreen>
   /// below it offer.
   void _setMode(HomeMode mode) {
     if (_mode == mode) return;
+    // Second line of defence behind the selector, which does not offer a mode
+    // this build has frozen. Nothing should be able to route the user into
+    // Navigation in V1.0, including a stale callback.
+    if (!HomeMode.selectable.contains(mode)) return;
 
     setState(() => _mode = mode);
     _orientation.setUseMode(
@@ -395,12 +657,54 @@ class _HomeScreenState extends State<HomeScreen>
     // settings service is told, and never asked.
     if (latLng != null) MapSettingsService.instance.setLocation(latLng);
 
+    //----------------------------------------------------------
+    // Guidance, from the same fix the recorder just saw.
+    //
+    // Pushed in rather than subscribed to. There is one location stream in
+    // this app and this is not it: a navigation controller with its own
+    // subscription would double the GPS load and give two slightly different
+    // answers about where the vehicle is.
+    //----------------------------------------------------------
+
+    _navigation.onLocation(point);
+
     if (_mapReady && latLng != null && _orientation.isFollowing) {
       _mapController.move(latLng, _mapController.camera.zoom);
     }
   }
 
-  Future<void> _startTracking() async {
+  /// Throws the current recording away, through the ordinary lifecycle.
+  Future<void> _discardCurrentTrip() async {
+    setState(() {
+      _stopping = true;
+      _statusMessage = 'Discarding trip';
+    });
+
+    await _subscription?.cancel();
+    _subscription = null;
+    await _locationService.stopTracking();
+
+    try {
+      await TripService.instance.discardCurrentTrip();
+    } catch (e) {
+      debugPrint('Failed to discard trip: $e');
+    }
+
+    _orientation.setTracking(false);
+
+    if (!mounted) return;
+    setState(() {
+      _tracking = false;
+      _stopping = false;
+      _paused = false;
+      _tripStartTime = null;
+      _rawPoints.clear();
+      _filteredPoints.clear();
+      _statusMessage = 'Ready';
+    });
+  }
+
+  Future<void> _startTracking({TripType type = TripType.tracking}) async {
     if (_tracking || _starting || _stopping) return;
 
     // Claimed before the first await, not after it. The vehicle selector is
@@ -472,6 +776,10 @@ class _HomeScreenState extends State<HomeScreen>
         // Captured once, here. From this point the trip owns the mode and the
         // selector is locked.
         travelMode: _travel.current,
+        // Recorded at the start, not inferred at the end: a drive begun under
+        // navigation is a navigation trip even if the driver abandoned the
+        // route halfway.
+        type: type,
       );
     } catch (e) {
       debugPrint('Failed to create trip: $e');
@@ -679,7 +987,7 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  Future<void> _stopAndSaveTracking() async {
+  Future<void> _stopAndSaveTracking({NavigationMetadata? navigation}) async {
     if (!_tracking || _stopping) return;
 
     // The trip ends when STOP is pressed, not when the naming dialog is
@@ -710,6 +1018,7 @@ class _HomeScreenState extends State<HomeScreen>
         await TripService.instance.finishTrip(
           endPoint: end,
           tripName: tripName,
+          navigation: navigation,
         );
       }
     } catch (_) {
@@ -922,6 +1231,12 @@ class _HomeScreenState extends State<HomeScreen>
 
     final modeLocked = _tracking || _starting || _stopping;
 
+    // The guidance surfaces replace the tracker ones only while a route is
+    // actually being followed. Navigation mode with no destination is still
+    // just a map.
+    final isNavigating =
+        _mode == HomeMode.navigation && _navigation.session.isActive;
+
     return Scaffold(
       // Everything floating over the map takes its colours from what the map
       // is drawing. Wrapping the whole stack rather than each control means
@@ -946,6 +1261,15 @@ class _HomeScreenState extends State<HomeScreen>
                   onMapReady: () {
                     if (mounted) setState(() => _mapReady = true);
                   },
+                  // The planned route, as its own layer under the recorded
+                  // track. Two different claims — where a router said to go,
+                  // and where the vehicle actually went — and drawing them as
+                  // one line would hide every deviation.
+                  navigationLayer: isNavigating
+                      ? NavigationRouteLayer(session: _navigation.session)
+                      : null,
+                  chosenPoint: _chosenPoint,
+                  onMapTap: _choosingOnMap ? _onMapTapped : null,
                 ),
               ),
             ),
@@ -982,13 +1306,34 @@ class _HomeScreenState extends State<HomeScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    HomeModeSelector(mode: _mode, onChanged: _setMode),
-                    const SizedBox(height: AppSpacing.tight),
-                    TravelModeSelector(
-                      mode: _travel.current,
-                      onChanged: _setTravelMode,
-                      enabled: !modeLocked,
-                    ),
+                    // Navigation is frozen for V1.0, leaving one mode and
+                    // so nothing to choose between; a one-segment control
+                    // would be a dead button dressed as a choice. The
+                    // selector returns with Navigation — see
+                    // NavigationAvailability.
+                    if (HomeMode.hasChoice) ...[
+                      HomeModeSelector(mode: _mode, onChanged: _setMode),
+                      const SizedBox(height: AppSpacing.tight),
+                    ],
+                    // Navigation swaps the travel selector for a destination
+                    // field. The mode still applies — it is what routes are
+                    // planned for — but choosing it mid-journey belongs to
+                    // Settings, not to a control over the map a driver is
+                    // following.
+                    if (_mode == HomeMode.navigation)
+                      NavigationSearchField(
+                        onTap: _openSearch,
+                        destination: _navigation.session.destination,
+                        onClear: _navigation.session.hasDestination
+                            ? _navigation.reset
+                            : null,
+                      )
+                    else
+                      TravelModeSelector(
+                        mode: _travel.current,
+                        onChanged: _setTravelMode,
+                        enabled: !modeLocked,
+                      ),
                   ],
                 ),
               ),
@@ -1003,30 +1348,130 @@ class _HomeScreenState extends State<HomeScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _buildActionButtons(isDark),
-                  const SizedBox(height: AppSpacing.buttonCardGap),
-                  HomeBottomCard(
-                    isDark: isDark,
-                    status: _statusMessage,
-                    isPaused: _paused,
-                    gpsAccuracy: safeGpsAccuracy,
-                    altitude: safeAltitudeText,
-                    coordinates: safeCoordinates,
-                    currentSpeed: safeSpeed,
-                    tripDuration: _tracking && _tripStartTime != null
-                        ? DateTime.now().difference(_tripStartTime!)
-                        : Duration.zero,
-                    tripDistance: _filteredPolyline.length >= 2
-                        ? _calculateDistance(_filteredPolyline)
-                        : 0.0,
-                    bearing: safeBearing,
-                  ),
+                  if (_choosingOnMap) ...[
+                    _ChooseOnMapBar(
+                      hasPoint: _chosenPoint != null,
+                      onConfirm: _confirmChosenPoint,
+                      onCancel: () => setState(() {
+                        _choosingOnMap = false;
+                        _chosenPoint = null;
+                      }),
+                    ),
+                    const SizedBox(height: AppSpacing.buttonCardGap),
+                  ],
+                  if (isNavigating)
+                    NavigationCard(
+                      session: _navigation.session,
+                      now: DateTime.now(),
+                      onStop: _stopNavigation,
+                    )
+                  else ...[
+                    _buildActionButtons(isDark),
+                    const SizedBox(height: AppSpacing.buttonCardGap),
+                    HomeBottomCard(
+                      isDark: isDark,
+                      status: _statusMessage,
+                      isPaused: _paused,
+                      gpsAccuracy: safeGpsAccuracy,
+                      altitude: safeAltitudeText,
+                      coordinates: safeCoordinates,
+                      currentSpeed: safeSpeed,
+                      tripDuration: _tracking && _tripStartTime != null
+                          ? DateTime.now().difference(_tripStartTime!)
+                          : Duration.zero,
+                      tripDistance: _filteredPolyline.length >= 2
+                          ? _calculateDistance(_filteredPolyline)
+                          : 0.0,
+                      bearing: safeBearing,
+                    ),
+                  ],
                 ],
               ),
             ),
+
+            // The speed limit, only where the routing data carried one. Its
+            // own control rather than a line in the card: a driver glances at
+            // it, and it has to be findable in the same place every time.
+            if (isNavigating)
+              Positioned(
+                top: 50 + AppSpacing.floatButtonSize + AppSpacing.md,
+                right: 16,
+                child: SafeArea(
+                  bottom: false,
+                  child: SpeedLimitBadge(
+                    currentSpeed: safeSpeed,
+                    speedLimit: _navigation.progress?.speedLimit,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 }
+
+/// The bar shown while the user is picking a destination on the map.
+class _ChooseOnMapBar extends StatelessWidget {
+  const _ChooseOnMapBar({
+    required this.hasPoint,
+    required this.onConfirm,
+    required this.onCancel,
+  });
+
+  final bool hasPoint;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MapControlPalette.of(context);
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.buttonCardGap),
+      decoration: BoxDecoration(
+        color: palette.background,
+        borderRadius: AppRadii.cardBR,
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            hasPoint
+                ? 'Tap again to move the pin'
+                : 'Tap the map to choose a destination',
+            style: AppTypography.bodySmall.copyWith(
+              color: palette.foregroundMuted,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.tight),
+          Row(
+            children: [
+              Expanded(
+                child: SpringButton(
+                  onPressed: onCancel,
+                  label: 'Cancel',
+                  variant: SpringButtonVariant.secondary,
+                  fullWidth: true,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.buttonCardGap),
+              Expanded(
+                child: SpringButton(
+                  onPressed: hasPoint ? onConfirm : null,
+                  label: 'Set destination',
+                  fullWidth: true,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What the user chose when ending navigation.
+enum _NavigationEnding { save, discard }

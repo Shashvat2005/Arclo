@@ -1,4 +1,4 @@
-library design.tokens.spacing;
+library;
 
 /// Centralized spacing system for Car Tracker.
 /// Based on a 4-point grid. All values are multiples of 4.

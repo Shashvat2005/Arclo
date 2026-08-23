@@ -1,3 +1,4 @@
+import 'package:car_tracker/core/navigation/navigation_availability.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
@@ -11,6 +12,7 @@ import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/screens/settings/widgets/theme_selector.dart';
 import 'package:car_tracker/screens/settings/widgets/maps_section.dart';
+import 'package:car_tracker/screens/settings/widgets/navigation_section.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_section.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_details_screen.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_editor_screen.dart';
@@ -91,23 +93,24 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: 'Version 1.0.0',
                   onTap: () => _showAboutDialog(context),
                 ),
+                // What the app actually does with the user's data, stated as
+                // fact rather than as a link to a document that does not
+                // exist yet. Both of these were tiles with an empty onTap.
                 SettingsTile(
                   icon: Icons.privacy_tip_outlined,
-                  title: 'Privacy Policy',
-                  subtitle: 'View our privacy policy',
-                  onTap: () {},
-                ),
-                SettingsTile(
-                  icon: Icons.description_outlined,
-                  title: 'Terms of Service',
-                  subtitle: 'View terms and conditions',
-                  onTap: () {},
+                  title: 'Privacy',
+                  subtitle: 'Where your data goes',
+                  onTap: () => _showPrivacyDialog(context),
                 ),
               ],
             ),
             const _VehiclesSection(),
             const TrackingSection(),
             const MapsSection(),
+            // Navigation is frozen for V1.0. Its settings configure a feature
+            // the user cannot reach, so they are hidden outright rather than
+            // shown disabled — see NavigationAvailability.
+            if (NavigationAvailability.isEnabled) const NavigationSection(),
             SettingsSection(
               title: 'Data',
               children: [
@@ -129,6 +132,67 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// What leaves the device, and when.
+  ///
+  /// Every claim here is checkable in the source: trips and vehicles live in
+  /// one local SQLite database, location never leaves the device, and the
+  /// only outbound requests are map tiles from whichever provider the user
+  /// chose. Written as a statement of behaviour, not as legal terms.
+  void _showPrivacyDialog(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: colors.surfaceElevated,
+        title: Text(
+          'Privacy',
+          style: AppTypography.headlineSmall.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final line in const [
+                'Your trips, routes, stops and vehicles are stored in a '
+                    'database on this device. Nothing is uploaded, and there '
+                    'is no account to sign in to.',
+                'Location is read only while you are recording a drive, or '
+                    'while the map is following you, and is written straight '
+                    'to that local database.',
+                'The only thing this app sends over the network is a request '
+                    'for map tiles, to whichever provider you chose in '
+                    'Settings › Maps. An offline map sends nothing at all.',
+                'Exporting a trip hands the file to whatever you share it '
+                    'with. Where it goes after that is up to you.',
+              ]) ...[
+                Text(
+                  line,
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.buttonCardGap),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Close',
+              style: AppTypography.labelLarge.copyWith(color: colors.brand),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -335,9 +399,7 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
   /// default change shows immediately.
   Future<void> _openVehicle(Vehicle vehicle) async {
     final changed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => VehicleDetailsScreen(vehicle: vehicle),
-      ),
+      MaterialPageRoute(builder: (_) => VehicleDetailsScreen(vehicle: vehicle)),
     );
     if (changed == true) _loadVehicles();
   }
@@ -370,10 +432,11 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
             (v) => SettingsTile(
               icon: Icons.directions_car_rounded,
               title: v.name,
-              subtitle: [
-                if (v.isDefault) 'Default',
-                if (v.hasDescriptor) v.descriptor,
-              ].join(' · ').isEmpty
+              subtitle:
+                  [
+                    if (v.isDefault) 'Default',
+                    if (v.hasDescriptor) v.descriptor,
+                  ].join(' · ').isEmpty
                   ? 'Tap to view and edit'
                   : [
                       if (v.isDefault) 'Default',

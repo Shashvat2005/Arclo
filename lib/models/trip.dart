@@ -1,4 +1,6 @@
+import 'package:car_tracker/core/navigation/trip_type.dart';
 import 'package:car_tracker/core/travel/travel_mode.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:car_tracker/database/database_constants.dart';
 
 class Trip {
@@ -106,6 +108,46 @@ class Trip {
   /// column existed the app recorded nothing but drives.
   TravelMode get resolvedTravelMode => travelMode ?? TravelMode.car;
 
+  // ---------------------------------------------------------------------------
+  // Navigation
+  // ---------------------------------------------------------------------------
+
+  /// How this trip was recorded.
+  ///
+  /// Explicit, never inferred from the name: somebody who calls a drive
+  /// "Navigate to the airport" has not used navigation, and somebody who
+  /// renames a navigation trip to "Tuesday" has not stopped having used it.
+  final TripType type;
+
+  /// Where the driver was heading. Null for a tracked trip.
+  final double? destinationLatitude;
+  final double? destinationLongitude;
+  final String? destinationName;
+
+  /// What the *first* route promised: metres and seconds.
+  final double? plannedDistance;
+  final double? plannedDuration;
+
+  /// What the *last* route promised, after any rerouting.
+  final double? finalPlannedDistance;
+  final double? finalPlannedDuration;
+
+  /// How many times the route was replaced mid-drive.
+  final int? rerouteCount;
+
+  bool get isNavigation => type == TripType.navigation;
+
+  /// The destination, when one was recorded.
+  LatLng? get destination {
+    final lat = destinationLatitude;
+    final lon = destinationLongitude;
+    if (lat == null || lon == null) return null;
+    return LatLng(lat, lon);
+  }
+
+  /// Whether there is a plan to compare the outcome against.
+  bool get hasPlannedRoute => plannedDistance != null;
+
   const Trip({
     this.id,
     required this.name,
@@ -140,6 +182,15 @@ class Trip {
     this.isFavorite = false,
     this.notes,
     this.travelMode,
+    this.type = TripType.tracking,
+    this.destinationLatitude,
+    this.destinationLongitude,
+    this.destinationName,
+    this.plannedDistance,
+    this.plannedDuration,
+    this.finalPlannedDistance,
+    this.finalPlannedDuration,
+    this.rerouteCount,
   });
 
   Map<String, dynamic> toMap() {
@@ -169,6 +220,15 @@ class Trip {
       DatabaseConstants.tripIsFavorite: isFavorite ? 1 : 0,
       DatabaseConstants.tripNotes: notes,
       DatabaseConstants.tripTravelMode: travelMode?.name,
+      DatabaseConstants.tripType: type.name,
+      DatabaseConstants.tripDestinationLatitude: destinationLatitude,
+      DatabaseConstants.tripDestinationLongitude: destinationLongitude,
+      DatabaseConstants.tripDestinationName: destinationName,
+      DatabaseConstants.tripPlannedDistance: plannedDistance,
+      DatabaseConstants.tripPlannedDuration: plannedDuration,
+      DatabaseConstants.tripFinalPlannedDistance: finalPlannedDistance,
+      DatabaseConstants.tripFinalPlannedDuration: finalPlannedDuration,
+      DatabaseConstants.tripRerouteCount: rerouteCount,
     };
   }
 
@@ -219,6 +279,25 @@ class Trip {
       travelMode: TravelMode.tryFromName(
         map[DatabaseConstants.tripTravelMode] as String?,
       ),
+      // Null on rows written before the v12 migration, which were all
+      // tracked trips: navigation did not exist to produce anything else.
+      type: TripType.fromName(map[DatabaseConstants.tripType] as String?),
+      destinationLatitude: _toDouble(
+        map[DatabaseConstants.tripDestinationLatitude],
+      ),
+      destinationLongitude: _toDouble(
+        map[DatabaseConstants.tripDestinationLongitude],
+      ),
+      destinationName: map[DatabaseConstants.tripDestinationName] as String?,
+      plannedDistance: _toDouble(map[DatabaseConstants.tripPlannedDistance]),
+      plannedDuration: _toDouble(map[DatabaseConstants.tripPlannedDuration]),
+      finalPlannedDistance: _toDouble(
+        map[DatabaseConstants.tripFinalPlannedDistance],
+      ),
+      finalPlannedDuration: _toDouble(
+        map[DatabaseConstants.tripFinalPlannedDuration],
+      ),
+      rerouteCount: map[DatabaseConstants.tripRerouteCount] as int?,
     );
   }
 
@@ -255,6 +334,15 @@ class Trip {
     bool? isFavorite,
     String? notes,
     TravelMode? travelMode,
+    TripType? type,
+    double? destinationLatitude,
+    double? destinationLongitude,
+    String? destinationName,
+    double? plannedDistance,
+    double? plannedDuration,
+    double? finalPlannedDistance,
+    double? finalPlannedDuration,
+    int? rerouteCount,
 
     /// Clears the note, since a null [notes] means "leave unchanged".
     bool clearNotes = false,
@@ -285,6 +373,17 @@ class Trip {
       isFavorite: isFavorite ?? this.isFavorite,
       notes: clearNotes ? null : (notes ?? this.notes),
       travelMode: travelMode ?? this.travelMode,
+      type: type ?? this.type,
+      destinationLatitude: destinationLatitude ?? this.destinationLatitude,
+      destinationLongitude: destinationLongitude ?? this.destinationLongitude,
+      destinationName: destinationName ?? this.destinationName,
+      plannedDistance: plannedDistance ?? this.plannedDistance,
+      plannedDuration: plannedDuration ?? this.plannedDuration,
+      finalPlannedDistance:
+          finalPlannedDistance ?? this.finalPlannedDistance,
+      finalPlannedDuration:
+          finalPlannedDuration ?? this.finalPlannedDuration,
+      rerouteCount: rerouteCount ?? this.rerouteCount,
     );
   }
 }

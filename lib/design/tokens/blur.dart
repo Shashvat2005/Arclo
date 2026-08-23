@@ -1,4 +1,4 @@
-library design.tokens.blur;
+library;
 
 /// Centralized blur and translucent material specifications for Car Tracker.
 /// Prevents every widget from inventing its own blur radius and opacity.

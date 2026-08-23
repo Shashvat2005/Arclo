@@ -1,4 +1,4 @@
-library design.tokens.motion;
+library;
 
 /// Centralized motion specification for Car Tracker.
 /// Based on spring physics (damping + response) rather than fixed durations.

@@ -10,6 +10,38 @@ import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/screens/trip_details/trip_details_screen.dart';
 import 'package:flutter/material.dart';
 
+/// Marks a trip that was recorded while following a route.
+///
+/// Read from the trip's own type, never guessed from its name: somebody who
+/// calls a drive "Navigate to the airport" has not used navigation, and
+/// somebody who renames a navigation trip to "Tuesday" has not stopped
+/// having used it.
+class _NavBadge extends StatelessWidget {
+  const _NavBadge({required this.colors});
+
+  final AppColorsData colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.brand.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Text(
+        'NAV',
+        style: AppTypography.labelSmall.copyWith(
+          color: colors.brand,
+          fontWeight: FontWeight.w800,
+          fontSize: 9,
+          letterSpacing: 0.4,
+        ),
+      ),
+    );
+  }
+}
+
 /// A single trip row for the Trip History list.
 class TripCard extends StatelessWidget {
   final Trip trip;
@@ -29,7 +61,11 @@ class TripCard extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: trip.isFavorite ? 'Trip $title, favorite' : 'Trip $title',
+      label: [
+        'Trip $title',
+        if (trip.isNavigation) 'navigation',
+        if (trip.isFavorite) 'favorite',
+      ].join(', '),
       child: Material(
         color: colors.surfaceBase,
         borderRadius: AppRadii.cardBR,
@@ -76,6 +112,10 @@ class TripCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (trip.isNavigation) ...[
+                            const SizedBox(width: AppSpacing.inline),
+                            _NavBadge(colors: colors),
+                          ],
                           if (trip.isFavorite) ...[
                             const SizedBox(width: AppSpacing.inline),
                             Icon(

@@ -463,6 +463,12 @@ class _MapRow extends StatelessWidget {
     if (map.minZoom != null && map.maxZoom != null) {
       parts.add('Zoom ${map.zoomLabel}');
     }
+
+    // Which schema a vector archive uses decides which styles can draw it,
+    // so it belongs on the card next to the format rather than two taps away
+    // in the style picker.
+    if (map.isVector) parts.add(map.schema.label);
+
     parts.add(map.bounds?.summary ?? 'Coverage not declared');
 
     return parts.join(' · ');

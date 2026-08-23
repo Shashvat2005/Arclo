@@ -87,7 +87,8 @@ class MapStyleSheet {
 
     return {
       for (final layer in layers)
-        if (layer is Map && layer['source'] is String) layer['source'] as String,
+        if (layer is Map && layer['source'] is String)
+          layer['source'] as String,
     };
   }
 
@@ -123,6 +124,47 @@ class MapStyleSheet {
     return schema == archiveSchema ? null : StyleProblem.wrongSchema;
   }
 
+  /// [fromJson], with the last few results kept.
+  ///
+  /// Parsing is not free — a real style document is tens of kilobytes of
+  /// JSON — and the resolved style is read from `MapSettingsService.config`,
+  /// which every map widget consults while building a frame. Uncached, a
+  /// custom style was decoded several times per frame for as long as it was
+  /// the active map.
+  ///
+  /// Keyed on the document itself, so editing a style is picked up while
+  /// re-reading the same one is free. Bounded because the key is a whole
+  /// style document: a handful of archives with custom styles is the realistic
+  /// case, and an unbounded map of those would be megabytes held forever.
+  static (MapStyleSheet?, StyleProblem?) parseCached(
+    String source, {
+    required String id,
+    String? label,
+  }) {
+    final key = '$id\u0000$source';
+
+    final hit = _parseCache[key];
+    if (hit != null) return hit;
+
+    final result = fromJson(source, id: id, label: label);
+
+    if (_parseCache.length >= _parseCacheLimit) {
+      _parseCache.remove(_parseCache.keys.first);
+    }
+    _parseCache[key] = result;
+
+    return result;
+  }
+
+  /// Insertion-ordered, so the oldest entry is the one evicted.
+  static final Map<String, (MapStyleSheet?, StyleProblem?)> _parseCache = {};
+  static const int _parseCacheLimit = 8;
+
+  /// Empties the parse cache. Tests only — nothing in the app needs it,
+  /// because the cache key is the document.
+  @visibleForTesting
+  static void clearParseCache() => _parseCache.clear();
+
   /// Reads a user-supplied `style.json`.
   ///
   /// Returns the sheet, or the reason it cannot be used. Validated rather
@@ -147,11 +189,15 @@ class MapStyleSheet {
     if (version is! int) return (null, StyleProblem.notAStyle);
     if (version != 8) return (null, StyleProblem.unsupportedVersion);
 
+    // Sprites and glyphs are the two things a style needs that the archive
+    // cannot supply. Sources are not checked: whatever URL they name, the
+    // vector layer feeds every source in the style from the local archive,
+    // so a remote source id is inert rather than a dependency.
+    //
+    // `sprite` is a string in a v8 style and a list of `{id, url}` in the
+    // MapLibre extension, and either form can be protocol-relative.
     for (final key in ['sprite', 'glyphs']) {
-      final value = decoded[key];
-      if (value is String && value.startsWith('http')) {
-        return (null, StyleProblem.needsNetwork);
-      }
+      if (_isRemote(decoded[key])) return (null, StyleProblem.needsNetwork);
     }
 
     final sheet = MapStyleSheet(
@@ -164,6 +210,26 @@ class MapStyleSheet {
     );
 
     return (sheet, null);
+  }
+
+  /// Whether a style property points off the device.
+  ///
+  /// `http:`, `https:` and the protocol-relative `//host/...`. A relative
+  /// path or a `file:`/`asset:` reference is local and allowed through.
+  static bool _isRemote(Object? value) {
+    if (value is String) {
+      final trimmed = value.trim().toLowerCase();
+      return trimmed.startsWith('http://') ||
+          trimmed.startsWith('https://') ||
+          trimmed.startsWith('//');
+    }
+
+    if (value is List) return value.any(_isRemote);
+
+    // The `{id, url}` form. Only the url matters; the id is a name.
+    if (value is Map) return _isRemote(value['url']);
+
+    return false;
   }
 
   static Iterable<String> _layerNamesOf(Map<String, Object?> style) {

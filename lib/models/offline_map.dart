@@ -155,9 +155,15 @@ class OfflineMap {
   MapStyleSheet? get style {
     final custom = styleJson;
     if (custom != null && custom.isNotEmpty) {
-      final (sheet, _) = MapStyleSheet.fromJson(
+      // Cached: this getter is reached from `MapSettingsService.config`,
+      // which every map widget reads while building a frame, and a style
+      // document is not cheap to decode. The id carries a hash of the
+      // document so replacing a style is a different sheet — and so the tile
+      // layer, which holds its parsed theme against the sheet id, rebuilds
+      // the theme instead of drawing the old one.
+      final (sheet, _) = MapStyleSheet.parseCached(
         custom,
-        id: 'custom-$id',
+        id: 'custom-$id-${custom.hashCode}',
         label: 'Custom style',
       );
       if (sheet != null) return sheet;

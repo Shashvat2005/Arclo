@@ -22,6 +22,7 @@ import 'package:car_tracker/screens/trip_details/widgets/trip_detail_hero.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_line_chart.dart';
 import 'package:car_tracker/screens/trip_details/widgets/stop_list.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_route_map.dart';
+import 'package:car_tracker/core/navigation/coordinate_parser.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_analyzer.dart';
 import 'package:car_tracker/services/trip/trip_management_service.dart';
@@ -192,6 +193,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           child: TripDetailHero(analysis: analysis),
         ),
         _buildOverview(analysis),
+        if (_trip.isNavigation) _buildNavigationSection(),
         _buildNotesSection(),
         if (analysis.hasRoute) _buildMap(analysis),
         if (analysis.hasChartableData) _buildSpeedSection(analysis),
@@ -374,6 +376,73 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
               icon: Icons.sticky_note_2_outlined,
               message: 'No note yet. Add one to remember this drive.',
             ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────
+  // Navigation
+  // ───────────────────────────────────────────────────────────────
+
+  /// What the route promised, kept apart from what the drive delivered.
+  ///
+  /// A separate section rather than extra rows in Overview, and deliberately:
+  /// every figure above is measured from GPS, and every figure here is an
+  /// estimate a routing service made before the drive began. Mixing them
+  /// would invite the two to be read as the same kind of number.
+  Widget _buildNavigationSection() {
+    final trip = _trip;
+    final destination = trip.destination;
+
+    return DetailSection(
+      title: 'Navigation',
+      subtitle: 'What the route planned. The figures above are what happened.',
+      child: Column(
+        children: [
+          DetailMetricRow(
+            label: 'Destination',
+            value: trip.destinationName?.trim().isNotEmpty == true
+                ? trip.destinationName!.trim()
+                : (destination == null
+                      ? TripDetailFormat.unavailable
+                      : CoordinateParser.format(destination)),
+          ),
+          if (destination != null && trip.destinationName != null) ...[
+            const DetailDivider(),
+            DetailMetricRow(
+              label: 'Coordinates',
+              value: CoordinateParser.format(destination),
+            ),
+          ],
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Planned distance',
+            metric: MetricId.plannedDistance,
+            value: trip.plannedDistance == null
+                ? TripDetailFormat.unavailable
+                : TripDetailFormat.distanceValue(trip.plannedDistance!),
+            unit: trip.plannedDistance == null ? null : 'km',
+            source: MetricSource.recorded,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Planned duration',
+            metric: MetricId.plannedDuration,
+            value: trip.plannedDuration == null
+                ? TripDetailFormat.unavailable
+                : TripDetailFormat.duration(
+                    Duration(seconds: trip.plannedDuration!.round()),
+                  ),
+            source: MetricSource.recorded,
+          ),
+          const DetailDivider(),
+          DetailMetricRow(
+            label: 'Reroutes',
+            metric: MetricId.rerouteCount,
+            value: (trip.rerouteCount ?? 0).toString(),
+            source: MetricSource.recorded,
+          ),
+        ],
+      ),
     );
   }
 

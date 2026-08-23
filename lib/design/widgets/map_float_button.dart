@@ -85,6 +85,13 @@ class _MapFloatButtonState extends State<MapFloatButton>
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
 
+  // The controller runs 0 (at rest) to 1 (fully pressed); [_scaleAnimation]
+  // maps that onto 1.0 -> AppMotion.pressScale. It used to be driven in scale
+  // space — released to 1.0, pressed to pressScale — which the tween then
+  // mapped a second time, so a released button settled at pressScale and a
+  // pressed one at 0.9436. Every button in the app shrank on its first tap
+  // and stayed shrunk.
+
   @override
   void initState() {
     super.initState();
@@ -126,14 +133,11 @@ class _MapFloatButtonState extends State<MapFloatButton>
     final pressSpec = AppMotion.press.resolveReduced(reduceMotion);
 
     if (reduceMotion) {
-      _controller.value = 1.0 - (1.0 - AppMotion.pressScale);
+      _controller.value = 1.0;
       return;
     }
 
-    final springSim = pressSpec.simulation(
-      from: _controller.value,
-      to: AppMotion.pressScale,
-    );
+    final springSim = pressSpec.simulation(from: _controller.value, to: 1.0);
     _controller.animateWith(springSim);
   }
 
@@ -142,11 +146,11 @@ class _MapFloatButtonState extends State<MapFloatButton>
     final pressSpec = AppMotion.press.resolveReduced(reduceMotion);
 
     if (reduceMotion) {
-      _controller.value = 1.0;
+      _controller.value = 0.0;
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: 1.0);
+    final springSim = pressSpec.simulation(from: _controller.value, to: 0.0);
     _controller.animateWith(springSim);
   }
 

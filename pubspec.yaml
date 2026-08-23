@@ -1,5 +1,5 @@
 name: car_tracker
-description: "A new Flutter project."
+description: "Records drives with GPS, on-device. Offline raster and vector basemaps."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -29,6 +29,9 @@ dependencies:
   # Used directly: the app builds its own themes from bundled style JSON
   # rather than fetching a style over the network.
   vector_tile_renderer: ^6.1.0
+  # Routing and geocoding requests. Already present transitively via
+  # flutter_map; declared because this app calls it directly.
+  http: ^1.2.0
 
 # `vector_tile_renderer` pins `vector_tile: ^2.0.0`, which pins `protobuf: ^3`,
 # while `pmtiles` 2.x needs `protobuf: ^6`. Nothing resolves those together, so

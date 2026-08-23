@@ -78,6 +78,11 @@ enum MetricId {
   estimatedFuelConsumed,
   estimatedFuelCost,
   odometerReading,
+
+  // Navigation
+  plannedDistance,
+  plannedDuration,
+  rerouteCount,
 }
 
 /// What a metric means, how this app computes it, and where the number comes
@@ -551,6 +556,48 @@ abstract final class MetricDefinitions {
       caveat:
           'This trip predates the observation counter, so its retention '
           'cannot be reported. Trips recorded since show both figures.',
+    ),
+
+    // ── Navigation ───────────────────────────────────────────────
+    MetricId.plannedDistance: MetricDefinition(
+      id: MetricId.plannedDistance,
+      title: 'Planned distance',
+      unit: 'km',
+      source: MetricSource.recorded,
+      description:
+          'How far the routing service said this journey would be, measured '
+          'when the route was first calculated. It is the plan, not the '
+          'drive: the actual distance beside it comes from GPS and is what '
+          'the vehicle really covered.',
+      caveat:
+          'A route replaced mid-journey does not change this figure — it is '
+          'kept as it was so the original estimate can be compared with what '
+          'happened.',
+    ),
+    MetricId.plannedDuration: MetricDefinition(
+      id: MetricId.plannedDuration,
+      title: 'Planned duration',
+      unit: 'hh:mm:ss',
+      source: MetricSource.recorded,
+      description:
+          'How long the routing service estimated this journey would take, '
+          'from the first route it produced. Routing estimates assume typical '
+          'conditions and know nothing about the traffic on the day.',
+      caveat:
+          'Not comparable with the actual duration when the drive included '
+          'stops the route never planned for.',
+    ),
+    MetricId.rerouteCount: MetricDefinition(
+      id: MetricId.rerouteCount,
+      title: 'Reroutes',
+      source: MetricSource.recorded,
+      description:
+          'How many times the route was recalculated because the vehicle had '
+          'left the planned one. A reroute needs a sustained deviation across '
+          'several fixes, so ordinary GPS noise never counts.',
+      caveat:
+          'A reroute that failed — no connection, or the service unavailable '
+          '— is not counted here, because the route was not replaced.',
     ),
 
     // ── Vehicle lifetime ─────────────────────────────────────────

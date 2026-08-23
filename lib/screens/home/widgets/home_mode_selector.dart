@@ -42,7 +42,7 @@ class HomeModeSelector extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final value in HomeMode.values)
+          for (final value in HomeMode.selectable)
             Flexible(
               child: _ModeSegment(
                 label: value.label,

@@ -1,4 +1,5 @@
 import 'package:car_tracker/core/orientation/map_orientation.dart';
+import 'package:car_tracker/screens/home/navigation/navigation_route_layer.dart';
 import 'package:car_tracker/screens/shared/app_tile_layer.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/models/location_point.dart';
@@ -21,6 +22,9 @@ class HomeMap extends StatelessWidget {
     this.markerBearing,
     this.onUserMovedMap,
     this.onMapReady,
+    this.navigationLayer,
+    this.chosenPoint,
+    this.onMapTap,
   });
 
   final MapController mapController;
@@ -50,6 +54,19 @@ class HomeMap extends StatelessWidget {
   /// Until then its controller has no camera, and asking for one throws. The
   /// host needs to know, because headings can arrive before the first frame.
   final VoidCallback? onMapReady;
+
+  /// The planned route, when navigating.
+  ///
+  /// Passed in as a widget rather than as route data, so this map knows
+  /// nothing about routing: it places a layer somebody else built, in the
+  /// right place in the stacking order.
+  final Widget? navigationLayer;
+
+  /// A pin the user is placing by tapping.
+  final LatLng? chosenPoint;
+
+  /// Set only while choosing a destination on the map.
+  final void Function(LatLng)? onMapTap;
 
   @override
   Widget build(BuildContext context) {
@@ -110,9 +127,15 @@ class HomeMap extends StatelessWidget {
           if (hasGesture) onUserMovedMap?.call();
         },
         onMapReady: onMapReady,
+        onTap: onMapTap == null ? null : (_, point) => onMapTap!(point),
       ),
       children: [
         const AppTileLayer(),
+
+        // Under the recorded track on purpose: the plan is context, and what
+        // the vehicle actually did belongs on top of it.
+        if (navigationLayer != null) navigationLayer!,
+        if (chosenPoint != null) DestinationPreviewMarker(point: chosenPoint!),
         PolylineLayer(
           polylines: [
             for (final segment in rawSegments)
