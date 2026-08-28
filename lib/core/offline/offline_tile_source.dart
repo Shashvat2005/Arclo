@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:car_tracker/core/offline/geo_bounds.dart';
@@ -100,6 +101,46 @@ class OfflineMapException implements Exception {
   @override
   String toString() =>
       'OfflineMapException(${problem.name}${detail == null ? '' : ': $detail'})';
+}
+
+/// Decompresses a tile payload if it is compressed, otherwise returns it.
+///
+/// The MBTiles spec says vector tiles *should* be gzipped, and every real
+/// generator does it — tilemaker, tippecanoe, planetiler. Nothing downstream
+/// expects that: `vector_map_tiles` and `vector_tile_renderer` decode raw
+/// protobuf, and over HTTP the transport layer has already unwrapped it long
+/// before the renderer sees a byte. Reading from a file there is no transport,
+/// so a real archive handed the renderer gzip bytes and every tile failed to
+/// decode. The map drew nothing, and no error surfaced.
+///
+/// Sniffed rather than taken from metadata: MBTiles has no compression field,
+/// and the archives that do declare one are not always telling the truth.
+/// Raster tiles are unaffected — a PNG begins `89 50`, a JPEG `FF D8`, and
+/// neither is mistaken for a compression header.
+Uint8List inflateTilePayload(Uint8List bytes) {
+  if (bytes.length < 2) return bytes;
+
+  // gzip: 1F 8B. What MBTiles vector archives actually contain.
+  final isGzip = bytes[0] == 0x1F && bytes[1] == 0x8B;
+
+  // zlib: 78 01 / 78 9C / 78 DA. Rarer, and cheap to accept.
+  final isZlib =
+      bytes[0] == 0x78 &&
+      (bytes[1] == 0x01 || bytes[1] == 0x9C || bytes[1] == 0xDA);
+
+  if (!isGzip && !isZlib) return bytes;
+
+  try {
+    final decoded = isGzip
+        ? gzip.decoder.convert(bytes)
+        : zlib.decoder.convert(bytes);
+    return decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
+  } catch (_) {
+    // Those two bytes can occur at the start of a payload that is not
+    // actually compressed. Handing the original on is strictly better than
+    // dropping a tile that might well decode.
+    return bytes;
+  }
 }
 
 /// Converts between XYZ and TMS row numbering.

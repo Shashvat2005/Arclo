@@ -6,6 +6,7 @@ import 'tables/collections_table.dart';
 import 'tables/fuel_tables.dart';
 import 'tables/offline_maps_table.dart';
 import 'tables/stops_table.dart';
+import 'tables/trip_segments_table.dart';
 
 class DatabaseMigrations {
   DatabaseMigrations._();
@@ -33,6 +34,50 @@ class DatabaseMigrations {
     await step(10, _migrationV10);
     await step(11, _migrationV11);
     await step(12, _migrationV12);
+    await step(13, _migrationV13);
+  }
+
+  /// Travel modes become segments of a journey rather than a property of it.
+  ///
+  /// One new table and nothing else: no existing table is altered, no row is
+  /// rewritten, and an install whose trips were all single-mode is
+  /// indistinguishable from before.
+  ///
+  /// Nothing is backfilled, on purpose. A trip recorded before this has no
+  /// segment rows, and its single segment is derived on read from
+  /// `Trips.travelMode` — see [Trip.resolvedSegments]. Writing those rows here
+  /// instead would mean inventing two things the database does not know: a
+  /// chosen mode for trips from before v9, where the column is null precisely
+  /// because no choice was ever made, and a start and end for interrupted
+  /// trips, which have neither. Deriving keeps one source of truth and never
+  /// claims a boundary the user did not create.
+  static Future<void> _migrationV13(Database db) async {
+    await db.execute(TripSegmentsTable.createTable);
+    await createTripSegmentIndexes(db);
+  }
+
+  /// Indexes for the segment table. Shared with fresh installs.
+  ///
+  /// The second one is an invariant, not an optimisation: a trip may have at
+  /// most one open segment, and a partial unique index is the only place that
+  /// rule can be enforced where it cannot be forgotten. Recovery, resuming and
+  /// mode changes all depend on it.
+  static Future<void> createTripSegmentIndexes(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_trip_segment_trip
+      ON ${DatabaseConstants.tripSegmentsTable}
+      (
+        ${DatabaseConstants.tripSegmentTripId},
+        ${DatabaseConstants.tripSegmentStartTime}
+      );
+    ''');
+
+    await db.execute('''
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_trip_segment_open
+      ON ${DatabaseConstants.tripSegmentsTable}
+      (${DatabaseConstants.tripSegmentTripId})
+      WHERE ${DatabaseConstants.tripSegmentEndTime} IS NULL;
+    ''');
   }
 
   /// Tells navigation trips from tracked ones, and records what was planned.

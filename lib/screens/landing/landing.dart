@@ -6,8 +6,6 @@ import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/screens/main_navigation_screen.dart';
-import 'package:car_tracker/services/location_service.dart';
-import 'package:car_tracker/services/permission_service.dart';
 import 'package:flutter/material.dart';
 
 /// What the app is actually doing while the splash is up.
@@ -15,16 +13,19 @@ import 'package:flutter/material.dart';
 /// Only stages that are real. By the time this screen builds, `main()` has
 /// already opened the database and loaded map, routing and travel-mode
 /// settings, so a line claiming to initialise the database would be theatre.
-/// What genuinely remains is the location permission and the first fix, which
-/// on a cold start really can take a moment.
+///
+/// There is deliberately no location stage. This screen used to wait for a
+/// permission answer and a GPS fix before it would leave, which is what hung
+/// Arclo on Android: an unbounded `getCurrentPosition` never returns without
+/// a fresh fix, so the splash sat on "Preparing location" indefinitely
+/// indoors or on an emulator. Location is Home's business, it is asked for
+/// there, and the app is usable without it.
 enum _Stage {
   starting,
-  location,
   ready;
 
   String get message => switch (this) {
     _Stage.starting => 'Starting ${Arclo.name}',
-    _Stage.location => 'Preparing location',
     _Stage.ready => 'Ready',
   };
 }
@@ -101,21 +102,12 @@ class _SplashScreenState extends State<SplashScreen>
 
     // Already open — main() awaited it before the first frame. Kept as the
     // guarantee that nothing downstream races the database, not as a stage.
+    //
+    // This is the whole of the splash's remaining work. Nothing here may wait
+    // on the sensor, the network, or the user: every one of those can fail to
+    // answer, and a launch screen that can be held open by a refused
+    // permission or a cold GPS chip is a launch screen that can never finish.
     await DatabaseHelper.instance.database;
-
-    if (!mounted) return;
-    setState(() => _stage = _Stage.location);
-
-    // The one genuinely slow thing left. A refusal is not a failure: the app
-    // works without location, it simply cannot record until it has some, and
-    // Home says so rather than this screen blocking on it.
-    try {
-      if (await PermissionService().prepareForTracking()) {
-        await LocationService().getCurrentLocation();
-      }
-    } catch (_) {
-      // Home falls back to its map location.
-    }
 
     if (!mounted) return;
     setState(() => _stage = _Stage.ready);

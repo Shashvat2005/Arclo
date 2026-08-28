@@ -321,11 +321,29 @@ abstract final class BundledStyles {
     json: BundledStyleData.openMapTiles(dark: true),
   );
 
+  static final MapStyleSheet shortbreadLight = MapStyleSheet(
+    id: 'shortbread-light',
+    label: 'Light',
+    schema: VectorSchema.shortbread,
+    surface: MapSurface.light,
+    json: BundledStyleData.shortbread(dark: false),
+  );
+
+  static final MapStyleSheet shortbreadDark = MapStyleSheet(
+    id: 'shortbread-dark',
+    label: 'Dark',
+    schema: VectorSchema.shortbread,
+    surface: MapSurface.dark,
+    json: BundledStyleData.shortbread(dark: true),
+  );
+
   static List<MapStyleSheet> get all => [
     protomapsLight,
     protomapsDark,
     openMapTilesLight,
     openMapTilesDark,
+    shortbreadLight,
+    shortbreadDark,
   ];
 
   /// The styles that can draw an archive using [schema].

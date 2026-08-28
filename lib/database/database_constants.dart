@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 12;
+  static const int databaseVersion = 13;
 
   // ===========================
   // Table Names
@@ -14,6 +14,13 @@ class DatabaseConstants {
   static const String locationPointsTable = "LocationPoints";
   static const String appSettingsTable = "AppSettings";
   static const String stopsTable = "Stops";
+
+  /// One continuous period of a journey recorded under a single travel mode.
+  ///
+  /// Not to be confused with the *route* segments in
+  /// `lib/core/location/route_segments.dart`, which are runs of polyline
+  /// broken at GPS gaps and are never persisted.
+  static const String tripSegmentsTable = "TripSegments";
   static const String collectionsTable = "Collections";
 
   /// Join table. Kept many-to-many from the start so a trip can sit in several
@@ -232,6 +239,16 @@ class DatabaseConstants {
   static const String stopAccuracy = "horizontalAccuracy";
   static const String stopAverageAccuracy = "averageAccuracy";
   static const String stopSampleCount = "sampleCount";
+
+  // ===========================
+  // Trip Segment Columns
+  // ===========================
+
+  static const String tripSegmentId = "id";
+  static const String tripSegmentTripId = "tripId";
+  static const String tripSegmentTravelMode = "travelMode";
+  static const String tripSegmentStartTime = "startTime";
+  static const String tripSegmentEndTime = "endTime";
 
   // ===========================
   // Location Point Columns

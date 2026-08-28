@@ -10,11 +10,13 @@ import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/models/trip_segment.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/screens/trip_details/trip_map_screen.dart';
 import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
+import 'package:car_tracker/screens/trip_details/widgets/travel_mode_section.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_action_sheets.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_export_sheet.dart';
@@ -26,6 +28,7 @@ import 'package:car_tracker/core/navigation/coordinate_parser.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_analyzer.dart';
 import 'package:car_tracker/services/trip/trip_management_service.dart';
+import 'package:car_tracker/services/trip/trip_segment_statistics.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:flutter/material.dart';
 
@@ -71,6 +74,13 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   /// statistics run during build.
   TripAnalysis? _analysis;
   List<LocationPoint> _route = const [];
+
+  /// The journey's travel modes, with their share of the route.
+  ///
+  /// Empty for a single-mode journey, which is every trip recorded before
+  /// segments existed; the section hides itself in that case rather than
+  /// repeating what the trip already says.
+  List<SegmentSummary> _segments = const [];
   bool _loading = true;
   Object? _error;
 
@@ -118,10 +128,22 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
       final stopThreshold =
           await TrackingSettingsService.instance.loadStopThreshold();
 
+      // Trips recorded before v13 have no segment rows. `resolvedSegments`
+      // fills in the single one they implicitly had, from the mode already on
+      // the trip — never inventing a boundary that was not created.
+      final storedSegments = tripId == null
+          ? <TripSegment>[]
+          : await TripService.instance.segmentsForTrip(tripId);
+      final segments = TripSegmentStatistics.summarise(
+        segments: _trip.resolvedSegments(storedSegments),
+        route: route,
+      );
+
       if (!mounted) return;
 
       setState(() {
         _route = route;
+        _segments = segments;
         _collectionIds = collectionIds.toSet();
         _analysis = const TripAnalyzer().analyze(
           trip: _trip,
@@ -193,6 +215,10 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           child: TripDetailHero(analysis: analysis),
         ),
         _buildOverview(analysis),
+        // Directly under the headline figures: how the journey was travelled
+        // is context for every number above it.
+        if (TravelModeSection.isWorthShowing(_segments))
+          TravelModeSection(summaries: _segments),
         if (_trip.isNavigation) _buildNavigationSection(),
         _buildNotesSection(),
         if (analysis.hasRoute) _buildMap(analysis),

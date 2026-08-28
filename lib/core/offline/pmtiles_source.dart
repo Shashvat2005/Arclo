@@ -1,11 +1,12 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:car_tracker/core/offline/geo_bounds.dart';
 import 'package:car_tracker/core/offline/map_file_inspector.dart';
 import 'package:car_tracker/core/offline/offline_map_format.dart';
 import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:car_tracker/core/offline/pmtiles_reader.dart';
 import 'package:car_tracker/core/offline/vector/vector_schema.dart';
+import 'package:flutter/foundation.dart';
 import 'package:pmtiles/pmtiles.dart';
 
 /// A PMTiles archive, read in place.
@@ -64,12 +65,14 @@ class PmTilesSource implements OfflineTileSource {
     late final PmTilesArchive archive;
 
     try {
-      archive = await PmTilesArchive.fromFile(File(path));
+      archive = await openPmTilesFile(File(path));
     } catch (e) {
-      throw const OfflineMapException(
-        MapProblem.corrupt,
-        'header could not be read',
-      );
+      // Every one of these used to be reported as "header could not be read",
+      // which is how intact, precisely-diagnosable files — an older revision,
+      // a brotli one — were shown to the user as a broken header. The file is
+      // usually fine; this build just cannot read that particular shape, and
+      // saying which one it is turns a dead end into one command.
+      throw _classify(e);
     }
 
     try {
@@ -116,8 +119,49 @@ class PmTilesSource implements OfflineTileSource {
     } catch (e) {
       await archive.close();
       if (e is OfflineMapException) rethrow;
-      throw const OfflineMapException(MapProblem.corrupt);
+      throw _classify(e);
     }
+  }
+
+  /// Turns a reader failure into the specific reason it happened.
+  ///
+  /// The `pmtiles` package signals these as `UnsupportedError` with a message
+  /// and no structured type, so the message is what there is to read. Matched
+  /// loosely and defaulting to [MapProblem.corrupt], because a wrong guess
+  /// here should fall back to the honest "something is wrong with this file"
+  /// rather than to a confident and incorrect instruction.
+  @visibleForTesting
+  static OfflineMapException classifyOpenFailure(Object error) =>
+      _classify(error);
+
+  static OfflineMapException _classify(Object error) {
+    final message = error.toString().toLowerCase();
+
+    if (message.contains('version') && message.contains('2')) {
+      return const OfflineMapException(
+        MapProblem.pmtilesVersionTooOld,
+        'PMTiles v2',
+      );
+    }
+
+    if (message.contains('brotli')) {
+      return const OfflineMapException(
+        MapProblem.compressionUnsupported,
+        'brotli',
+      );
+    }
+
+    if (message.contains('zstd')) {
+      return const OfflineMapException(
+        MapProblem.compressionUnsupported,
+        'zstd',
+      );
+    }
+
+    return const OfflineMapException(
+      MapProblem.corrupt,
+      'the header could not be read',
+    );
   }
 
   static Future<MapFileReport> inspect(String path, int sizeBytes) async {
@@ -162,7 +206,12 @@ class PmTilesSource implements OfflineTileSource {
     try {
       final entry = await _archive.tile(ZXY(z, x, y).toTileId());
       final bytes = entry.bytes();
-      return bytes.isEmpty ? null : Uint8List.fromList(bytes);
+      if (bytes.isEmpty) return null;
+
+      // The archive's declared `tileCompression` has already been applied by
+      // the reader. This catches the archives that declare `none` and store
+      // gzip regardless, and keeps both formats behaving the same way.
+      return inflateTilePayload(Uint8List.fromList(bytes));
     } catch (_) {
       // A hole in the archive, not a failure of the app.
       return null;

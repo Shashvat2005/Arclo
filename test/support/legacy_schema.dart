@@ -74,3 +74,10 @@ CREATE TABLE ${DatabaseConstants.tripsTable} (
     ON DELETE RESTRICT
 );
 ''';
+
+/// v13 adds a table and alters none, so a v12 fixture builds its Trips table
+/// from `TripsTable.createTable` exactly as a fresh install does. There is
+/// deliberately no `tripsTablePreV13` constant: pinning a copy that is
+/// identical to the live one would be a second thing to keep in step for no
+/// benefit, and the moment v14 alters Trips this comment stops being true and
+/// a pinned constant becomes necessary.

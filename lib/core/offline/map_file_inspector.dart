@@ -101,7 +101,17 @@ enum MapProblem {
   formatNotSupportedYet,
   noGeoreferencing,
   insufficientStorage,
-  deleteFailed;
+  deleteFailed,
+
+  /// A PMTiles archive written to an older revision of the specification.
+  ///
+  /// Its own value because it is the opposite of damage: the file is intact,
+  /// it is simply v2, and one command turns it into something this app reads.
+  pmtilesVersionTooOld,
+
+  /// A valid archive compressed with an algorithm this build has no decoder
+  /// for — brotli or zstd, where the reader handles gzip and none.
+  compressionUnsupported;
 
   String get message => switch (this) {
     MapProblem.unreadable => 'That file could not be read.',
@@ -120,6 +130,12 @@ enum MapProblem {
     MapProblem.deleteFailed =>
       'This map could not be removed from storage, so it is still taking up '
           'space. Try again, or restart the app and retry.',
+    MapProblem.pmtilesVersionTooOld =>
+      'This is an older PMTiles file (version 2). Convert it with '
+          '“pmtiles convert old.pmtiles new.pmtiles” and import the result.',
+    MapProblem.compressionUnsupported =>
+      'This archive is compressed with an algorithm this app cannot read. '
+          'Gzipped and uncompressed archives work today.',
   };
 }
 

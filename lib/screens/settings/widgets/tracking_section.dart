@@ -1,10 +1,10 @@
 import 'package:car_tracker/core/location/accuracy_mode.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/screens/home/widgets/travel_mode_sheet.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
@@ -88,12 +88,13 @@ class _TrackingSectionState extends State<TrackingSection> {
   }
 
   Future<void> _editDefaultTravelMode() async {
-    final chosen = await showModalBottomSheet<TravelMode>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.35),
-      isScrollControlled: true,
-      builder: (_) => _TravelModeSheet(selected: _travel.defaultMode),
+    final chosen = await showTravelModeSheet(
+      context,
+      selected: _travel.defaultMode,
+      title: 'Default Travel Mode',
+      subtitle:
+          'Sets the GPS filtering and stop detection a new trip starts with. '
+          'Home can change it for a single trip, or mid-journey.',
     );
 
     if (chosen == null || !mounted) return;
@@ -175,166 +176,6 @@ class _TrackingSectionState extends State<TrackingSection> {
 }
 
 /// The default travel mode picker.
-class _TravelModeSheet extends StatelessWidget {
-  const _TravelModeSheet({required this.selected});
-
-  final TravelMode selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-
-    return TranslucentSurface(
-      material: TranslucentMaterial.thick,
-      borderRadius: AppRadii.sheetBR,
-      child: Container(
-        color: colors.surfaceOverlay.withValues(alpha: 0.92),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(
-                      top: AppSpacing.buttonCardGap,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.borderStrong,
-                      borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.md,
-                    AppSpacing.lg,
-                    AppSpacing.tight,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          'Default Travel Mode',
-                          style: AppTypography.headlineMedium.copyWith(
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        'Sets the GPS filtering and stop detection a new trip '
-                        'starts with. Home can change it for a single trip.',
-                        style: AppTypography.bodySmall.copyWith(
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                for (final mode in TravelMode.values)
-                  _TravelModeRow(
-                    mode: mode,
-                    isSelected: mode == selected,
-                    onTap: () => Navigator.pop(context, mode),
-                  ),
-                const SizedBox(height: AppSpacing.md),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TravelModeRow extends StatelessWidget {
-  const _TravelModeRow({
-    required this.mode,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  final TravelMode mode;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      inMutuallyExclusiveGroup: true,
-      label: mode.semanticLabel(isSelected: isSelected),
-      excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.buttonCardGap,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    mode.icon,
-                    size: AppSpacing.iconMd,
-                    color: isSelected ? colors.brand : colors.textSecondary,
-                  ),
-                  const SizedBox(width: AppSpacing.buttonCardGap),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          mode.label,
-                          style: AppTypography.labelLarge.copyWith(
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          mode.description,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: colors.textTertiary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isSelected) ...[
-                    const SizedBox(width: AppSpacing.buttonCardGap),
-                    Icon(
-                      Icons.check_rounded,
-                      size: AppSpacing.iconSm,
-                      color: colors.brand,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// The stop threshold, as a slider over [TrackingSettingsService.options].
 ///
 /// Index-based rather than seconds-based: the steps are deliberately uneven,

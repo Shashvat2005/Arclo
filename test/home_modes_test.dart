@@ -218,7 +218,10 @@ void main() {
       // The decisive one: a mode is a presentation choice, and must not open
       // a location stream or a trip behind the user's back.
       expect(geolocator.streamRequests, streamsBefore);
-      expect(geolocator.activeListeners, 0);
+      // Home keeps one stream open so the marker stays where the user is.
+      // What must not happen is a *second* one, which is what the unchanged
+      // request count above rules out.
+      expect(geolocator.activeListeners, 1);
     });
 
     testWidgets('the mode selector reads as a mutually exclusive choice', (
@@ -479,9 +482,10 @@ void main() {
       await settle(tester);
 
       // Same rule as the Tracker/Navigation selector: choosing how you are
-      // travelling is not the same as starting to record it.
+      // travelling is not the same as starting to record it. The idle stream
+      // that keeps the marker current is already open and stays as it is —
+      // no new request, and still no trip.
       expect(geolocator.streamRequests, before);
-      expect(geolocator.isStreaming, isFalse);
       expect(TripService.instance.isRecording, isFalse);
     });
 

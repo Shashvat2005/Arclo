@@ -31,6 +31,21 @@ class FakeGeolocator extends GeolocatorPlatform {
 
   bool get isStreaming => activeListeners > 0;
 
+  /// The settings the most recent stream was opened with.
+  ///
+  /// Note what a test can and cannot read here: on the test host
+  /// `LocationAccuracyMode.platformSettings` takes neither the iOS nor the
+  /// Android branch, so this is a plain [LocationSettings] with no
+  /// `activityType` on it. Accuracy and distance filter are visible; the
+  /// activity hint is device-only.
+  LocationSettings? lastSettings;
+
+  /// Makes the next stream request throw, as a platform refusal would.
+  ///
+  /// Cleared once it has fired, so a test can prove both the failure and the
+  /// retry that follows it.
+  bool failNextStream = false;
+
   /// Delivers a fix to the app, as the platform would.
   void emit(Position position) => _positions.add(position);
 
@@ -42,20 +57,72 @@ class FakeGeolocator extends GeolocatorPlatform {
   @override
   Future<bool> isLocationServiceEnabled() async => serviceEnabled;
 
+  /// How many times the platform has been asked to prompt the user. Android
+  /// keeps one result callback for this, so an overlapping second request
+  /// orphans the first caller's future.
+  int permissionRequests = 0;
+
   @override
   Future<LocationPermission> checkPermission() async => permission;
 
   @override
-  Future<LocationPermission> requestPermission() async => permission;
+  Future<LocationPermission> requestPermission() async {
+    permissionRequests++;
+    // A real prompt is not instantaneous, and the gap is where an overlapping
+    // second request lands.
+    await Future<void>.delayed(Duration.zero);
+    return permission;
+  }
+
+  /// Never answers, the way an Android provider with no fix does not answer.
+  ///
+  /// This is the condition that hung Arclo's splash screen: indoors, on a cold
+  /// GNSS chip, or on an emulator with no location set, Android's provider
+  /// holds the request open until a genuinely fresh fix arrives.
+  bool hangCurrentPosition = false;
+
+  /// What the platform has cached from earlier, if anything.
+  Position? lastKnown;
+
+  /// How many times a one-shot fix has been asked for.
+  int currentPositionRequests = 0;
+
+  /// The last `timeLimit` a caller supplied, or null if it supplied none.
+  Duration? lastTimeLimit;
 
   @override
-  Future<Position> getCurrentPosition({
-    LocationSettings? locationSettings,
-  }) async => fix();
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) {
+    currentPositionRequests++;
+    lastTimeLimit = locationSettings?.timeLimit;
+
+    // Mirrors geolocator_android exactly: it applies the caller's `timeLimit`
+    // and imposes nothing of its own, so a call that supplies none is
+    // genuinely unbounded. Reproducing that here is the point — a fake that
+    // helpfully timed out on its own would let the original bug pass.
+    var pending = hangCurrentPosition
+        ? Completer<Position>().future
+        : Future<Position>.value(fix());
+
+    final timeLimit = lastTimeLimit;
+    if (timeLimit != null) pending = pending.timeout(timeLimit);
+
+    return pending;
+  }
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => lastKnown;
 
   @override
   Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    if (failNextStream) {
+      failNextStream = false;
+      throw const LocationServiceDisabledException();
+    }
+
     streamRequests++;
+    lastSettings = locationSettings;
 
     late StreamController<Position> controller;
     StreamSubscription<Position>? subscription;

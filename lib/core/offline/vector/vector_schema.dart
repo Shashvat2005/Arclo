@@ -52,6 +52,46 @@ enum VectorSchema {
     },
   ),
 
+  /// Shortbread, the Geofabrik/tilemaker schema.
+  ///
+  /// The third schema in wide circulation and the one BBBike, Geofabrik and
+  /// plain `tilemaker` produce. Worth naming precisely: its layer names
+  /// overlap Protomaps on three incidental words — `buildings`, `boundaries`,
+  /// `pois` — which was enough to have a real Shortbread archive identified as
+  /// Protomaps and handed a style whose every `source-layer` was absent. The
+  /// map drew its background and nothing else, with no error anywhere.
+  shortbread(
+    label: 'Shortbread',
+    signature: {
+      'ocean',
+      'land',
+      'water_polygons',
+      'water_lines',
+      'water_polygons_labels',
+      'water_lines_labels',
+      'streets',
+      'street_labels',
+      'street_labels_points',
+      'street_polygons',
+      'streets_polygons_labels',
+      'place_labels',
+      'boundary_labels',
+      'boundaries',
+      'buildings',
+      'sites',
+      'addresses',
+      'pois',
+      'public_transport',
+      'aerialways',
+      'ferries',
+      'bridges',
+      'dam_lines',
+      'dam_polygons',
+      'pier_lines',
+      'pier_polygons',
+    },
+  ),
+
   /// Recognised as a vector archive, with a layer set matching nothing known.
   ///
   /// Not a failure: it is very likely a perfectly good custom build. It just
@@ -91,10 +131,22 @@ enum VectorSchema {
       }
     }
 
-    // Two overlapping names is the floor. `water` alone appears in both
-    // schemas and in plenty of one-layer archives, and guessing from it would
-    // hand the archive a style that draws a single blue rectangle.
-    return bestScore >= 2 ? best : VectorSchema.unknown;
+    // Two overlapping names is the floor. `water` alone appears in more than
+    // one schema and in plenty of one-layer archives, and guessing from it
+    // would hand the archive a style that draws a single blue rectangle.
+    if (bestScore < 2) return VectorSchema.unknown;
+
+    // And the winner has to be a clear one. A tie means the evidence points
+    // two ways at once, and picking the first is a coin flip that ends in a
+    // blank map — which is the failure this whole enum exists to prevent.
+    final tied = VectorSchema.values.where(
+      (schema) =>
+          schema.isKnown &&
+          schema != best &&
+          schema.signature.intersection(present).length == bestScore,
+    );
+
+    return tied.isEmpty ? best : VectorSchema.unknown;
   }
 
   static VectorSchema fromName(String? name) => VectorSchema.values.firstWhere(

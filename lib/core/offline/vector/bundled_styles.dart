@@ -315,10 +315,184 @@ abstract final class BundledStyleData {
     };
   }
 
+  // -------------------------------------------------------------- Shortbread
+
+  /// Shortbread, as produced by tilemaker, Geofabrik and BBBike.
+  ///
+  /// Written against the schema's real layer and attribute names, taken from
+  /// the `vector_layers` metadata of an actual BBBike India extract: `ocean`
+  /// and `land` rather than `earth`, `water_polygons` rather than `water`,
+  /// `streets` rather than `roads`, and `place_labels` rather than `places`.
+  /// Road classes come from `kind`, not `class`.
+  static Map<String, Object?> shortbread({required bool dark}) {
+    final land = dark ? _darkLand : _lightLand;
+    final water = dark ? _darkWater : _lightWater;
+    final green = dark ? _darkGreen : _lightGreen;
+    final building = dark ? _darkBuilding : _lightBuilding;
+    final roadFill = dark ? _darkRoadFill : _lightRoadFill;
+    final roadCase = dark ? _darkRoadCase : _lightRoadCase;
+    final major = dark ? _darkMajor : _lightMajor;
+    final text = dark ? _darkText : _lightText;
+    final halo = dark ? _darkHalo : _lightHalo;
+    final boundary = dark ? _darkBoundary : _lightBoundary;
+
+    return {
+      'version': 8,
+      'name': dark ? 'Shortbread Dark' : 'Shortbread Light',
+      'sources': {
+        'shortbread': {'type': 'vector'},
+      },
+      'layers': [
+        // The background is the sea. Shortbread draws land on top of it,
+        // which is the opposite of Protomaps and the reason a Protomaps
+        // style over this schema produced a single flat rectangle.
+        {
+          'id': 'background',
+          'type': 'background',
+          'paint': {'background-color': water},
+        },
+        {
+          'id': 'ocean',
+          'type': 'fill',
+          'source': 'shortbread',
+          'source-layer': 'ocean',
+          'paint': {'fill-color': water},
+        },
+        {
+          'id': 'land',
+          'type': 'fill',
+          'source': 'shortbread',
+          'source-layer': 'land',
+          'paint': {'fill-color': land},
+        },
+        {
+          'id': 'land-green',
+          'type': 'fill',
+          'source': 'shortbread',
+          'source-layer': 'land',
+          'filter': [
+            'in',
+            'kind',
+            'forest',
+            'wood',
+            'grass',
+            'meadow',
+            'park',
+            'garden',
+            'scrub',
+          ],
+          'paint': {'fill-color': green},
+        },
+        {
+          'id': 'water-polygons',
+          'type': 'fill',
+          'source': 'shortbread',
+          'source-layer': 'water_polygons',
+          'paint': {'fill-color': water},
+        },
+        {
+          'id': 'water-lines',
+          'type': 'line',
+          'source': 'shortbread',
+          'source-layer': 'water_lines',
+          'minzoom': 9,
+          'paint': {
+            'line-color': water,
+            'line-width': _width([
+              [9, 0.5],
+              [14, 2.0],
+              [18, 6.0],
+            ]),
+          },
+        },
+        {
+          'id': 'buildings',
+          'type': 'fill',
+          'source': 'shortbread',
+          'source-layer': 'buildings',
+          'minzoom': 13,
+          'paint': {'fill-color': building},
+        },
+        {
+          'id': 'streets-casing',
+          'type': 'line',
+          'source': 'shortbread',
+          'source-layer': 'streets',
+          'minzoom': 8,
+          'layout': {'line-cap': 'round', 'line-join': 'round'},
+          'paint': {
+            'line-color': roadCase,
+            'line-width': _width([
+              [8, 1.0],
+              [14, 5.0],
+              [18, 22.0],
+            ]),
+          },
+        },
+        {
+          'id': 'streets-minor',
+          'type': 'line',
+          'source': 'shortbread',
+          'source-layer': 'streets',
+          'minzoom': 12,
+          'filter': ['!in', 'kind', 'motorway', 'trunk', 'primary'],
+          'layout': {'line-cap': 'round', 'line-join': 'round'},
+          'paint': {
+            'line-color': roadFill,
+            'line-width': _width([
+              [12, 0.8],
+              [16, 4.0],
+              [18, 14.0],
+            ]),
+          },
+        },
+        {
+          'id': 'streets-major',
+          'type': 'line',
+          'source': 'shortbread',
+          'source-layer': 'streets',
+          'minzoom': 5,
+          'filter': ['in', 'kind', 'motorway', 'trunk', 'primary'],
+          'layout': {'line-cap': 'round', 'line-join': 'round'},
+          'paint': {
+            'line-color': major,
+            'line-width': _width([
+              [5, 0.8],
+              [12, 3.0],
+              [16, 9.0],
+              [18, 20.0],
+            ]),
+          },
+        },
+        {
+          'id': 'boundaries',
+          'type': 'line',
+          'source': 'shortbread',
+          'source-layer': 'boundaries',
+          'paint': {'line-color': boundary, 'line-width': 1.0},
+        },
+        {
+          'id': 'place-labels',
+          'type': 'symbol',
+          'source': 'shortbread',
+          'source-layer': 'place_labels',
+          'minzoom': 4,
+          'layout': {'text-field': '{name}', 'text-size': 12.0},
+          'paint': {
+            'text-color': text,
+            'text-halo-color': halo,
+            'text-halo-width': 1.2,
+          },
+        },
+      ],
+    };
+  }
+
   /// The source id a bundled style declares, by schema.
   static String sourceFor(VectorSchema schema) => switch (schema) {
     VectorSchema.protomaps => 'protomaps',
     VectorSchema.openMapTiles => 'openmaptiles',
+    VectorSchema.shortbread => 'shortbread',
     VectorSchema.unknown => 'vector',
   };
 }

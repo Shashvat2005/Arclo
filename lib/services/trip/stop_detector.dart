@@ -97,9 +97,36 @@ class StopDetector {
 
   /// Mode-dependent, because standing still is not the same speed on foot as
   /// it is in a car. Defaults preserve the driving behaviour exactly.
-  final double stationarySpeed;
-  final double movingSpeed;
-  final double minimumDriftTolerance;
+  ///
+  /// Not final: the user can change travel mode part-way through a journey,
+  /// and the detector has to follow them without losing what it has seen. See
+  /// [reconfigure].
+  double stationarySpeed;
+  double movingSpeed;
+  double minimumDriftTolerance;
+
+  /// Judges subsequent fixes by a different travel profile.
+  ///
+  /// Everything the detector has observed is kept: the candidate's start time,
+  /// its anchor, its accumulated samples, and whether it has already been
+  /// written as a stop. Only the thresholds applied to *later* fixes change.
+  ///
+  /// That is what makes a mode change neither create nor destroy a stop. A
+  /// user standing on a platform when they switch from Walking to Train really
+  /// has been standing there since before they tapped, and the candidate says
+  /// so; resetting would restart the clock and lose a stop they genuinely
+  /// made. Discarding a *confirmed* stop would be worse still — it is already
+  /// written, and the detector that owns closing it is this one, so a fresh
+  /// instance would leave it open until the trip ended.
+  ///
+  /// [minimumStopDuration] is untouched, here as everywhere: that is the
+  /// user's Automatic Stops setting, and a travel mode has never had the right
+  /// to overrule it.
+  void reconfigure(TravelProfile profile) {
+    stationarySpeed = profile.stationarySpeed;
+    movingSpeed = profile.movingSpeed;
+    minimumDriftTolerance = profile.minimumDriftTolerance;
+  }
 
   DateTime? _candidateStart;
   double? _anchorLatitude;

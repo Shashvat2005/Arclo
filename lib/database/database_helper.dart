@@ -11,6 +11,7 @@ import 'tables/collections_table.dart';
 import 'tables/fuel_tables.dart';
 import 'tables/offline_maps_table.dart';
 import 'tables/stops_table.dart';
+import 'tables/trip_segments_table.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
@@ -65,6 +66,7 @@ class DatabaseHelper {
     await db.execute(FuelEntriesTable.createTable);
     await db.execute(OdometerReadingsTable.createTable);
     await db.execute(StopsTable.createTable);
+    await db.execute(TripSegmentsTable.createTable);
     await db.execute(OfflineMapsTable.createTable);
 
     // Create indexes
@@ -75,6 +77,7 @@ class DatabaseHelper {
     await DatabaseMigrations.createFuelIndexes(db);
     await DatabaseMigrations.createStopIndexes(db);
     await DatabaseMigrations.createOfflineMapIndexes(db);
+    await DatabaseMigrations.createTripSegmentIndexes(db);
   }
 
   /// Called whenever the database version increases.

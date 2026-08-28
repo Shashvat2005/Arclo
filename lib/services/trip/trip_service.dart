@@ -5,15 +5,18 @@ import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/stop_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
+import 'package:car_tracker/database/dao/trip_segment_dao.dart';
 import 'package:car_tracker/core/navigation/trip_type.dart';
 import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/navigation_metadata.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
+import 'package:car_tracker/models/trip_segment.dart';
 import 'package:car_tracker/repository/location_repository.dart';
 import 'package:car_tracker/repository/stop_repository.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
+import 'package:car_tracker/repository/trip_segment_repository.dart';
 import 'package:car_tracker/services/export/gpx_exporter.dart';
 import 'package:car_tracker/services/export/json_exporter.dart';
 import 'package:car_tracker/core/travel/travel_mode.dart';
@@ -64,6 +67,10 @@ class TripService {
 
   final StopRepository _stopRepository = StopRepository(StopDao());
 
+  final TripSegmentRepository _segmentRepository = TripSegmentRepository(
+    TripSegmentDao(),
+  );
+
   final List<LocationPoint> _pendingPoints = [];
 
   Timer? _flushTimer;
@@ -83,6 +90,38 @@ class TripService {
   /// The recording pipeline, owned here rather than by the screen.
   LocationFilter? _filter;
   StopDetector? _stopDetector;
+
+  /// The travel mode the pipeline is currently configured for.
+  ///
+  /// Readable because the screen has to configure the *sensor* to match: the
+  /// GPS activity hint and the map's bearing gate belong to the same fact as
+  /// the filter and the stop detector, and a resumed trip takes its mode from
+  /// the trip rather than from whatever the selector happens to show.
+  TravelMode? _travelMode;
+
+  /// How the trip in progress is being recorded, or null when none is.
+  ///
+  /// The mode of the open segment, not of the trip: a journey may be a walk,
+  /// then a train, then a drive, and this is whichever of those is happening.
+  TravelMode? get activeTravelMode => isRecording ? _travelMode : null;
+
+  /// The segment in progress, or null when nothing is recording.
+  ///
+  /// Held in memory as well as in the database so a mode change can close it
+  /// without a read; the row is the authority and this is kept in step with it.
+  TripSegment? _activeSegment;
+
+  TripSegment? get activeSegment => isRecording ? _activeSegment : null;
+
+  /// The timestamp of the most recent fix the recorder was offered.
+  ///
+  /// Segment boundaries are stamped from this rather than from the device
+  /// clock, so every time on a trip — its start, its end, its route points and
+  /// its segment boundaries — comes from the same source. Mixing the two would
+  /// put boundaries a second or two off the route they divide, which is
+  /// exactly the timeline [TripSegmentStatistics] slices to attribute
+  /// distance.
+  DateTime? _lastObservedAt;
 
   /// Database id of the stop currently being written, if any.
   int? _openStopId;
@@ -166,9 +205,9 @@ class TripService {
       startLatitude: startPoint.latitude,
       startLongitude: startPoint.longitude,
 
-      // Recorded with the trip because it is the context its statistics were
-      // measured under: the same route filtered as a walk and as a drive does
-      // not produce the same distance.
+      // The mode the journey *opens* in, and never updated afterwards. The
+      // authority for how a journey was travelled is its segments; this stays
+      // as a legacy and compatibility field whose meaning cannot go stale.
       travelMode: travelMode,
 
       // Recorded at the start rather than inferred at the end. A trip that
@@ -181,13 +220,163 @@ class TripService {
 
     _pauses.reset();
 
+    // The journey's first segment, opening where the trip opens. Every trip
+    // has at least one: a single-mode journey is just a journey with one.
+    await _openSegment(
+      tripId: _currentTripId!,
+      travelMode: travelMode,
+      at: startPoint.timestamp,
+    );
+
     _configurePipeline(tripId: _currentTripId!, travelMode: travelMode);
     _openStopId = null;
     _observedPoints = 0;
+    // The fix the journey opened from is a real observation, so a mode change
+    // made before the next one arrives still has a GPS time to stamp itself
+    // with rather than falling back to the device clock.
+    _lastObservedAt = startPoint.timestamp;
     _isRecoveredTrip = false;
 
     _pendingPoints.clear();
     _startFlushTimer();
+  }
+
+  /// Changes how the user says they are travelling, mid-journey.
+  ///
+  /// This is the whole point of segments: a walk to the station, a train, then
+  /// a car at the other end is **one** journey, and the user should not have
+  /// to stop and start a recording to say so.
+  ///
+  /// What happens: the open segment is closed, a new one opens at the same
+  /// instant, and the filter and stop detector are re-tuned for the new
+  /// profile. What deliberately does *not* happen: no trip is created or
+  /// finished, no route point is discarded or re-examined, no synthetic point
+  /// bridges the change, and no stop is invented or cut short. Only the
+  /// interpretation of *subsequent* fixes changes — see
+  /// [LocationFilter.reconfigure] and [StopDetector.reconfigure], which
+  /// explain why each keeps the state it keeps.
+  ///
+  /// This service opens and closes no GPS stream, here or anywhere: it holds
+  /// no reference to `LocationService` at all, which is what keeps the
+  /// recording pipeline independent of the sensor and lets a sensor failure
+  /// stay a sensor failure. One part of a travel profile does live on the
+  /// platform — Core Location's activity hint — and the screen re-points that
+  /// separately, after this has returned. See `_setTravelMode` on Home.
+  ///
+  /// Nothing here is inferred. Arclo does not guess at a travel mode from
+  /// speed, geometry or anything else; the user knows whether they are on a
+  /// train, and this is them saying so.
+  ///
+  /// Returns false when there is nothing to change — no recording, or the
+  /// mode asked for is already the active one. Never throws for either: a
+  /// double tap on the mode already selected is not an error.
+  Future<bool> changeTravelMode(TravelMode travelMode) async {
+    final tripId = _currentTripId;
+    if (tripId == null) return false;
+    if (_travelMode == travelMode) return false;
+
+    // One instant serves as both the old segment's end and the new one's
+    // start, so the journey has no gap and no overlap at the boundary.
+    //
+    // Taken from the last fix rather than the device clock, so the boundary
+    // lands on the same timeline as the trip's start and end and as every
+    // route point. Before the first fix arrives there is nothing to take, and
+    // the device clock is the only answer there is.
+    //
+    // Clamped past the open segment's start regardless: fixes can arrive out
+    // of order, and a segment that ended before it began would make every
+    // duration derived from it negative.
+    final observed = _lastObservedAt ?? DateTime.now();
+    final open = _activeSegment;
+    final at = (open != null && !observed.isAfter(open.startTime))
+        ? open.startTime
+        : observed;
+
+    // Closed first, and awaited. `idx_trip_segment_open` permits one open
+    // segment per trip, so opening the next before closing this one would be
+    // refused by the database — which is the invariant doing its job.
+    if (open != null) {
+      await _segmentRepository.save(open.closedAt(at));
+    }
+
+    await _openSegment(tripId: tripId, travelMode: travelMode, at: at);
+
+    _travelMode = travelMode;
+    _filter?.reconfigure(
+      travelMode.profile.tune(
+        TrackingSettingsService.instance.cachedAccuracyMode.filterSettings,
+      ),
+    );
+    _stopDetector?.reconfigure(travelMode.profile);
+
+    return true;
+  }
+
+  /// Writes a new open segment and adopts it.
+  Future<void> _openSegment({
+    required int tripId,
+    required TravelMode travelMode,
+    required DateTime at,
+  }) async {
+    final segment = TripSegment(
+      tripId: tripId,
+      travelMode: travelMode,
+      startTime: at,
+    );
+
+    final id = await _segmentRepository.add(segment);
+    _activeSegment = segment.copyWith(id: id);
+  }
+
+  /// Closes the segment in progress, if any, at [at].
+  Future<void> _closeActiveSegment(DateTime at) async {
+    final open = _activeSegment;
+    _activeSegment = null;
+    if (open == null) return;
+
+    try {
+      await _segmentRepository.save(open.closedAt(at));
+    } catch (e) {
+      // A segment that fails to write must not take the trip down with it,
+      // for the same reason a stop must not.
+      debugPrint('Failed to close travel-mode segment: $e');
+    }
+  }
+
+  /// Ends any segment left open on [tripId], at the last moment it was seen.
+  ///
+  /// The counterpart of [_closeOpenStops], and used in the same places: a
+  /// process that was killed leaves a segment open, and a trip that is being
+  /// finished rather than resumed has to close it with a time it can defend.
+  Future<void> _closeOpenSegments(int tripId, DateTime at) async {
+    try {
+      final segments = await _segmentRepository.forTrip(tripId);
+
+      for (final segment in segments.where((s) => s.isOpen)) {
+        await _segmentRepository.save(segment.closedAt(at));
+      }
+    } catch (e) {
+      debugPrint('Failed to close open segments for trip $tripId: $e');
+    }
+  }
+
+  /// Every travel-mode segment of a trip, in the order they were travelled.
+  ///
+  /// A legacy trip with no rows resolves to its single segment through
+  /// [Trip.resolvedSegments] rather than here, so the caller sees the same
+  /// shape either way.
+  Future<List<TripSegment>> segmentsForTrip(int tripId) {
+    return _segmentRepository.forTrip(tripId);
+  }
+
+  /// The travel modes many trips were recorded under, for a list view.
+  ///
+  /// Trips with no rows are absent, which is how a caller tells "one mode,
+  /// recorded before segments existed" from "several modes".
+  Future<Map<int, List<TravelMode>>> travelModesForTrips(
+    Iterable<int> tripIds,
+  ) {
+    return _segmentRepository.modesForTrips(tripIds);
   }
 
   /// Builds the filter and the stop detector for one trip.
@@ -203,6 +392,8 @@ class TripService {
     required TravelMode travelMode,
   }) {
     final settings = TrackingSettingsService.instance;
+
+    _travelMode = travelMode;
 
     _filter = LocationFilter(
       settings: travelMode.profile.tune(
@@ -230,6 +421,7 @@ class TripService {
     }
 
     _observedPoints++;
+    _lastObservedAt = point.timestamp;
 
     final result = filter.process(point);
 
@@ -379,6 +571,11 @@ class TripService {
     // is where the stop ends too.
     await _applyStopEvent(_stopDetector?.finish(endPoint.timestamp));
 
+    // And the segment the user was travelling under, at the same instant. A
+    // journey that ends leaves nothing open behind it.
+    await _closeActiveSegment(endPoint.timestamp);
+    await _closeOpenSegments(_currentTripId!, endPoint.timestamp);
+
     // Stopping while still paused: the trip's end point is the last fix from
     // before the pause began, so the open pause falls entirely outside
     // [startTime, endTime]. Dropping it keeps the totals self-consistent
@@ -454,6 +651,9 @@ class TripService {
     _pauses.reset();
     _filter = null;
     _stopDetector = null;
+    _activeSegment = null;
+    _travelMode = null;
+    _lastObservedAt = null;
     _openStopId = null;
     _observedPoints = 0;
   }
@@ -520,12 +720,37 @@ class TripService {
 
     _pauses.reset();
 
-    // Resumed under the mode the trip was recorded with, not whatever is
-    // selected now: half a trip filtered as a walk and half as a drive would
-    // be two different measurements in one row.
-    _configurePipeline(tripId: id, travelMode: trip.resolvedTravelMode);
+    // The segment left open by the interruption is picked back up rather than
+    // closed. A stop cannot be continued because nothing watched the interval;
+    // a segment can, because it is not an observation — it is the user's
+    // statement that they were on a train, and being killed mid-journey did
+    // not make that untrue. Resuming into a fresh segment would split one
+    // continuous train ride in two at the point the process happened to die.
+    final open = await _segmentRepository.openSegment(id);
+
+    // Older trips, and any whose segment row is somehow missing, open one at
+    // the point recording resumes, under the mode the trip started in. That
+    // is the earliest moment this build can honestly claim to know about.
+    if (open == null) {
+      await _openSegment(
+        tripId: id,
+        travelMode: trip.resolvedTravelMode,
+        at: DateTime.now(),
+      );
+    } else {
+      _activeSegment = open;
+    }
+
+    // Resumed under the mode of that segment, not whatever is selected now:
+    // half a journey filtered as a walk and half as a drive would be two
+    // different measurements of the same stretch.
+    _configurePipeline(
+      tripId: id,
+      travelMode: _activeSegment?.travelMode ?? trip.resolvedTravelMode,
+    );
     _openStopId = null;
     _observedPoints = 0;
+    _lastObservedAt = null;
 
     _pendingPoints.clear();
     _startFlushTimer();
@@ -549,6 +774,10 @@ class TripService {
 
     await _closeOpenStops(id);
 
+    // The journey ends where the recording really stopped, so its last
+    // segment ends there too. Nothing is invented to bridge the interruption.
+    await _closeOpenSegments(id, route.last.timestamp);
+
     // Adopt the trip just long enough to run the ordinary finish path, so an
     // interrupted trip is closed by exactly the same code — and the same
     // statistics — as any other.
@@ -556,6 +785,7 @@ class TripService {
     _isRecoveredTrip = true;
     _pauses.reset();
     _stopDetector = null;
+    _activeSegment = null;
     _openStopId = null;
     _observedPoints = 0;
     _pendingPoints.clear();
@@ -597,12 +827,45 @@ class TripService {
     _currentTripId = null;
     _filter = null;
     _stopDetector = null;
+    // Dropped rather than closed: the rows go with the trip through the
+    // table's ON DELETE CASCADE, and closing one on the way out would be a
+    // write to a row that is about to disappear.
+    _activeSegment = null;
+    _travelMode = null;
+    _lastObservedAt = null;
     _openStopId = null;
     _observedPoints = 0;
     _isRecoveredTrip = false;
     _pauses.reset();
 
     await deleteTrip(tripId);
+  }
+
+  /// Drops every trace of the recording from memory, leaving the rows alone.
+  ///
+  /// What being killed does, and the only honest way for a test to produce an
+  /// interrupted trip that really was recorded rather than assembled from DAO
+  /// calls. Buffered points are flushed first, because a process that dies
+  /// after a batch was committed is the case recovery has to handle; anything
+  /// still in memory when it died was simply never written.
+  @visibleForTesting
+  Future<void> abandonForTesting() async {
+    await _flushBuffer();
+
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pendingPoints.clear();
+
+    _currentTripId = null;
+    _filter = null;
+    _stopDetector = null;
+    _activeSegment = null;
+    _travelMode = null;
+    _lastObservedAt = null;
+    _openStopId = null;
+    _observedPoints = 0;
+    _isRecoveredTrip = false;
+    _pauses.reset();
   }
 
   /// Ends any stop left open on [tripId], at the last moment it was seen.

@@ -9,25 +9,28 @@ import 'package:flutter/material.dart';
 /// How the user is travelling, in the same segmented language as the
 /// Tracker/Navigation selector above it.
 ///
-/// Locked while a trip is recording. The mode configures the GPS filter and
-/// the stop detector at the moment a trip starts, so changing it mid-trip
-/// would mean one recording measured two different ways — the first half as a
-/// drive, the second as a walk, with a single distance at the end that is
-/// neither. Disabling says so plainly; a confirmation dialog would only be
-/// asking the user to approve an inconsistency.
+/// Stays available while a trip is recording, because a journey may be a walk,
+/// then a train, then a drive, and that is one journey rather than three. The
+/// mode is a property of a *segment* of the recording; changing it closes the
+/// open segment and opens the next, and only affects how subsequent fixes are
+/// interpreted. See [TripService.changeTravelMode].
+///
+/// [enabled] is still honoured, for the moments when nothing coherent could
+/// happen — while a trip is starting or being saved — rather than for the
+/// whole of a recording as it used to be.
 class TravelModeSelector extends StatelessWidget {
   const TravelModeSelector({
     super.key,
     required this.mode,
     required this.onChanged,
     this.enabled = true,
-    this.disabledReason = 'Travel mode cannot change while recording',
+    this.disabledReason = 'Travel mode cannot change right now',
   });
 
   final TravelMode mode;
   final ValueChanged<TravelMode> onChanged;
 
-  /// False while a trip is being recorded.
+  /// False only while a trip is mid-start or mid-save.
   final bool enabled;
 
   /// Announced as the hint on every segment when [enabled] is false, so the
@@ -162,6 +165,107 @@ class _TravelSegment extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The active travel mode while a journey is being recorded, as one chip.
+///
+/// Four segments is the right control for choosing where to begin. It is the
+/// wrong one for changing mode at a station: it is a row of small targets, it
+/// competes with the map, and it says nothing about which mode is *live*.
+/// This says the live one plainly and opens the same four choices on tap —
+/// two taps from train to car, which is the most someone should have to do
+/// while getting off one.
+class ActiveTravelModeChip extends StatelessWidget {
+  const ActiveTravelModeChip({
+    super.key,
+    required this.mode,
+    required this.onTap,
+    this.enabled = true,
+  });
+
+  final TravelMode mode;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MapControlPalette.of(context);
+
+    final foreground = enabled
+        ? palette.selectedForeground
+        : palette.disabledForeground;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: 'Travel mode, ${mode.label}',
+      hint: enabled ? 'Change travel mode' : null,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: enabled ? 'Travel mode: ${mode.label}' : mode.label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: AppRadii.smBR,
+            onTap: enabled
+                ? () {
+                    triggerHaptic(HapticType.selectionClick);
+                    onTap();
+                  }
+                : null,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.buttonCardGap,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: AppRadii.smBR,
+                border: Border.all(color: palette.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: palette.shadow,
+                    blurRadius: palette.isOverImagery ? 16 : 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(mode.icon, size: AppSpacing.iconSm, color: foreground),
+                  const SizedBox(width: AppSpacing.inline),
+                  // Scales down rather than overflowing: "Cycling" at 2x text
+                  // on a 320pt phone is wider than the chip should ever be.
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        mode.label,
+                        maxLines: 1,
+                        style: AppTypography.labelMedium.copyWith(
+                          color: foreground,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Icon(
+                    Icons.expand_more_rounded,
+                    size: AppSpacing.iconSm,
+                    color: palette.foregroundMuted,
                   ),
                 ],
               ),

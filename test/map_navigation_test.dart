@@ -374,8 +374,8 @@ void main() {
       await pumpHome(tester);
 
       // Not recording, so the proof here is narrower than the lifecycle
-      // tests': interacting with the map must not open a location stream or
-      // tear one down behind the screen's back.
+      // tests': interacting with the map must neither open a second location
+      // stream nor tear down the idle one that keeps the marker current.
       final before = geolocator.streamRequests;
 
       await tester.drag(find.byType(FlutterMap), const Offset(-80, -40));
@@ -386,7 +386,7 @@ void main() {
       await settle(tester);
 
       expect(geolocator.streamRequests, before);
-      expect(geolocator.activeListeners, 0);
+      expect(geolocator.activeListeners, 1);
       expect(find.byType(HomeScreen), findsOneWidget);
     });
   });

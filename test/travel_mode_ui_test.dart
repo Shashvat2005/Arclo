@@ -192,7 +192,11 @@ void main() {
     });
   });
 
-  group('while a trip is recording', () {
+  /// The selector is no longer locked for the whole of a recording — a journey
+  /// may be a walk, then a train, then a drive. It is disabled only in the two
+  /// windows where the pipeline is being built or torn down, and Home swaps it
+  /// for [ActiveTravelModeChip] once recording is under way.
+  group('while the control is unavailable', () {
     testWidgets('the mode cannot be changed', (tester) async {
       await pumpSelector(tester, enabled: false);
 
@@ -209,7 +213,8 @@ void main() {
 
       final walking = propertiesFor(tester, TravelMode.walking);
       expect(walking.enabled, isFalse);
-      expect(walking.hint, contains('recording'));
+      expect(walking.hint, isNotNull);
+      expect(walking.hint, isNotEmpty);
     });
 
     testWidgets('the current mode is still legible', (tester) async {

@@ -136,6 +136,50 @@ enum LocationAccuracyMode {
     );
   }
 
+  /// Platform settings for keeping the map's own-vehicle marker current while
+  /// nothing is being recorded.
+  ///
+  /// Deliberately not one of the accuracy modes. Those answer "how hard should
+  /// the sensor work for a *recording*", and every one of them is tuned for a
+  /// trip that must not miss a fix — `bestForNavigation`, no distance filter,
+  /// and Core Location forbidden from pausing itself, because the moment a car
+  /// stops is the moment a stop is forming.
+  ///
+  /// None of that applies to a parked phone. All this has to support is a
+  /// marker that keeps up with the user, so it asks for less accuracy, stays
+  /// silent until they have actually moved a few metres, and lets the platform
+  /// pause updates when the device is still. On Android it registers no
+  /// foreground service, which is what stops an idle app holding the GPS — and
+  /// posting a notification — in the background.
+  static LocationSettings liveSettings({
+    ActivityType activityType = ActivityType.other,
+  }) {
+    const accuracy = LocationAccuracy.high;
+    const distanceFilter = 5;
+
+    if (Platform.isAndroid) {
+      return AndroidSettings(
+        accuracy: accuracy,
+        distanceFilter: distanceFilter,
+        intervalDuration: const Duration(seconds: 3),
+      );
+    }
+
+    if (Platform.isIOS) {
+      return AppleSettings(
+        accuracy: accuracy,
+        distanceFilter: distanceFilter,
+        pauseLocationUpdatesAutomatically: true,
+        activityType: activityType,
+      );
+    }
+
+    return const LocationSettings(
+      accuracy: accuracy,
+      distanceFilter: distanceFilter,
+    );
+  }
+
   static const LocationAccuracyMode defaultMode =
       LocationAccuracyMode.navigation;
 

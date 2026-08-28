@@ -77,9 +77,15 @@ class HomeMap extends StatelessWidget {
 
     // The marker turns with the map layer, so this is the true bearing and
     // carries no correction for the camera's own rotation.
-    final safeBearing = MapOrientationController.normalizeDegrees(
-      FiniteValue.doubleValue(markerBearing, min: 0),
-    );
+    //
+    // Null stays null. It used to be coerced to zero, which drew a confident
+    // arrow pointing north whenever no course was trustworthy yet — at a
+    // standstill, at the start of a trip, and for the whole of a resumed one
+    // whose travel mode had been lost. North is not "unknown"; it is a
+    // direction, and claiming it is the one lie this marker can tell.
+    final safeBearing = FiniteValue.isFiniteNumber(markerBearing)
+        ? MapOrientationController.normalizeDegrees(markerBearing!)
+        : null;
 
     return Stack(
       children: [
@@ -107,7 +113,7 @@ class HomeMap extends StatelessWidget {
     LatLng center,
     LatLng? markerPoint,
     double safeAccuracy,
-    double safeBearing,
+    double? safeBearing,
   ) {
     return FlutterMap(
       mapController: mapController,
@@ -166,14 +172,16 @@ class HomeMap extends StatelessWidget {
                 point: markerPoint,
                 width: 48,
                 height: 48,
-                child: Transform.rotate(
-                  angle: MapOrientationController.toRadians(safeBearing),
-                  child: const Icon(
-                    Icons.navigation_rounded,
-                    color: Color(0xFF2563EB),
-                    size: 32,
-                  ),
-                ),
+                child: safeBearing == null
+                    ? const _UnknownHeadingMarker()
+                    : Transform.rotate(
+                        angle: MapOrientationController.toRadians(safeBearing),
+                        child: const Icon(
+                          Icons.navigation_rounded,
+                          color: Color(0xFF2563EB),
+                          size: 32,
+                        ),
+                      ),
               ),
             ],
           ),
@@ -189,5 +197,35 @@ class HomeMap extends StatelessWidget {
     }
 
     return LatLng(point.latitude, point.longitude);
+  }
+}
+
+/// Where the user is, when which way they are facing is not yet known.
+///
+/// The familiar dot rather than a smaller arrow: a shape with no front cannot
+/// be read as pointing anywhere, which is the point. It becomes the arrow the
+/// moment a course is trustworthy — at a walking pace on foot, at road speed
+/// in a car — and goes back to a dot at a standstill outside a recording.
+class _UnknownHeadingMarker extends StatelessWidget {
+  const _UnknownHeadingMarker();
+
+  static const Color _brand = Color(0xFF2563EB);
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(
+          color: _brand,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 3),
+          boxShadow: const [
+            BoxShadow(color: Color(0x33000000), blurRadius: 4, spreadRadius: 1),
+          ],
+        ),
+      ),
+    );
   }
 }

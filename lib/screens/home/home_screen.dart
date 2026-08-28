@@ -15,6 +15,7 @@ import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/screens/home/home_mode.dart';
 import 'package:car_tracker/screens/home/widgets/travel_mode_selector.dart';
+import 'package:car_tracker/screens/home/widgets/travel_mode_sheet.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
@@ -149,6 +150,9 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addObserver(this);
     _orientation.addListener(_onOrientationChanged);
     _loadCurrentLocation();
+    // The marker keeps up with the user whether or not a trip is running. See
+    // [_startLiveLocation].
+    _startLiveLocation();
     _startCompass();
     // Cached so the recorder can read the user's thresholds without waiting
     // on SQLite once a trip is under way.
@@ -181,9 +185,23 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (state != AppLifecycleState.resumed) return;
 
-    _reconcileWithRecorder();
+    if (state == AppLifecycleState.resumed) {
+      _reconcileWithRecorder();
+      // Idle updates are not held while the app is away, so they are picked
+      // back up here. A recording is untouched: it has its own reason to keep
+      // the sensor open and its own permission to do so.
+      if (!TripService.instance.isRecording) _startLiveLocation();
+      return;
+    }
+
+    // Leaving the foreground with no trip to record. Keeping a position
+    // stream open for a marker nobody is looking at is exactly the background
+    // drain the idle configuration exists to avoid.
+    if (state == AppLifecycleState.paused &&
+        !TripService.instance.isRecording) {
+      _locationService.stopTracking();
+    }
   }
 
   /// Corrects local flags against the service that actually owns the trip.
@@ -197,6 +215,13 @@ class _HomeScreenState extends State<HomeScreen>
     final paused = TripService.instance.isPaused;
 
     if (recording == _tracking && paused == _paused) return;
+
+    // The orientation controller is part of what has to agree with the
+    // recorder, not a separate opinion about it: while a trip is running the
+    // map is course-up and the marker shows the vehicle's heading, and a
+    // controller left on the wrong side of that reads the phone's compass
+    // into a drive.
+    _orientation.setTracking(recording);
 
     setState(() {
       _tracking = recording;
@@ -476,14 +501,122 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// Changes how the user is travelling.
   ///
-  /// Refused outright while recording rather than confirmed: the filter and
-  /// the stop detector are configured when a trip starts, so a mid-trip change
-  /// would leave one row of statistics measured two different ways. The
-  /// selector is disabled in that state, so this is the second line of
-  /// defence rather than the first.
-  void _setTravelMode(TravelMode mode) {
-    if (_tracking || _starting || _stopping) return;
+  /// Before recording this only moves the selector, which decides what the
+  /// next trip will start as. During a recording it also asks TripService to
+  /// close the open segment and open the next one — the same journey, the same
+  /// route, interpreted differently from here on — and then re-points the
+  /// sensor at the new kind of motion.
+  ///
+  /// Not refused mid-trip any more, and deliberately not confirmed either.
+  /// The user tapped a mode because they have just got off a train; asking
+  /// them whether they meant it is the wrong thing to do to someone standing
+  /// on a platform.
+  Future<void> _setTravelMode(TravelMode mode) async {
+    // Mid-start and mid-save are still no: the pipeline is being built or torn
+    // down, and a change landing in that window has nothing coherent to do.
+    if (_starting || _stopping) return;
+    if (mode == _travel.current) return;
+
     _travel.setCurrent(mode);
+
+    if (!TripService.instance.isRecording) return;
+
+    try {
+      await TripService.instance.changeTravelMode(mode);
+    } catch (e) {
+      debugPrint('Failed to change travel mode: $e');
+      if (!mounted) return;
+      // The recording is unharmed — the segment write failed, not the trip —
+      // but the selector would otherwise show a mode that is not in force.
+      final active = TripService.instance.activeTravelMode;
+      if (active != null) _travel.setCurrent(active);
+      _announceMode('Could not switch to ${mode.label}');
+      return;
+    }
+
+    // The segment is committed. Now the one part of a travel profile that does
+    // not live in this process: Core Location's activity hint, which tells the
+    // platform what kind of motion to expect and is the difference between a
+    // drive treated as a drive and a drive treated as a walk.
+    //
+    // The recorder cannot do this itself — it holds no reference to
+    // LocationService at all, which is what keeps the recording pipeline
+    // independent of the sensor. So it is the screen's, and it happens *after*
+    // the segment is written: a sensor that refuses to reopen must not cost us
+    // the record of what the user said.
+    //
+    // This cancels and reopens the platform stream, because there is no other
+    // way — `geolocator` refuses a second concurrent stream, so the old one has
+    // to go first. On iOS that is stop/start on a single retained
+    // CLLocationManager, exactly what pause and resume already do, so it costs
+    // about one fix. And people change travel mode while standing still, which
+    // is where that fix costs least.
+    try {
+      await _locationService.startTracking(travelMode: mode);
+    } catch (e) {
+      debugPrint('Failed to re-open GPS for ${mode.name}: $e');
+      if (!mounted) return;
+      // Both halves, because both are true: the mode did change, and the
+      // recording now has nothing feeding it. Saying only the first would be
+      // the worst of the two. [_recordingStatus] keeps saying so after the
+      // line has gone, and pause-then-resume is the way back.
+      setState(() {});
+      _announceMode('${mode.label} mode active — GPS did not restart');
+      return;
+    }
+
+    if (!mounted) return;
+    _announceMode('${mode.label} mode active');
+  }
+
+  /// What the card's Status field says.
+  ///
+  /// While a journey is recording this is the live travel mode rather than the
+  /// word "Tracking": now that a journey can be a walk, then a train, then a
+  /// drive, which of those is in force is the more useful fact, and it is the
+  /// one the user needs to see before deciding to change it.
+  String get _recordingStatus {
+    if (!_tracking || _paused || _stopping) return _statusMessage;
+
+    // A recording with no sensor behind it must not present as healthy. This
+    // field is the only place the state shows during a trip — it displaces
+    // `_statusMessage` — so without this guard a journey whose stream failed
+    // to reopen would go on cheerfully reading "Car". Pause and resume is the
+    // way back, and both call startTracking again.
+    if (_locationService.purpose == null) return 'GPS unavailable';
+
+    return (TripService.instance.activeTravelMode ?? _travel.current).label;
+  }
+
+  /// Confirms a mode change without interrupting anyone.
+  ///
+  /// A line that appears and goes. The alternative — a dialog — would make
+  /// every mode change a two-step negotiation, which is exactly wrong for a
+  /// control whose whole purpose is to be usable while getting off a train.
+  void _announceMode(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(milliseconds: 1800),
+        ),
+      );
+  }
+
+  /// Opens the four choices while a journey is recording.
+  Future<void> _pickTravelMode() async {
+    final chosen = await showTravelModeSheet(
+      context,
+      selected: _travel.current,
+      title: 'Travel Mode',
+      subtitle:
+          'Changes how the rest of this journey is recorded. The trip, the '
+          'route and the GPS keep running — only the filtering changes.',
+    );
+
+    if (chosen == null || !mounted) return;
+    await _setTravelMode(chosen);
   }
 
   /// Keeps the map's bearing gate in step with the travel mode.
@@ -596,7 +729,15 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  /// Subscribes to the one location stream, if it is not already subscribed.
+  ///
+  /// Idempotent because the stream now outlives any single trip: starting,
+  /// pausing, resuming and stopping change what the *sensor* is asked for,
+  /// never who is listening. Subscribing twice would deliver every fix twice
+  /// and record the journey at double weight.
   void _listenForLocationUpdates() {
+    if (_subscription != null) return;
+
     _subscription = _locationService.stream.listen(
       _onLocationReceived,
       onError: (_) {
@@ -605,8 +746,43 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// Keeps the marker current while nothing is being recorded.
+  ///
+  /// Without this the map showed wherever the user happened to be when Home
+  /// was built and stayed there until they pressed record, so the one thing
+  /// the screen is for — where am I — was wrong for as long as they stood
+  /// still. The idle configuration is deliberately cheaper than the recording
+  /// one; see [LocationAccuracyMode.liveSettings].
+  Future<void> _startLiveLocation() async {
+    if (TripService.instance.isRecording) return;
+
+    // Asked for, never demanded: the splash has already prompted, and a
+    // refusal here simply leaves the marker where it was.
+    final granted = await _permissionService.prepareForTracking();
+    if (!mounted || !granted) return;
+
+    // Re-checked after the await. The user can start a recording while the
+    // permission dialog is up, and downgrading the sensor under a live trip
+    // would quietly coarsen it.
+    if (TripService.instance.isRecording) return;
+
+    _listenForLocationUpdates();
+    try {
+      await _locationService.startLiveUpdates(travelMode: _travel.current);
+    } catch (e) {
+      debugPrint('Could not start live location: $e');
+    }
+  }
+
   Future<void> _onLocationReceived(LocationPoint point) async {
     if (!mounted) return;
+
+    // The stream runs whether or not a trip is being recorded, so every step
+    // below that belongs to a recording is gated on this rather than on the
+    // stream existing. A paused trip is not observing anything either: the
+    // user has said so, and its own time is already being counted as paused.
+    final recording =
+        TripService.instance.isRecording && !_paused && !_stopping;
 
     //----------------------------------------------------------
     // Update UI with raw point
@@ -614,7 +790,10 @@ class _HomeScreenState extends State<HomeScreen>
 
     setState(() {
       _currentPoint = point;
-      _rawPoints.add(point);
+      // Kept in step so the recentre control and the map's fallback centre
+      // follow the user rather than the position Home was built at.
+      _currentLocation = point;
+      if (recording) _rawPoints.add(point);
     });
 
     //----------------------------------------------------------
@@ -632,18 +811,20 @@ class _HomeScreenState extends State<HomeScreen>
     // the screen feeds it the fix and reflects what came back.
     //----------------------------------------------------------
 
-    try {
-      final update = await TripService.instance.recordPoint(point);
+    if (recording) {
+      try {
+        final update = await TripService.instance.recordPoint(point);
 
-      if (!mounted) return;
+        if (!mounted) return;
 
-      if (update.savedPoint != null) {
-        setState(() {
-          _filteredPoints.add(update.savedPoint!);
-        });
+        if (update.savedPoint != null) {
+          setState(() {
+            _filteredPoints.add(update.savedPoint!);
+          });
+        }
+      } catch (e) {
+        debugPrint('Failed to record point: $e');
       }
-    } catch (e) {
-      debugPrint('Failed to record point: $e');
     }
 
     //----------------------------------------------------------
@@ -680,15 +861,13 @@ class _HomeScreenState extends State<HomeScreen>
       _statusMessage = 'Discarding trip';
     });
 
-    await _subscription?.cancel();
-    _subscription = null;
-    await _locationService.stopTracking();
-
     try {
       await TripService.instance.discardCurrentTrip();
     } catch (e) {
       debugPrint('Failed to discard trip: $e');
     }
+
+    await _locationService.startLiveUpdates(travelMode: _travel.current);
 
     _orientation.setTracking(false);
 
@@ -894,9 +1073,25 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
+    // The mode of the segment that was open when the app died — not the mode
+    // the journey started in, which for a walk-then-train is a different
+    // answer entirely.
+    //
+    // `TravelModeService.current` is deliberately not persisted, so a walk
+    // recorded yesterday comes back as a car today, and TripService has
+    // already resumed the filter and the stop detector under the open
+    // segment's mode. Setting it here puts the other three consumers of the
+    // same fact on the same footing: the GPS activity hint, the map's bearing
+    // gate, and the control the user is looking at. Left unset, a resumed walk
+    // was gated at the car's 2 m/s, so no course was ever believed and the
+    // vehicle marker never turned.
+    final mode =
+        TripService.instance.activeTravelMode ?? trip.resolvedTravelMode;
+    _travel.setCurrent(mode);
+
     _listenForLocationUpdates();
     try {
-      await _locationService.startTracking();
+      await _locationService.startTracking(travelMode: mode);
     } catch (e) {
       await _subscription?.cancel();
       _subscription = null;
@@ -954,9 +1149,11 @@ class _HomeScreenState extends State<HomeScreen>
       // Recorded before the stream is torn down, so the paused interval
       // covers exactly the time the user was paused.
       TripService.instance.pauseTrip();
-      await _subscription?.cancel();
-      _subscription = null;
-      await _locationService.stopTracking();
+      // Dropped to the idle configuration rather than closed. Nothing is
+      // recorded while paused — `_onLocationReceived` gates on it — but the
+      // user can still see where they are, which is the whole reason a pause
+      // is not a stop.
+      await _locationService.startLiveUpdates(travelMode: _travel.current);
       if (!mounted) return;
       setState(() {
         _paused = true;
@@ -968,10 +1165,12 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _statusMessage = 'Resuming GPS');
     _listenForLocationUpdates();
     try {
-      await _locationService.startTracking();
+      await _locationService.startTracking(
+        // The trip's mode, for the same reason it is used on recovery: the
+        // pipeline was configured with it and the sensor has to match.
+        travelMode: TripService.instance.activeTravelMode ?? _travel.current,
+      );
     } catch (_) {
-      await _subscription?.cancel();
-      _subscription = null;
       if (!mounted) return;
       // Still paused: the pause stays open so its time keeps accruing.
       setState(() => _statusMessage = 'Unable to resume GPS');
@@ -1004,10 +1203,6 @@ class _HomeScreenState extends State<HomeScreen>
       _statusMessage = 'Saving trip';
     });
 
-    await _subscription?.cancel();
-    _subscription = null;
-    await _locationService.stopTracking();
-
     // Fall back to the opening fix rather than skipping the save: leaving the
     // trip unfinished would strand it in the database with no end time and
     // leave TripService holding it, which then refuses the next start.
@@ -1036,6 +1231,10 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Movement bearing is gone, so the map returns to the phone heading.
     _orientation.setTracking(false);
+
+    // Back to idle updates rather than no updates. The trip is saved; the
+    // user is still somewhere, and the marker goes on saying where.
+    await _locationService.startLiveUpdates(travelMode: _travel.current);
 
     if (!mounted) return;
     // Only now that the write has succeeded: Home goes back to the state it
@@ -1229,7 +1428,10 @@ class _HomeScreenState extends State<HomeScreen>
         : '${_formatWholeNumber(currentPoint.accuracy, fallback: '0')} m';
     final safeAltitudeText = currentPoint == null ? '—' : '$safeAltitude m';
 
-    final modeLocked = _tracking || _starting || _stopping;
+    // Not `_tracking`: a recording is exactly when the mode may need to
+    // change. Only the two windows where the pipeline is being built or torn
+    // down are closed to it.
+    final modeLocked = _starting || _stopping;
 
     // The guidance surfaces replace the tracker ones only while a route is
     // actually being followed. Navigation mode with no destination is still
@@ -1328,6 +1530,16 @@ class _HomeScreenState extends State<HomeScreen>
                             ? _navigation.reset
                             : null,
                       )
+                    else if (_tracking)
+                      // Recording: one chip saying which mode is live, which
+                      // opens the same four choices. The segmented control is
+                      // for choosing where to begin; this is for changing
+                      // part-way, and it has to say what is in force.
+                      ActiveTravelModeChip(
+                        mode: _travel.current,
+                        onTap: _pickTravelMode,
+                        enabled: !modeLocked,
+                      )
                     else
                       TravelModeSelector(
                         mode: _travel.current,
@@ -1370,7 +1582,7 @@ class _HomeScreenState extends State<HomeScreen>
                     const SizedBox(height: AppSpacing.buttonCardGap),
                     HomeBottomCard(
                       isDark: isDark,
-                      status: _statusMessage,
+                      status: _recordingStatus,
                       isPaused: _paused,
                       gpsAccuracy: safeGpsAccuracy,
                       altitude: safeAltitudeText,

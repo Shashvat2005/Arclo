@@ -156,37 +156,49 @@ class _ImportMapSheetState extends State<ImportMapSheet> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
 
-    return TranslucentSurface(
-      material: TranslucentMaterial.thick,
-      borderRadius: AppRadii.sheetBR,
-      child: Container(
-        color: colors.surfaceOverlay.withValues(alpha: 0.92),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.buttonCardGap,
-              AppSpacing.lg,
-              AppSpacing.md,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: colors.borderStrong,
-                      borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
+    // Android's back button and back gesture pop a modal route regardless of
+    // `isDismissible` and `enableDrag`, both of which only govern the barrier
+    // and the drag handle. Without this, back during a multi-gigabyte copy
+    // takes the sheet away while the copy keeps running, leaving the user no
+    // progress, no cancel, and a partial file being written to a path they
+    // can no longer see. iOS has no equivalent gesture on a modal sheet,
+    // which is why the sheet needed no such guard before.
+    return PopScope(
+      canPop: !_importing,
+      child: TranslucentSurface(
+        material: TranslucentMaterial.thick,
+        borderRadius: AppRadii.sheetBR,
+        child: Container(
+          color: colors.surfaceOverlay.withValues(alpha: 0.92),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.buttonCardGap,
+                AppSpacing.lg,
+                AppSpacing.md,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: colors.borderStrong,
+                        borderRadius: BorderRadius.circular(
+                          AppRadii.sheetHandle,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                ..._body(colors),
-              ],
+                  const SizedBox(height: AppSpacing.lg),
+                  ..._body(colors),
+                ],
+              ),
             ),
           ),
         ),
@@ -268,8 +280,7 @@ class _ImportMapSheetState extends State<ImportMapSheet> {
 
       _Row(label: 'Format', value: report.format.label),
       _Row(label: 'Tiles', value: report.content.label),
-      if (report.isVector)
-        _Row(label: 'Schema', value: report.schema.label),
+      if (report.isVector) _Row(label: 'Schema', value: report.schema.label),
       _Row(label: 'Size', value: OfflineMap.formatBytes(report.sizeBytes)),
       _Row(label: 'Type', value: report.kind.label),
       if (report.hasCoverage)

@@ -168,7 +168,11 @@ class MbTilesSource implements OfflineTileSource {
       if (rows.isEmpty) return null;
 
       final data = rows.first['tile_data'];
-      return data is Uint8List ? data : null;
+      if (data is! Uint8List) return null;
+
+      // Real vector archives store gzipped MVT here; raster archives store
+      // the image verbatim and pass through untouched.
+      return inflateTilePayload(data);
     } catch (_) {
       // A read failure on one tile is a hole in the map, not a reason to take
       // the screen down — and certainly not a reason to disturb a recording.

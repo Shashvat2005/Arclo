@@ -7,6 +7,7 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/collection.dart';
+import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
@@ -44,6 +45,13 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
   List<Collection> _collections = const [];
 
+  /// Travel modes per trip, for the multi-mode indicator on the cards.
+  ///
+  /// Fetched in one query alongside the trips rather than per card: the list
+  /// can be hundreds of rows long, and a query per row is how it stops
+  /// scrolling smoothly.
+  Map<int, List<TravelMode>> _travelModes = const {};
+
   final FocusNode _searchFocusNode = FocusNode();
   final TextEditingController _searchController = TextEditingController();
 
@@ -62,6 +70,9 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     final repo = VehicleRepository(VehicleDao());
     final vehicles = await repo.getAllVehicles();
     final collections = await TripManagementService.instance.getCollections();
+    final travelModes = await TripService.instance.travelModesForTrips(
+      trips.map((trip) => trip.id).whereType<int>(),
+    );
 
     if (!mounted) return;
 
@@ -73,6 +84,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
           if (vehicle.id != null) vehicle.id!: vehicle.name.toLowerCase(),
       };
       _collections = collections;
+      _travelModes = travelModes;
       _applyFilters();
       _loading = false;
     });
@@ -244,7 +256,11 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
               direction: DismissDirection.endToStart,
               background: _DeleteBackground(colors: colors),
               confirmDismiss: (direction) => _deleteTrip(trip),
-              child: TripCard(trip: trip, onReturn: _loadData),
+              child: TripCard(
+                trip: trip,
+                onReturn: _loadData,
+                travelModes: _travelModes[trip.id] ?? const [],
+              ),
             ),
           ),
         };
