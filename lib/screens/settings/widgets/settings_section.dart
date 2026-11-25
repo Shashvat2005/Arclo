@@ -1,6 +1,5 @@
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
-import 'package:car_tracker/design/tokens/shadows.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:flutter/material.dart';
@@ -39,9 +38,9 @@ class SettingsSection extends StatelessWidget {
             child: Semantics(
               header: true,
               child: Text(
-                title.toUpperCase(),
-                style: AppTypography.overline.copyWith(
-                  color: colors.textTertiary,
+                title,
+                style: AppTypography.labelLarge.copyWith(
+                  color: colors.textSecondary,
                 ),
               ),
             ),
@@ -50,9 +49,8 @@ class SettingsSection extends StatelessWidget {
           Container(
             decoration: BoxDecoration(
               color: colors.surfaceBase,
-              borderRadius: AppRadii.cardBR,
+              borderRadius: AppRadii.mdBR,
               border: Border.all(color: colors.border, width: 1),
-              boxShadow: AppShadows.level1,
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(children: _withDividers(colors)),
@@ -75,7 +73,8 @@ class SettingsSection extends StatelessWidget {
           Divider(
             height: 1,
             thickness: 1,
-            indent: AppSpacing.md + AppSpacing.avatarMd + AppSpacing.buttonCardGap,
+            indent:
+                AppSpacing.md + AppSpacing.avatarMd + AppSpacing.buttonCardGap,
             endIndent: AppSpacing.md,
             color: colors.border,
           ),

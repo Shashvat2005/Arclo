@@ -1,9 +1,40 @@
 import 'package:car_tracker/core/location/accuracy_mode.dart';
+import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/database/database_constants.dart';
 import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/services/trip/stop_detector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:sqflite/sqflite.dart';
+
+/// Independent recording thresholds, stored in metres or metres per second.
+enum TrackingParameter {
+  maxAccuracy('filter_max_accuracy_metres', 20, 5, 100, 1),
+  minMovement('filter_min_movement_metres', 5, 1, 50, 1),
+  maxSpeed('filter_max_speed_mps', 70, 8, 110, 1),
+  jumpTolerance('filter_jump_tolerance_mps', 5, 0, 15, 0.5),
+  stationarySpeed('stop_stationary_speed_mps', 0.5, 0.1, 0.7, 0.1),
+  movingSpeed('stop_moving_speed_mps', 1.5, 0.8, 5, 0.1),
+  stopDrift('stop_drift_metres', 15, 5, 60, 1),
+  courseSpeed('course_min_speed_mps', 2, 0.5, 5, 0.1);
+
+  const TrackingParameter(
+    this.key,
+    this.defaultValue,
+    this.minimum,
+    this.maximum,
+    this.step,
+  );
+
+  final String key;
+  final double defaultValue;
+  final double minimum;
+  final double maximum;
+  final double step;
+
+  double normalize(double value) =>
+      value.isFinite ? value.clamp(minimum, maximum) : defaultValue;
+}
 
 /// The tracking preferences that change how a trip is recorded.
 ///
@@ -17,9 +48,18 @@ class TrackingSettingsService {
 
   static const String stopThresholdKey = 'stop_threshold_seconds';
   static const String accuracyModeKey = 'location_accuracy_mode';
+  static const String _activityKey = 'gps_activity_hint';
 
   Duration? _stopThreshold;
   LocationAccuracyMode? _accuracyMode;
+  Map<TrackingParameter, double> _tuning = const {};
+  bool _tuningLoaded = false;
+  ActivityType _activityType = ActivityType.automotiveNavigation;
+
+  ActivityType get cachedActivityType => _activityType;
+
+  double cachedTuning(TrackingParameter parameter) =>
+      _tuning[parameter] ?? parameter.defaultValue;
 
   /// Last known threshold without touching the database.
   ///
@@ -31,12 +71,70 @@ class TrackingSettingsService {
   LocationAccuracyMode get cachedAccuracyMode =>
       _accuracyMode ?? LocationAccuracyMode.defaultMode;
 
-  /// Whether both values have actually been read.
-  ///
-  /// Lets a screen tell "the stored value is 2 minutes" apart from "2 minutes
-  /// is the default and nothing has been read yet", so it can show a real
-  /// value immediately instead of an em-dash it does not need.
-  bool get isLoaded => _stopThreshold != null && _accuracyMode != null;
+  /// Which stored observations contribute to the drawn route and its statistics.
+  FilterSettings get cachedFilterSettings => FilterSettings(
+    maxAccuracy: cachedTuning(TrackingParameter.maxAccuracy),
+    minMovementDistance: cachedTuning(TrackingParameter.minMovement),
+    maxSpeed: cachedTuning(TrackingParameter.maxSpeed),
+    impliedSpeedSlack: cachedTuning(TrackingParameter.jumpTolerance),
+  );
+
+  Future<FilterSettings> loadFilterSettings() async {
+    final values = await _readValues([
+      for (final parameter in TrackingParameter.values) parameter.key,
+      _activityKey,
+    ]);
+    _activityType = ActivityType.values.firstWhere(
+      (type) => type.name == values[_activityKey],
+      orElse: () => ActivityType.automotiveNavigation,
+    );
+    _tuning = {
+      for (final parameter in TrackingParameter.values)
+        parameter: parameter.normalize(
+          double.tryParse(values[parameter.key] ?? '') ??
+              parameter.defaultValue,
+        ),
+    };
+    _tuningLoaded = true;
+    return cachedFilterSettings;
+  }
+
+  Future<void> saveTuning(TrackingParameter parameter, double value) async {
+    final normalized = parameter.normalize(value);
+    _tuning = {..._tuning, parameter: normalized};
+    await _write(parameter.key, normalized.toString());
+  }
+
+  Future<void> saveActivityType(ActivityType activityType) async {
+    _activityType = activityType;
+    await _write(_activityKey, activityType.name);
+  }
+
+  Future<void> saveFilterSettings({
+    double? maxAccuracy,
+    double? minMovementDistance,
+  }) async {
+    if (maxAccuracy != null) {
+      await saveTuning(TrackingParameter.maxAccuracy, maxAccuracy);
+    }
+    if (minMovementDistance != null) {
+      await saveTuning(TrackingParameter.minMovement, minMovementDistance);
+    }
+  }
+
+  Future<void> resetFilterSettings() async {
+    for (final parameter in [
+      TrackingParameter.maxAccuracy,
+      TrackingParameter.minMovement,
+      TrackingParameter.maxSpeed,
+      TrackingParameter.jumpTolerance,
+    ]) {
+      await saveTuning(parameter, parameter.defaultValue);
+    }
+  }
+
+  bool get isLoaded =>
+      _stopThreshold != null && _accuracyMode != null && _tuningLoaded;
 
   Future<Duration> loadStopThreshold() async {
     final stored = await _read(stopThresholdKey);
@@ -132,21 +230,25 @@ class TrackingSettingsService {
   ///
   /// A preference that cannot be read is not worth failing a screen over: the
   /// caller substitutes the default and recording continues.
-  Future<String?> _read(String key) async {
+  Future<String?> _read(String key) async => (await _readValues([key]))[key];
+
+  Future<Map<String, String>> _readValues(List<String> keys) async {
     try {
       final database = await DatabaseHelper.instance.database;
+      final placeholders = List.filled(keys.length, '?').join(', ');
       final rows = await database.query(
         DatabaseConstants.appSettingsTable,
-        columns: ['settingValue'],
-        where: 'settingKey = ?',
-        whereArgs: [key],
-        limit: 1,
+        columns: ['settingKey', 'settingValue'],
+        where: 'settingKey IN ($placeholders)',
+        whereArgs: keys,
       );
-
-      return rows.isEmpty ? null : rows.first['settingValue'] as String?;
+      return {
+        for (final row in rows)
+          row['settingKey'] as String: row['settingValue'] as String,
+      };
     } catch (e) {
-      debugPrint('Could not read tracking setting $key: $e');
-      return null;
+      debugPrint('Could not read tracking settings: $e');
+      return const {};
     }
   }
 

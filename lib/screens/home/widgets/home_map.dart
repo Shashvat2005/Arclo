@@ -2,6 +2,7 @@ import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/screens/home/navigation/navigation_route_layer.dart';
 import 'package:car_tracker/screens/shared/app_tile_layer.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
+import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
@@ -17,6 +18,8 @@ class HomeMap extends StatelessWidget {
     required this.filteredSegments,
     required this.currentPoint,
     this.initialLocation,
+    this.attributionBottomInset = AppSpacing.sm,
+    this.routeView = RouteView.defaultView,
     this.isTracking = false,
     this.accuracy = 0.0,
     this.markerBearing,
@@ -28,6 +31,7 @@ class HomeMap extends StatelessWidget {
   });
 
   final MapController mapController;
+  final double attributionBottomInset;
 
   /// The recorded route, already broken wherever the recording could not
   /// account for the interval — a tunnel, an outage, or an interruption the
@@ -35,6 +39,10 @@ class HomeMap extends StatelessWidget {
   /// invented across ground the vehicle may not have covered.
   final List<List<LatLng>> rawSegments;
   final List<List<LatLng>> filteredSegments;
+
+  /// Which of the two tracks to draw. Affects drawing only — both are recorded
+  /// whatever this says.
+  final RouteView routeView;
   final LocationPoint? currentPoint;
   final LocationPoint? initialLocation;
   final bool isTracking;
@@ -100,10 +108,10 @@ class HomeMap extends StatelessWidget {
         // default provider is OpenStreetMap, whose licence requires it, and
         // MapTiler's terms require theirs. The widget draws nothing when the
         // current provider asks for no attribution.
-        const Positioned(
-          left: AppSpacing.sm,
-          bottom: AppSpacing.sm,
-          child: IgnorePointer(child: MapAttribution()),
+        Positioned(
+          left: MediaQuery.paddingOf(context).left + AppSpacing.sm,
+          bottom: attributionBottomInset,
+          child: const IgnorePointer(child: MapAttribution()),
         ),
       ],
     );
@@ -144,12 +152,16 @@ class HomeMap extends StatelessWidget {
         if (chosenPoint != null) DestinationPreviewMarker(point: chosenPoint!),
         PolylineLayer(
           polylines: [
-            for (final segment in rawSegments)
-              if (segment.length >= 2)
-                Polyline(points: segment, strokeWidth: 5, color: Colors.red),
-            for (final segment in filteredSegments)
-              if (segment.length >= 2)
-                Polyline(points: segment, strokeWidth: 3, color: Colors.blue),
+            // The original goes down first so the filtered route sits on top
+            // of the fixes it was drawn from.
+            if (routeView.showsOriginal)
+              for (final segment in rawSegments)
+                if (segment.length >= 2)
+                  Polyline(points: segment, strokeWidth: 5, color: Colors.red),
+            if (routeView.showsFiltered)
+              for (final segment in filteredSegments)
+                if (segment.length >= 2)
+                  Polyline(points: segment, strokeWidth: 3, color: Colors.blue),
           ],
         ),
         // Accuracy circle (only when not tracking)

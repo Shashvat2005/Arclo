@@ -38,101 +38,106 @@ class SettingsScreen extends StatelessWidget {
       backgroundColor: colors.background,
       body: SafeArea(
         bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: _listBottomInset),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md + AppSpacing.xs,
-                AppSpacing.lg,
-                AppSpacing.md + AppSpacing.xs,
-                0,
-              ),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  'Settings',
-                  style: AppTypography.displayMedium.copyWith(
-                    color: colors.textPrimary,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: _listBottomInset),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md + AppSpacing.xs,
+                    AppSpacing.lg,
+                    AppSpacing.md + AppSpacing.xs,
+                    0,
+                  ),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      'Settings',
+                      style: AppTypography.displayMedium.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            SettingsSection(
-              title: 'Appearance',
-              children: [
-                // Single child, so no divider splits the label from its control.
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const TrackingSection(),
+                const MapsSection(),
+                SettingsSection(
+                  title: 'Appearance',
                   children: [
-                    const SettingsTile(
-                      icon: Icons.dark_mode_rounded,
-                      title: 'Theme',
-                      subtitle: 'Choose your preferred appearance',
+                    // Single child, so no divider splits the label from its control.
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SettingsTile(
+                          icon: Icons.dark_mode_rounded,
+                          title: 'Theme',
+                          subtitle: 'Choose your preferred appearance',
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            0,
+                            AppSpacing.md,
+                            AppSpacing.md,
+                          ),
+                          child: ThemeSelector(
+                            currentMode: themeProvider.themeMode,
+                            onChanged: themeProvider.setThemeMode,
+                          ),
+                        ),
+                      ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        0,
-                        AppSpacing.md,
-                        AppSpacing.md,
-                      ),
-                      child: ThemeSelector(
-                        currentMode: themeProvider.themeMode,
-                        onChanged: themeProvider.setThemeMode,
-                      ),
+                  ],
+                ),
+                SettingsSection(
+                  title: 'General',
+                  children: [
+                    SettingsTile(
+                      icon: Icons.info_outline_rounded,
+                      title: 'About',
+                      subtitle: 'Version 1.0.0',
+                      onTap: () => _showAboutDialog(context),
+                    ),
+                    // What the app actually does with the user's data, stated as
+                    // fact rather than as a link to a document that does not
+                    // exist yet. Both of these were tiles with an empty onTap.
+                    SettingsTile(
+                      icon: Icons.privacy_tip_outlined,
+                      title: 'Privacy',
+                      subtitle: 'Where your data goes',
+                      onTap: () => _showPrivacyDialog(context),
+                    ),
+                  ],
+                ),
+                const _VehiclesSection(),
+                // Navigation is frozen for V1.0. Its settings configure a feature
+                // the user cannot reach, so they are hidden outright rather than
+                // shown disabled — see NavigationAvailability.
+                if (NavigationAvailability.isEnabled) const NavigationSection(),
+                SettingsSection(
+                  title: 'Data',
+                  children: [
+                    SettingsTile(
+                      icon: Icons.download_outlined,
+                      title: 'Export Data',
+                      subtitle: 'Export your trips as GPX/CSV',
+                      onTap: () => _exportData(context),
+                    ),
+                    SettingsTile(
+                      icon: Icons.delete_outline_rounded,
+                      title: 'Clear All Trips',
+                      subtitle: 'Permanently delete all trip history',
+                      titleColor: colors.error,
+                      iconColor: colors.error,
+                      onTap: () => _showClearTripsDialog(context),
                     ),
                   ],
                 ),
               ],
             ),
-            SettingsSection(
-              title: 'General',
-              children: [
-                SettingsTile(
-                  icon: Icons.info_outline_rounded,
-                  title: 'About',
-                  subtitle: 'Version 1.0.0',
-                  onTap: () => _showAboutDialog(context),
-                ),
-                // What the app actually does with the user's data, stated as
-                // fact rather than as a link to a document that does not
-                // exist yet. Both of these were tiles with an empty onTap.
-                SettingsTile(
-                  icon: Icons.privacy_tip_outlined,
-                  title: 'Privacy',
-                  subtitle: 'Where your data goes',
-                  onTap: () => _showPrivacyDialog(context),
-                ),
-              ],
-            ),
-            const _VehiclesSection(),
-            const TrackingSection(),
-            const MapsSection(),
-            // Navigation is frozen for V1.0. Its settings configure a feature
-            // the user cannot reach, so they are hidden outright rather than
-            // shown disabled — see NavigationAvailability.
-            if (NavigationAvailability.isEnabled) const NavigationSection(),
-            SettingsSection(
-              title: 'Data',
-              children: [
-                SettingsTile(
-                  icon: Icons.download_outlined,
-                  title: 'Export Data',
-                  subtitle: 'Export your trips as GPX/CSV',
-                  onTap: () => _exportData(context),
-                ),
-                SettingsTile(
-                  icon: Icons.delete_outline_rounded,
-                  title: 'Clear All Trips',
-                  subtitle: 'Permanently delete all trip history',
-                  titleColor: colors.error,
-                  iconColor: colors.error,
-                  onTap: () => _showClearTripsDialog(context),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -206,8 +211,6 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       applicationName: Arclo.name,
       applicationVersion: '1.0.0',
-      // The mark, not a car. Arclo records walks, rides and train journeys as
-      // readily as drives, and the brand is the arc rather than the vehicle.
       applicationIcon: const TraceMark(size: AppSpacing.xxl),
       children: [
         Text(

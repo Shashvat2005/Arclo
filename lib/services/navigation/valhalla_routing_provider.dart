@@ -6,7 +6,6 @@ import 'package:car_tracker/core/navigation/route_models.dart';
 import 'package:car_tracker/core/navigation/route_preferences.dart';
 import 'package:car_tracker/core/navigation/routing_capabilities.dart';
 import 'package:car_tracker/core/navigation/routing_provider.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
@@ -61,11 +60,6 @@ class ValhallaRoutingProvider implements RoutingProvider {
   ///
   /// Notably absent, and absent on purpose:
   ///
-  ///  * **Train.** `multimodal` costing exists but only answers where the
-  ///    server was built with GTFS transit feeds, which no general
-  ///    deployment is. Routing a train journey along roads would produce a
-  ///    detailed, confident, completely wrong answer, so the mode is refused
-  ///    instead — see [RoutingProblem.travelModeUnsupported].
   ///  * **Balanced.** Valhalla has fastest and shortest and nothing between
   ///    them. A third option that sent identical parameters would be a
   ///    control that does nothing.
@@ -78,7 +72,6 @@ class ValhallaRoutingProvider implements RoutingProvider {
   ///    arrives with one.
   @override
   RoutingCapabilities get capabilities => const RoutingCapabilities(
-    travelModes: {TravelMode.walking, TravelMode.cycling, TravelMode.car},
     priorities: {
       RoutePriority.fastest,
       RoutePriority.shortest,
@@ -122,16 +115,8 @@ class ValhallaRoutingProvider implements RoutingProvider {
       throw const RoutingFailure(RoutingProblem.notConfigured);
     }
 
-    final costing = _costingFor(request.travelMode);
-    if (costing == null) {
-      throw RoutingFailure(
-        RoutingProblem.travelModeUnsupported,
-        request.travelMode.label,
-      );
-    }
-
     final generation = _generation;
-    final body = _body(request, costing: costing, alternates: alternates);
+    final body = _body(request, alternates: alternates);
 
     final http.Response response;
     try {
@@ -411,19 +396,10 @@ class ValhallaRoutingProvider implements RoutingProvider {
   /// Separate and testable, because "does this preference reach the server"
   /// is a question worth answering without a server.
   @visibleForTesting
-  Map<String, Object?> body(RouteRequest request, {required int alternates}) {
-    final costing = _costingFor(request.travelMode);
-    if (costing == null) {
-      throw RoutingFailure(RoutingProblem.travelModeUnsupported);
-    }
-    return _body(request, costing: costing, alternates: alternates);
-  }
+  Map<String, Object?> body(RouteRequest request, {required int alternates}) =>
+      _body(request, alternates: alternates);
 
-  Map<String, Object?> _body(
-    RouteRequest request, {
-    required String costing,
-    required int alternates,
-  }) {
+  Map<String, Object?> _body(RouteRequest request, {required int alternates}) {
     final preferences = capabilities.clamp(request.preferences);
     final options = <String, Object?>{};
 
@@ -463,22 +439,12 @@ class ValhallaRoutingProvider implements RoutingProvider {
           'lon': request.destination.longitude,
         },
       ],
-      'costing': costing,
-      if (options.isNotEmpty) 'costing_options': {costing: options},
+      'costing': 'auto',
+      if (options.isNotEmpty) 'costing_options': {'auto': options},
       'directions_options': const {'units': 'kilometers'},
       if (alternates > 0) 'alternates': alternates,
     };
   }
-
-  /// Our travel modes, in Valhalla's vocabulary.
-  ///
-  /// Null means this provider will not attempt it — see [capabilities].
-  String? _costingFor(TravelMode mode) => switch (mode) {
-    TravelMode.walking => 'pedestrian',
-    TravelMode.cycling => 'bicycle',
-    TravelMode.car => 'auto',
-    TravelMode.train => null,
-  };
 
   RoutingFailure _failureFromBody(String body, int status) {
     try {

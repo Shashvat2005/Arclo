@@ -141,7 +141,7 @@ class FilterSettings {
 /// quality, the map — reads this filter's results rather than opening its own
 /// location stream.
 class LocationFilter {
-  FilterSettings _settings;
+  final FilterSettings _settings;
 
   LocationPoint? _lastAcceptedPoint;
 
@@ -154,37 +154,12 @@ class LocationFilter {
   /// The most recent fix that joined the route, or null before the first.
   LocationPoint? get lastAcceptedPoint => _lastAcceptedPoint;
 
-  /// Applies a different profile to subsequent fixes, keeping the route.
-  ///
-  /// Called when the user changes travel mode part-way through a journey —
-  /// they get off a train and into a car — and deliberately does **not** reset
-  /// [lastAcceptedPoint].
-  ///
-  /// Every use the anchor is put to is a mode-independent fact about where the
-  /// user was: its timestamp orders the next fix, its coordinates measure the
-  /// distance travelled, and its accuracy sizes the uncertainty the movement
-  /// has to exceed. Its *speed* is never read — the implied-speed check uses
-  /// the incoming fix's own reading — so there is no value carried across that
-  /// the old profile could have coloured.
-  ///
-  /// Clearing it would be the unsafe choice, not the cautious one. An empty
-  /// filter accepts its next fix unconditionally as the first point of a
-  /// route, which would skip every plausibility check at exactly the moment
-  /// the user steps onto a platform where GPS is at its worst, and would break
-  /// the route where nothing about the journey was broken.
-  void reconfigure(FilterSettings settings) {
-    _settings = settings;
-  }
-
   /// Processes a GPS fix.
   FilterResult process(LocationPoint point) {
     final assessment = LocationQualityRating.assess(point);
 
-    FilterResult reject(FilterResultType type) => FilterResult(
-      type: type,
-      observation: point,
-      assessment: assessment,
-    );
+    FilterResult reject(FilterResultType type) =>
+        FilterResult(type: type, observation: point, assessment: assessment);
 
     FilterResult accept() {
       _lastAcceptedPoint = point;
@@ -303,7 +278,8 @@ class LocationFilter {
 
     if (assessment.hasUsableSpeed) {
       final allowed =
-          point.speed * settings.impliedSpeedFactor + settings.impliedSpeedSlack;
+          point.speed * settings.impliedSpeedFactor +
+          settings.impliedSpeedSlack;
 
       if (impliedSpeed > allowed) {
         return reject(FilterResultType.implausibleJump);

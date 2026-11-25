@@ -4,7 +4,6 @@ import 'package:car_tracker/core/navigation/polyline_codec.dart';
 import 'package:car_tracker/core/navigation/route_models.dart';
 import 'package:car_tracker/core/navigation/route_preferences.dart';
 import 'package:car_tracker/core/navigation/routing_provider.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/services/navigation/valhalla_routing_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -72,13 +71,11 @@ final delhi = LatLng(28.6139, 77.2090);
 final dtu = LatLng(28.7501, 77.1177);
 
 RouteRequest requestFor({
-  TravelMode mode = TravelMode.car,
   RoutePreferences preferences = const RoutePreferences(),
   bool alternatives = false,
 }) => RouteRequest(
   origin: delhi,
   destination: dtu,
-  travelMode: mode,
   preferences: preferences,
   alternatives: alternatives,
 );
@@ -274,22 +271,8 @@ void main() {
 
     setUp(() => provider = providerReturning(valhallaBody()));
 
-    test('travel modes become costings', () {
+    test('uses road routing', () {
       expect(provider.body(requestFor(), alternates: 0)['costing'], 'auto');
-      expect(
-        provider.body(
-          requestFor(mode: TravelMode.walking),
-          alternates: 0,
-        )['costing'],
-        'pedestrian',
-      );
-      expect(
-        provider.body(
-          requestFor(mode: TravelMode.cycling),
-          alternates: 0,
-        )['costing'],
-        'bicycle',
-      );
     });
 
     test('avoidances reach the costing options', () {
@@ -341,10 +324,7 @@ void main() {
       // and the label says as much.
       expect(options['use_highways'], 0.3);
       expect(options['use_tolls'], 0);
-      expect(
-        RoutePriority.economy.description,
-        contains('no fuel model'),
-      );
+      expect(RoutePriority.economy.description, contains('no fuel model'));
     });
 
     test('an unsupported preference is dropped rather than sent', () {
@@ -372,44 +352,16 @@ void main() {
     });
 
     test('the origin and destination go in the right order', () {
-      final locations = provider.body(requestFor(), alternates: 0)['locations']
-          as List;
+      final locations =
+          provider.body(requestFor(), alternates: 0)['locations'] as List;
 
       expect((locations.first as Map)['lat'], closeTo(28.6139, 0.0001));
       expect((locations.last as Map)['lat'], closeTo(28.7501, 0.0001));
     });
   });
 
-  group('travel modes this backend will not attempt', () {
-    test('train is refused rather than routed along roads', () async {
-      final provider = providerReturning(valhallaBody());
-
-      // The failure mode this prevents: a detailed, confident, entirely wrong
-      // set of driving directions presented as a train journey.
-      await expectLater(
-        provider.calculateRoute(requestFor(mode: TravelMode.train)),
-        throwsA(
-          isA<RoutingFailure>().having(
-            (e) => e.problem,
-            'problem',
-            RoutingProblem.travelModeUnsupported,
-          ),
-        ),
-      );
-
-      expect(provider.capabilities.supportsTransit, isFalse);
-      expect(
-        provider.capabilities.supportsTravelMode(TravelMode.car),
-        isTrue,
-      );
-    });
-  });
-
   group('when the server misbehaves', () {
-    Future<RoutingProblem> problemFrom(
-      String body, {
-      int status = 200,
-    }) async {
+    Future<RoutingProblem> problemFrom(String body, {int status = 200}) async {
       final provider = providerReturning(body, status: status);
       try {
         await provider.calculateRoute(requestFor());
@@ -445,22 +397,26 @@ void main() {
 
     test('an unreachable destination says so', () async {
       expect(
-        await problemFrom(
-          jsonEncode({'error_code': 444}),
-          status: 400,
-        ),
+        await problemFrom(jsonEncode({'error_code': 444}), status: 400),
         RoutingProblem.destinationUnreachable,
       );
     });
 
     test('nonsense is malformed, not a crash', () async {
-      expect(await problemFrom('<html>oops</html>'), RoutingProblem.malformedResponse);
+      expect(
+        await problemFrom('<html>oops</html>'),
+        RoutingProblem.malformedResponse,
+      );
       expect(await problemFrom('[]'), RoutingProblem.malformedResponse);
     });
 
     test('a trip with no legs is no route, not an empty success', () async {
       expect(
-        await problemFrom(jsonEncode({'trip': {'legs': []}})),
+        await problemFrom(
+          jsonEncode({
+            'trip': {'legs': []},
+          }),
+        ),
         RoutingProblem.noRouteFound,
       );
     });

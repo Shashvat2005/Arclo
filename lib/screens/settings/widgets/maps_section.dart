@@ -39,7 +39,11 @@ class _MapsSectionState extends State<MapsSection> {
   void initState() {
     super.initState();
     if (!_settings.isLoaded) _settings.load();
-    _loadOfflineMaps();
+    // An already-loaded registry publishes synchronously. Wait until the
+    // frame ends before notifying listeners on other tabs, including Home.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadOfflineMaps();
+    });
   }
 
   /// Keeps the resolver's view of the registry current.

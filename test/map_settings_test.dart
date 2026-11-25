@@ -1,4 +1,5 @@
 import 'package:car_tracker/core/map/map_provider.dart';
+import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/screens/settings/widgets/maps_section.dart';
 import 'package:car_tracker/screens/shared/app_tile_layer.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
@@ -598,11 +599,55 @@ void main() {
   });
 
   group('the Maps settings section', () {
+    testWidgets('syncs loaded offline maps while Home is still mounted', (
+      tester,
+    ) async {
+      final showSettings = ValueNotifier(false);
+      addTearDown(showSettings.dispose);
+      await settings.setPreferredOfflineMap(1);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                MapContrastScope(
+                  settings: settings,
+                  child: const Text('Home map'),
+                ),
+                Expanded(
+                  child: ValueListenableBuilder(
+                    valueListenable: showSettings,
+                    builder: (context, showing, child) => showing
+                        ? SingleChildScrollView(
+                            child: MapsSection(
+                              settings: settings,
+                              offline: offline,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      showSettings.value = true;
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Home map'), findsOneWidget);
+      expect(find.text('Maps'), findsOneWidget);
+      expect(settings.preferredOfflineMapId, isNull);
+    });
+
     testWidgets('names the provider that is drawing', (tester) async {
       await pumpMaps(tester);
 
       // SettingsSection upper-cases its heading.
-      expect(find.text('MAPS'), findsOneWidget);
+      expect(find.text('Maps'), findsOneWidget);
       expect(find.text('Provider'), findsOneWidget);
       expect(find.textContaining('OpenStreetMap'), findsWidgets);
     });

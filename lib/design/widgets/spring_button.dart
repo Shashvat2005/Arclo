@@ -121,9 +121,7 @@ class _SpringButtonState extends State<SpringButton>
     _animateToPressed();
   }
 
-  void _handleTapUp(TapUpDetails details) {
-    if (!widget.enabled || widget.isLoading) return;
-    _animateToReleased();
+  void _activate() {
     widget.onPressed?.call();
     _triggerHaptic();
   }
@@ -141,7 +139,11 @@ class _SpringButtonState extends State<SpringButton>
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: 1.0);
+    final springSim = pressSpec.simulation(
+      from: _controller.value,
+      to: 1.0,
+      velocity: _controller.velocity,
+    );
     _controller.animateWith(springSim);
   }
 
@@ -153,7 +155,11 @@ class _SpringButtonState extends State<SpringButton>
       return;
     }
 
-    final springSim = pressSpec.simulation(from: _controller.value, to: 0.0);
+    final springSim = pressSpec.simulation(
+      from: _controller.value,
+      to: 0.0,
+      velocity: _controller.velocity,
+    );
     _controller.animateWith(springSim);
   }
 
@@ -162,6 +168,8 @@ class _SpringButtonState extends State<SpringButton>
       triggerHaptic(widget.hapticType!);
     }
   }
+
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -189,53 +197,72 @@ class _SpringButtonState extends State<SpringButton>
       ),
     );
 
+    final VoidCallback? activate = widget.enabled && !widget.isLoading
+        ? _activate
+        : null;
     final button = Semantics(
       button: true,
       enabled: widget.enabled && !widget.isLoading,
       label: widget.semanticLabel ?? widget.label,
-      child: GestureDetector(
-        onTapDown: widget.enabled && !widget.isLoading ? _handleTapDown : null,
-        onTapUp: widget.enabled && !widget.isLoading ? _handleTapUp : null,
-        onTapCancel: widget.enabled && !widget.isLoading
-            ? _handleTapCancel
-            : null,
-        behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: _reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 100),
-          curve: Curves.easeOut,
-          constraints: BoxConstraints(
-            minWidth:
-                widget.minWidth ?? (widget.fullWidth ? double.infinity : 0),
-            minHeight: widget.height ?? AppSpacing.actionButtonHeight,
-          ),
-          decoration: BoxDecoration(
-            color: widget.enabled
-                ? bgColor
-                : bgColor.withValues(alpha: AppMotion.disabledOpacity),
-            borderRadius: AppRadii.buttonBR,
-            border: borderColor != null
-                ? Border.all(color: borderColor, width: 1.5)
+      onTap: activate,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          excludeFromSemantics: true,
+          onTap: activate,
+          onFocusChange: (focused) => setState(() => _focused = focused),
+          borderRadius: AppRadii.buttonBR,
+          onTapDown: widget.enabled && !widget.isLoading
+              ? _handleTapDown
+              : null,
+          onTapUp: activate == null ? null : (_) => _animateToReleased(),
+          onTapCancel: widget.enabled && !widget.isLoading
+              ? _handleTapCancel
+              : null,
+          child: AnimatedContainer(
+            foregroundDecoration: _focused
+                ? BoxDecoration(
+                    border: Border.all(color: fgColor, width: 2),
+                    borderRadius: AppRadii.buttonBR,
+                  )
                 : null,
-            boxShadow: widget.enabled && shadowColor != null
-                ? [
-                    BoxShadow(
-                      color: shadowColor,
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                    BoxShadow(
-                      color: shadowColor.withValues(alpha: 0.3),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
+            duration: _reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 100),
+            curve: Curves.easeOut,
+            constraints: BoxConstraints(
+              minWidth:
+                  widget.minWidth ?? (widget.fullWidth ? double.infinity : 0),
+              minHeight: widget.height ?? AppSpacing.actionButtonHeight,
+            ),
+            decoration: BoxDecoration(
+              color: widget.enabled
+                  ? bgColor
+                  : bgColor.withValues(alpha: AppMotion.disabledOpacity),
+              borderRadius: AppRadii.buttonBR,
+              border: borderColor != null
+                  ? Border.all(color: borderColor, width: 1.5)
+                  : null,
+              boxShadow: widget.enabled && shadowColor != null
+                  ? [
+                      BoxShadow(
+                        color: shadowColor,
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                      BoxShadow(
+                        color: shadowColor.withValues(alpha: 0.3),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            padding: AppSpacing.button,
+            alignment: Alignment.center,
+            child: child,
           ),
-          padding: AppSpacing.button,
-          alignment: Alignment.center,
-          child: child,
         ),
       ),
     );

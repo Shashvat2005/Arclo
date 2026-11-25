@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'package:car_tracker/core/location/accuracy_mode.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/services/permission_service.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
-import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/location_point.dart';
@@ -30,7 +28,6 @@ class LocationService {
       StreamController<LocationPoint>.broadcast();
 
   LocationPurpose? _purpose;
-  TravelMode _travelMode = TravelMode.defaultMode;
 
   /// Stream of location updates.
   Stream<LocationPoint> get stream => _controller.stream;
@@ -38,30 +35,15 @@ class LocationService {
   /// What the open stream is for, or null when nothing is open.
   LocationPurpose? get purpose => _purpose;
 
-  /// The travel mode the open stream is configured for.
-  ///
-  /// Only the activity hint depends on it — everything else a travel profile
-  /// decides is applied in-process — so this exists to let a test see that a
-  /// reconfiguration actually took, which the hint itself cannot show off a
-  /// device.
-  @visibleForTesting
-  TravelMode get configuredTravelMode => _travelMode;
-
   /// Starts, or upgrades to, the recording configuration.
   ///
-  /// The platform configuration comes from the user's accuracy mode, plus the
-  /// activity hint for how they are travelling. Note what it does not do: it
-  /// never asks for a particular satellite constellation, because Core
-  /// Location computes the GNSS solution itself and exposes no way to choose
-  /// between GPS, GLONASS, Galileo and the rest.
+  /// The platform configuration comes from the user's accuracy mode. Note what
+  /// it does not do: it never asks for a particular satellite constellation,
+  /// because the platform computes the GNSS solution itself and exposes no way
+  /// to choose between GPS, GLONASS, Galileo and the rest.
   ///
-  /// Still exactly one stream. [travelMode] configures the one that is opened;
-  /// it never opens another. Calling it again with a different mode part-way
-  /// through a journey reconfigures that stream in place — see [_open] — which
-  /// is how the activity hint follows a mid-recording travel-mode change.
-  Future<void> startTracking({
-    TravelMode travelMode = TravelMode.defaultMode,
-  }) => _open(LocationPurpose.recording, travelMode);
+  /// Exactly one stream, for the life of the app.
+  Future<void> startTracking() => _open(LocationPurpose.recording);
 
   /// Starts, or drops back to, the idle configuration.
   ///
@@ -69,9 +51,7 @@ class LocationService {
   /// trip running. Safe to call while recording is in progress only in the
   /// sense that it will genuinely downgrade the sensor — callers decide
   /// whether that is what they want.
-  Future<void> startLiveUpdates({
-    TravelMode travelMode = TravelMode.defaultMode,
-  }) => _open(LocationPurpose.live, travelMode);
+  Future<void> startLiveUpdates() => _open(LocationPurpose.live);
 
   /// Opens the platform stream, replacing one already open if the
   /// configuration has changed.
@@ -81,22 +61,20 @@ class LocationService {
   /// fixes for the same journey and twice the drain. The consumer-facing
   /// broadcast stream is untouched by the swap, so nobody has to resubscribe
   /// when a recording starts or ends.
-  Future<void> _open(LocationPurpose purpose, TravelMode travelMode) async {
-    if (_positionSubscription != null &&
-        _purpose == purpose &&
-        _travelMode == travelMode) {
+  Future<void> _open(LocationPurpose purpose) async {
+    if (_positionSubscription != null && _purpose == purpose) {
       return;
     }
 
     // Built before the old stream is torn down, so a configuration this build
     // cannot express fails without having cost the caller the stream it had.
     final settings = switch (purpose) {
-      LocationPurpose.recording => TrackingSettingsService
-          .instance
-          .cachedAccuracyMode
-          .platformSettings(activityType: travelMode.profile.activityType),
+      LocationPurpose.recording =>
+        TrackingSettingsService.instance.cachedAccuracyMode.platformSettings(
+          activityType: TrackingSettingsService.instance.cachedActivityType,
+        ),
       LocationPurpose.live => LocationAccuracyMode.liveSettings(
-        activityType: travelMode.profile.activityType,
+        activityType: ActivityType.automotiveNavigation,
       ),
     };
 
@@ -105,9 +83,8 @@ class LocationService {
 
     // Nothing is open from here until the new stream is listening, and the
     // state says so rather than optimistically naming the configuration that
-    // was asked for. A caller whose reopen throws — a mid-journey travel-mode
-    // change, most likely — has to be able to see that the recording now has
-    // no sensor behind it, instead of a screen reporting business as usual.
+    // was asked for. A caller whose open throws has to be able to see that the
+    // recording now has no sensor behind it.
     _purpose = null;
 
     final stream = Geolocator.getPositionStream(locationSettings: settings);
@@ -119,12 +96,8 @@ class LocationService {
       },
     );
 
-    // Recorded only once there is something to record. `_travelMode` in
-    // particular stays on the last mode that actually opened, so the guard
-    // above cannot mistake a failed attempt for a live stream and skip the
-    // retry.
+    // Recorded only once there is something to record.
     _purpose = purpose;
-    _travelMode = travelMode;
   }
 
   /// Stops listening to GPS updates.
@@ -141,7 +114,8 @@ class LocationService {
   }
 
   /// Converts Position into our own model.
-  void _onPositionReceived(Position position) => _controller.add(_toPoint(position));
+  void _onPositionReceived(Position position) =>
+      _controller.add(_toPoint(position));
 
   static LocationPoint _toPoint(Position position) => LocationPoint(
     latitude: position.latitude,

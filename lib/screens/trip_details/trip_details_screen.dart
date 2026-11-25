@@ -10,13 +10,11 @@ import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
-import 'package:car_tracker/models/trip_segment.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/screens/trip_details/trip_map_screen.dart';
 import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
-import 'package:car_tracker/screens/trip_details/widgets/travel_mode_section.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_action_sheets.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_export_sheet.dart';
@@ -28,7 +26,6 @@ import 'package:car_tracker/core/navigation/coordinate_parser.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_analyzer.dart';
 import 'package:car_tracker/services/trip/trip_management_service.dart';
-import 'package:car_tracker/services/trip/trip_segment_statistics.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:flutter/material.dart';
 
@@ -75,12 +72,6 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   TripAnalysis? _analysis;
   List<LocationPoint> _route = const [];
 
-  /// The journey's travel modes, with their share of the route.
-  ///
-  /// Empty for a single-mode journey, which is every trip recorded before
-  /// segments existed; the section hides itself in that case rather than
-  /// repeating what the trip already says.
-  List<SegmentSummary> _segments = const [];
   bool _loading = true;
   Object? _error;
 
@@ -118,32 +109,21 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
 
       final collectionIds = tripId == null
           ? <int>[]
-          : await TripManagementService.instance.getCollectionIdsForTrip(tripId);
+          : await TripManagementService.instance.getCollectionIdsForTrip(
+              tripId,
+            );
 
       // Stops the recorder observed live. Trips recorded before stop
       // detection have none, and the analyzer reconstructs theirs instead.
       final stops = tripId == null
           ? <RecordedStop>[]
           : await TripService.instance.stopsForTrip(tripId);
-      final stopThreshold =
-          await TrackingSettingsService.instance.loadStopThreshold();
-
-      // Trips recorded before v13 have no segment rows. `resolvedSegments`
-      // fills in the single one they implicitly had, from the mode already on
-      // the trip — never inventing a boundary that was not created.
-      final storedSegments = tripId == null
-          ? <TripSegment>[]
-          : await TripService.instance.segmentsForTrip(tripId);
-      final segments = TripSegmentStatistics.summarise(
-        segments: _trip.resolvedSegments(storedSegments),
-        route: route,
-      );
+      final stopThreshold = await TrackingSettingsService.instance
+          .loadStopThreshold();
 
       if (!mounted) return;
-
       setState(() {
         _route = route;
-        _segments = segments;
         _collectionIds = collectionIds.toSet();
         _analysis = const TripAnalyzer().analyze(
           trip: _trip,
@@ -217,8 +197,6 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         _buildOverview(analysis),
         // Directly under the headline figures: how the journey was travelled
         // is context for every number above it.
-        if (TravelModeSection.isWorthShowing(_segments))
-          TravelModeSection(summaries: _segments),
         if (_trip.isNavigation) _buildNavigationSection(),
         _buildNotesSection(),
         if (analysis.hasRoute) _buildMap(analysis),
@@ -557,21 +535,21 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           filteredPoints: filtered,
           layer: layer,
           analysis: analysis,
-          title: _trip.name.trim().isNotEmpty
-              ? _trip.name.trim()
-              : null,
+          title: _trip.name.trim().isNotEmpty ? _trip.name.trim() : null,
         ),
       ),
     );
   }
 
   Widget _buildMap(TripAnalysis analysis) {
-    final filtered = _route.where((p) => p.isFiltered == 0).toList();
+    final filtered = _route.onRoute;
 
-    // Recording persists only the fixes the filter accepted, so for trips
-    // captured by the current pipeline the two tracks are the same points.
-    // Offering a Raw/Filtered switch there would imply a comparison the data
-    // cannot make, so the control only appears when the sets genuinely differ.
+    // Recording now stores every usable fix, carrying the filter's verdict,
+    // so for anything recorded by the current pipeline the two tracks really
+    // do differ and this control has something to switch between. Trips
+    // recorded before that change hold only accepted fixes, and there the
+    // sets are identical — offering the switch would imply a comparison the
+    // data cannot make, so it stays hidden.
     final hasDistinctTracks =
         filtered.isNotEmpty && filtered.length != _route.length;
     final layer = hasDistinctTracks ? _routeLayer : RouteLayer.filtered;
@@ -678,9 +656,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
       final x = _xValue(sample, axis, time.divisor);
       if (!x.isFinite) continue;
 
-      points.add(
-        ChartPoint(x: x, y: value, label: _xPointLabel(sample, axis)),
-      );
+      points.add(ChartPoint(x: x, y: value, label: _xPointLabel(sample, axis)));
     }
 
     return ChartSeries(
@@ -789,10 +765,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.buttonCardGap),
               child: DetailSegmentedControl<ElevationMode>(
-                values: const [
-                  ElevationMode.elevation,
-                  ElevationMode.gradient,
-                ],
+                values: const [ElevationMode.elevation, ElevationMode.gradient],
                 labels: const ['Elevation', 'Gradient'],
                 selected: _elevationMode,
                 onChanged: (value) {
@@ -864,8 +837,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
       final grade = (rise / run) * 100;
       anchor = i;
 
-      if (!grade.isFinite ||
-          grade.abs() > TripAnalyzer.maxPlausibleGradient) {
+      if (!grade.isFinite || grade.abs() > TripAnalyzer.maxPlausibleGradient) {
         continue;
       }
 
@@ -1039,17 +1011,13 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
             StopRow(
               index: i + 1,
               stop: stops.stops[i],
-              onTap: () => showStopDetail(
-                context,
-                index: i + 1,
-                stop: stops.stops[i],
-              ),
+              onTap: () =>
+                  showStopDetail(context, index: i + 1, stop: stops.stops[i]),
             ),
         ],
       ),
     );
   }
-
 
   // ───────────────────────────────────────────────────────────────
   // GPS quality
@@ -1062,7 +1030,9 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
     if (gps.storedPoints == 0) {
       return const DetailSection(
         title: 'GPS quality',
-        child: DetailUnavailable(message: 'No points were stored for this trip.'),
+        child: DetailUnavailable(
+          message: 'No points were stored for this trip.',
+        ),
       );
     }
 
@@ -1211,9 +1181,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           DetailMetricRow(
             label: 'Longest trip',
             metric: MetricId.longestTrip,
-            value: TripDetailFormat.distanceValue(
-              vehicle.longestTripDistance,
-            ),
+            value: TripDetailFormat.distanceValue(vehicle.longestTripDistance),
             unit: 'km',
             source: MetricSource.calculated,
           ),
@@ -1379,7 +1347,9 @@ class _DetailHeader extends StatelessWidget {
               trip.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
             ),
             iconSize: AppSpacing.iconMd,
-            tooltip: trip.isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
+            tooltip: trip.isFavorite
+                ? 'Remove from Favorites'
+                : 'Add to Favorites',
             semanticLabel: trip.isFavorite
                 ? 'Remove from Favorites'
                 : 'Add to Favorites',

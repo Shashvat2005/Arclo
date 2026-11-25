@@ -5,8 +5,8 @@ import 'package:car_tracker/design/app_theme.dart';
 import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
+import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/navigation/routing_settings_service.dart';
-import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/landing/landing.dart';
 import 'package:flutter/material.dart';
@@ -43,9 +43,12 @@ void main() async {
   // rather than flickering through "not configured".
   await RoutingSettingsService.instance.load();
 
-  // The session starts in the user's default travel mode. Home may move it
-  // for one trip; it is deliberately not persisted back.
-  await TravelModeService.instance.load();
+  // How hard the sensor works, when a pause counts as a stop, and which fixes
+  // join the drawn route. All three apply to everything recorded, so they are
+  // read before the first trip can start.
+  await TrackingSettingsService.instance.loadAccuracyMode();
+  await TrackingSettingsService.instance.loadStopThreshold();
+  await TrackingSettingsService.instance.loadFilterSettings();
 
   runApp(
     ChangeNotifierProvider(

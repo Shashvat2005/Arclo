@@ -33,7 +33,26 @@ class MonthHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.xs),
-        Divider(thickness: 1, color: colors.border, height: 1),
+        ExcludeSemantics(
+          child: Row(
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.brand,
+                  shape: BoxShape.circle,
+                ),
+                child: const SizedBox.square(dimension: 7),
+              ),
+              Expanded(
+                child: Divider(
+                  thickness: 1,
+                  color: colors.borderStrong,
+                  height: 1,
+                ),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: AppSpacing.tight),
       ],
     );

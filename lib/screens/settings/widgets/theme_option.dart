@@ -37,19 +37,22 @@ class ThemeOption extends StatelessWidget {
     final foreground = isSelected ? colors.textOnBrand : colors.textPrimary;
     final radius = compact ? AppRadii.sm : AppRadii.md;
 
+    void select() {
+      triggerHaptic(HapticType.selectionClick);
+      onTap();
+    }
+
     return Semantics(
       button: true,
       inMutuallyExclusiveGroup: true,
       selected: isSelected,
       label: '$label theme',
+      onTap: select,
       excludeSemantics: true,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: () {
-            triggerHaptic(HapticType.selectionClick);
-            onTap();
-          },
+          onTap: select,
           borderRadius: BorderRadius.circular(radius),
           child: AnimatedContainer(
             duration: reduceMotion
@@ -92,8 +95,6 @@ class ThemeOption extends StatelessWidget {
                   label,
                   style: AppTypography.labelSmall.copyWith(color: foreground),
                   textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),

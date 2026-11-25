@@ -19,7 +19,10 @@ class DatabaseMigrations {
   /// a `run(db, 9, 10)` that silently applied v11 as well would make every
   /// such test a test of the wrong thing.
   static Future<void> run(Database db, int oldVersion, int newVersion) async {
-    Future<void> step(int version, Future<void> Function(Database) apply) async {
+    Future<void> step(
+      int version,
+      Future<void> Function(Database) apply,
+    ) async {
       if (oldVersion < version && newVersion >= version) await apply(db);
     }
 
@@ -37,20 +40,7 @@ class DatabaseMigrations {
     await step(13, _migrationV13);
   }
 
-  /// Travel modes become segments of a journey rather than a property of it.
-  ///
-  /// One new table and nothing else: no existing table is altered, no row is
-  /// rewritten, and an install whose trips were all single-mode is
-  /// indistinguishable from before.
-  ///
-  /// Nothing is backfilled, on purpose. A trip recorded before this has no
-  /// segment rows, and its single segment is derived on read from
-  /// `Trips.travelMode` — see [Trip.resolvedSegments]. Writing those rows here
-  /// instead would mean inventing two things the database does not know: a
-  /// chosen mode for trips from before v9, where the column is null precisely
-  /// because no choice was ever made, and a start and end for interrupted
-  /// trips, which have neither. Deriving keeps one source of truth and never
-  /// claims a boundary the user did not create.
+  /// Preserves the historical segment schema when upgrading an older installation.
   static Future<void> _migrationV13(Database db) async {
     await db.execute(TripSegmentsTable.createTable);
     await createTripSegmentIndexes(db);
@@ -166,15 +156,7 @@ class DatabaseMigrations {
     ''');
   }
 
-  /// Records how the user was travelling.
-  ///
-  /// Additive and nullable with no default, matching v7 and v8. A null means
-  /// the trip predates travel modes — the app only recorded drives then, so
-  /// presenting it as a car trip is honest, but the column keeps the two apart
-  /// rather than backfilling and claiming a choice was made. No existing
-  /// statistics are touched: distance, duration and speeds were computed under
-  /// the car profile, and rewriting them under a different one would be
-  /// inventing data.
+  /// Adds the nullable historical field expected by older app builds.
   static Future<void> _migrationV9(Database db) async {
     await db.execute(
       'ALTER TABLE ${DatabaseConstants.tripsTable} '

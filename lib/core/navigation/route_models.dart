@@ -1,5 +1,4 @@
 import 'package:car_tracker/core/navigation/route_preferences.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:latlong2/latlong.dart';
 
 /// What kind of turn a step asks for.
@@ -188,7 +187,6 @@ class RouteRequest {
   const RouteRequest({
     required this.origin,
     required this.destination,
-    required this.travelMode,
     this.preferences = const RoutePreferences(),
     this.alternatives = false,
     this.destinationName,
@@ -196,7 +194,6 @@ class RouteRequest {
 
   final LatLng origin;
   final LatLng destination;
-  final TravelMode travelMode;
   final RoutePreferences preferences;
 
   /// Whether to ask for more than one route.
@@ -207,7 +204,6 @@ class RouteRequest {
   RouteRequest copyWith({LatLng? origin, bool? alternatives}) => RouteRequest(
     origin: origin ?? this.origin,
     destination: destination,
-    travelMode: travelMode,
     preferences: preferences,
     alternatives: alternatives ?? this.alternatives,
     destinationName: destinationName,

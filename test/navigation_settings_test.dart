@@ -1,6 +1,5 @@
 import 'package:car_tracker/core/navigation/route_preferences.dart';
 import 'package:car_tracker/core/navigation/routing_capabilities.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/screens/settings/widgets/navigation_section.dart';
 import 'package:car_tracker/services/navigation/routing_settings_service.dart';
 import 'package:car_tracker/services/settings_store.dart';
@@ -126,7 +125,6 @@ void main() {
 
   group('preferences are clamped to what the backend honours', () {
     const limited = RoutingCapabilities(
-      travelModes: {TravelMode.car},
       priorities: {RoutePriority.fastest},
       avoidances: {RoadAvoidance.tolls},
     );
@@ -134,10 +132,7 @@ void main() {
     test('an unsupported priority falls back rather than being sent', () async {
       await settings.setPriority(RoutePriority.economy);
 
-      expect(
-        settings.preferencesFor(limited).priority,
-        RoutePriority.fastest,
-      );
+      expect(settings.preferencesFor(limited).priority, RoutePriority.fastest);
     });
 
     test('unsupported avoidances are dropped', () async {
@@ -150,10 +145,8 @@ void main() {
     test('a backend that does nothing offers nothing', () {
       const none = RoutingCapabilities.none;
 
-      expect(none.supportsTransit, isFalse);
       expect(none.supportsAvoidTolls, isFalse);
       expect(none.supportsFastest, isFalse);
-      expect(none.travelModes, isEmpty);
     });
   });
 
@@ -164,7 +157,10 @@ void main() {
       await pumpSettings(tester);
 
       expect(find.text('Routing Provider'), findsOneWidget);
-      expect(find.textContaining('No routing service is set up'), findsOneWidget);
+      expect(
+        find.textContaining('No routing service is set up'),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('still records your drive'),
         findsOneWidget,
@@ -182,10 +178,7 @@ void main() {
 
       await pumpSettings(tester);
       expect(find.text('Server'), findsOneWidget);
-      expect(
-        find.textContaining('Required before routes'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Required before routes'), findsOneWidget);
     });
 
     testWidgets('the public demo server is offered with its warning', (
@@ -261,17 +254,12 @@ void main() {
       expect(settings.preferences.avoid, contains(RoadAvoidance.tolls));
     });
 
-    testWidgets('it says train routing is unavailable rather than hiding it', (
-      tester,
-    ) async {
+    testWidgets('it identifies driving routes', (tester) async {
       await settings.setKind(RoutingProviderKind.valhalla);
       await settings.setEndpoint('https://valhalla.example.com');
       await pumpSettings(tester);
 
-      expect(
-        find.textContaining('Train journeys are not available'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('plans driving routes'), findsOneWidget);
     });
 
     testWidgets('and that an offline map is not an offline router', (

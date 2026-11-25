@@ -1,15 +1,15 @@
 import 'package:car_tracker/core/navigation/navigation_availability.dart';
 import 'package:car_tracker/core/orientation/map_orientation.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/compass/compass_screen.dart';
 import 'package:car_tracker/screens/home/home_mode.dart';
 import 'package:car_tracker/screens/home/home_screen.dart';
 import 'package:car_tracker/screens/home/widgets/compass_widget.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/screens/home/widgets/home_mode_selector.dart';
 import 'package:car_tracker/screens/home/navigation/navigation_search.dart';
-import 'package:car_tracker/screens/home/widgets/travel_mode_selector.dart';
+import 'package:car_tracker/screens/main_navigation/widgets/spring_nav_bar.dart';
 import 'package:car_tracker/screens/main_navigation_screen.dart';
 import 'package:car_tracker/screens/settings/settings_screen.dart';
 import 'package:car_tracker/screens/trip_history/trip_history_screen.dart';
@@ -68,6 +68,7 @@ void main() {
     await MapSettingsService.instance.load();
     await TrackingSettingsService.instance.loadStopThreshold();
     await TrackingSettingsService.instance.loadAccuracyMode();
+    await TrackingSettingsService.instance.loadFilterSettings();
   });
 
   setUp(() {
@@ -134,7 +135,6 @@ void main() {
     testWidgets('what Tracker offers is all still there', (tester) async {
       await pumpHome(tester);
 
-      expect(find.byType(TravelModeSelector), findsOneWidget);
       expect(
         find.bySemanticsLabel(RegExp('Start drive tracking')),
         findsOneWidget,
@@ -162,7 +162,6 @@ void main() {
       await goTo(tester, scope, NavigationPage.home);
 
       expect(find.byType(HomeModeSelector), findsNothing);
-      expect(find.byType(TravelModeSelector), findsOneWidget);
     });
   });
 
@@ -363,6 +362,37 @@ void main() {
   });
 
   group('the navigation shell', () {
+    testWidgets(
+      'Android bottom navigation consumes only the bottom safe inset',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.android),
+            home: Scaffold(
+              body: MediaQuery(
+                data: const MediaQueryData(
+                  padding: EdgeInsets.only(top: 28, bottom: 20),
+                ),
+                child: Stack(
+                  children: [
+                    SpringNavBar(
+                      currentPage: NavigationPage.home,
+                      onTap: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          tester.getSize(find.byType(NavigationBar)).height,
+          AppSpacing.navBarHeight + 20,
+        );
+      },
+    );
+
     testWidgets('has a Compass destination alongside the others', (
       tester,
     ) async {
@@ -436,84 +466,9 @@ void main() {
     });
   });
 
-  group('Home offers a travel mode as well as a map mode', () {
-    // The map-mode half of this group only exists with Navigation enabled;
-    // the travel-mode half is V1.0 behaviour either way.
+  group('Navigation replaces the map controls', () {
     setUp(NavigationAvailability.enableForTesting);
     tearDown(NavigationAvailability.reset);
-
-    testWidgets('both selectors are on the map, and independent', (
-      tester,
-    ) async {
-      await pumpShell(tester);
-
-      expect(find.byType(HomeModeSelector), findsOneWidget);
-      expect(find.byType(TravelModeSelector), findsOneWidget);
-
-      // Neither constrains the other: all eight combinations are meaningful.
-      expect(
-        tester.widget<TravelModeSelector>(find.byType(TravelModeSelector)).mode,
-        TravelMode.car,
-      );
-    });
-
-    testWidgets('the travel mode can be changed while idle', (tester) async {
-      await pumpShell(tester);
-
-      final selector = tester.widget<TravelModeSelector>(
-        find.byType(TravelModeSelector),
-      );
-      expect(selector.enabled, isTrue);
-
-      await tester.tap(find.text(TravelMode.cycling.shortLabel));
-      await settle(tester);
-
-      expect(
-        tester.widget<TravelModeSelector>(find.byType(TravelModeSelector)).mode,
-        TravelMode.cycling,
-      );
-    });
-
-    testWidgets('changing travel mode opens no GPS stream', (tester) async {
-      await pumpShell(tester);
-      final before = geolocator.streamRequests;
-
-      await tester.tap(find.text(TravelMode.walking.shortLabel));
-      await settle(tester);
-
-      // Same rule as the Tracker/Navigation selector: choosing how you are
-      // travelling is not the same as starting to record it. The idle stream
-      // that keeps the marker current is already open and stays as it is —
-      // no new request, and still no trip.
-      expect(geolocator.streamRequests, before);
-      expect(TripService.instance.isRecording, isFalse);
-    });
-
-    testWidgets('switching to Navigation leaves the travel mode alone', (
-      tester,
-    ) async {
-      await pumpShell(tester);
-
-      await tester.tap(find.text(TravelMode.train.shortLabel));
-      await settle(tester);
-
-      await tester.tap(find.text(HomeMode.navigation.label));
-      await settle(tester);
-
-      // Navigation shows a destination field where the travel selector was —
-      // the mode still applies, since it is what routes are planned for, but
-      // it is not a control to offer over a map the driver is following.
-      expect(find.byType(TravelModeSelector), findsNothing);
-
-      // The choice survives the round trip, which is what this test is about.
-      await tester.tap(find.text(HomeMode.tracker.label));
-      await settle(tester);
-
-      expect(
-        tester.widget<TravelModeSelector>(find.byType(TravelModeSelector)).mode,
-        TravelMode.train,
-      );
-    });
 
     testWidgets('Navigation offers a destination search instead', (
       tester,

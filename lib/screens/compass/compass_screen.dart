@@ -40,7 +40,8 @@ class CompassScreenState extends State<CompassScreen> {
   @override
   void initState() {
     super.initState();
-    final source = widget.headingStream ?? CompassService.instance.headingStream;
+    final source =
+        widget.headingStream ?? CompassService.instance.headingStream;
 
     _subscription = source.listen((heading) {
       if (!mounted || !heading.isFinite) return;
@@ -110,7 +111,7 @@ class CompassScreenState extends State<CompassScreen> {
                 children: [
                   Text(
                     'Compass',
-                    style: AppTypography.displaySmall.copyWith(
+                    style: AppTypography.displayMedium.copyWith(
                       color: colors.textPrimary,
                     ),
                   ),
@@ -167,7 +168,7 @@ class _Readout extends StatelessWidget {
       padding: AppSpacing.card,
       decoration: BoxDecoration(
         color: colors.surfaceBase,
-        borderRadius: AppRadii.cardBR,
+        borderRadius: AppRadii.mdBR,
         border: Border.all(color: colors.border),
       ),
       // Excluded from semantics: the dial above already announces both the
@@ -185,7 +186,7 @@ class _Readout extends StatelessWidget {
                   '${heading.round()}°',
                   maxLines: 1,
                   style: AppTypography.displayLarge.copyWith(
-                    color: colors.textPrimary,
+                    color: colors.brand,
                   ),
                 ),
               ),

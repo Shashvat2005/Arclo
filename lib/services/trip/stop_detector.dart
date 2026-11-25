@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:car_tracker/core/location/location_quality.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 
@@ -46,26 +45,6 @@ class StopDetector {
     this.minimumDriftTolerance = defaultMinimumDriftTolerance,
   });
 
-  /// The same detector, configured for how the user is travelling.
-  ///
-  /// [minimumStopDuration] is passed through untouched on purpose: that is the
-  /// user's Automatic Stops setting, and a travel mode has no business
-  /// overriding it. The mode only changes what counts as standing still, not
-  /// how long standing still has to last.
-  factory StopDetector.forTravel({
-    required int tripId,
-    required TravelProfile profile,
-    Duration minimumStopDuration = defaultMinimumStopDuration,
-  }) {
-    return StopDetector(
-      tripId: tripId,
-      minimumStopDuration: minimumStopDuration,
-      stationarySpeed: profile.stationarySpeed,
-      movingSpeed: profile.movingSpeed,
-      minimumDriftTolerance: profile.minimumDriftTolerance,
-    );
-  }
-
   /// Threshold before a stationary period is recorded, unless the user has
   /// chosen otherwise in Settings.
   static const Duration defaultMinimumStopDuration = Duration(minutes: 2);
@@ -95,38 +74,9 @@ class StopDetector {
   final int tripId;
   final Duration minimumStopDuration;
 
-  /// Mode-dependent, because standing still is not the same speed on foot as
-  /// it is in a car. Defaults preserve the driving behaviour exactly.
-  ///
-  /// Not final: the user can change travel mode part-way through a journey,
-  /// and the detector has to follow them without losing what it has seen. See
-  /// [reconfigure].
-  double stationarySpeed;
-  double movingSpeed;
-  double minimumDriftTolerance;
-
-  /// Judges subsequent fixes by a different travel profile.
-  ///
-  /// Everything the detector has observed is kept: the candidate's start time,
-  /// its anchor, its accumulated samples, and whether it has already been
-  /// written as a stop. Only the thresholds applied to *later* fixes change.
-  ///
-  /// That is what makes a mode change neither create nor destroy a stop. A
-  /// user standing on a platform when they switch from Walking to Train really
-  /// has been standing there since before they tapped, and the candidate says
-  /// so; resetting would restart the clock and lose a stop they genuinely
-  /// made. Discarding a *confirmed* stop would be worse still — it is already
-  /// written, and the detector that owns closing it is this one, so a fresh
-  /// instance would leave it open until the trip ended.
-  ///
-  /// [minimumStopDuration] is untouched, here as everywhere: that is the
-  /// user's Automatic Stops setting, and a travel mode has never had the right
-  /// to overrule it.
-  void reconfigure(TravelProfile profile) {
-    stationarySpeed = profile.stationarySpeed;
-    movingSpeed = profile.movingSpeed;
-    minimumDriftTolerance = profile.minimumDriftTolerance;
-  }
+  final double stationarySpeed;
+  final double movingSpeed;
+  final double minimumDriftTolerance;
 
   DateTime? _candidateStart;
   double? _anchorLatitude;

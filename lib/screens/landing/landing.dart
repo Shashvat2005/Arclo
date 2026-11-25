@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 /// What the app is actually doing while the splash is up.
 ///
 /// Only stages that are real. By the time this screen builds, `main()` has
-/// already opened the database and loaded map, routing and travel-mode
+/// already opened the database and loaded map, routing and tracking
 /// settings, so a line claiming to initialise the database would be theatre.
 ///
 /// There is deliberately no location stage. This screen used to wait for a

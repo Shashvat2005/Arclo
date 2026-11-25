@@ -9,17 +9,17 @@ import 'package:flutter/material.dart';
 /// Light mode semantic colors.
 const appColorsLight = AppColorsData(
   // Brand / Primary
-  brand: Color(0xFF2563EB),
-  brandPressed: Color(0xFF1D4ED8),
-  brandSoft: Color(0xFFDBEAFE),
-  brandSoftHover: Color(0xFFBFDBFE),
+  brand: Color(0xFF002FA7),
+  brandPressed: Color(0xFF00247F),
+  brandSoft: Color(0xFFE7EEFF),
+  brandSoftHover: Color(0xFFD7E3FF),
 
   // Surfaces
-  background: Color(0xFFF8FAFC),
+  background: Color(0xFFF7F7F8),
   surfaceBase: Color(0xFFFFFFFF),
   surfaceElevated: Color(0xFFFFFFFF),
   surfaceOverlay: Color(0xFFFFFFFF),
-  surfaceHover: Color(0xFFF1F5F9),
+  surfaceHover: Color(0xFFEEEEF1),
 
   // Translucent materials (for BackdropFilter backgrounds)
   // Alpha values are baked into the color for convenience.
@@ -31,8 +31,8 @@ const appColorsLight = AppColorsData(
   borderStrong: Color(0x1A000000), // ~10%
   // Text (vibrancy handled by weight/contrast, not color alone)
   textPrimary: Color(0xFF111318),
-  textSecondary: Color(0xFF64748B),
-  textTertiary: Color(0xFF94A3B8),
+  textSecondary: Color(0xFF525766),
+  textTertiary: Color(0xFF626776),
   textOnBrand: Colors.white,
   textOnBrandPressed: Colors.white,
 
@@ -41,32 +41,32 @@ const appColorsLight = AppColorsData(
   successSoft: Color(0xFFD1FAE5),
   warning: Color(0xFFF59E0B),
   warningSoft: Color(0xFFFEF3C7),
-  error: Color(0xFFEF4444),
+  error: Color(0xFFB32636),
   errorSoft: Color(0xFFFEE2E2),
-  recording: Color(0xFFEF4444),
+  recording: Color(0xFFB32636),
   recordingSoft: Color(0xFFFEE2E2),
 
   // Map-specific
   mapPolylineRaw: Color(0xFFFF0000),
-  mapPolylineFiltered: Color(0xFF2563EB),
-  mapAccuracyCircle: Color(0x262563EB),
-  mapAccuracyBorder: Color(0x802563EB),
+  mapPolylineFiltered: Color(0xFF002FA7),
+  mapAccuracyCircle: Color(0x26002FA7),
+  mapAccuracyBorder: Color(0x80002FA7),
 );
 
 /// Dark mode semantic colors.
 const appColorsDark = AppColorsData(
   // Brand / Primary
-  brand: Color(0xFF3B82F6),
-  brandPressed: Color(0xFF2563EB),
-  brandSoft: Color(0xFF1E3A5F),
-  brandSoftHover: Color(0xFF1E40AF),
+  brand: Color(0xFF8DACFF),
+  brandPressed: Color(0xFFB0C5FF),
+  brandSoft: Color(0xFF263755),
+  brandSoftHover: Color(0xFF2B4578),
 
   // Surfaces
-  background: Color(0xFF121212),
-  surfaceBase: Color(0xFF1C1C1E),
-  surfaceElevated: Color(0xFF2C2C2E),
-  surfaceOverlay: Color(0xFF1C1C1E),
-  surfaceHover: Color(0xFF2C2C2E),
+  background: Color(0xFF121316),
+  surfaceBase: Color(0xFF1D1E23),
+  surfaceElevated: Color(0xFF282A31),
+  surfaceOverlay: Color(0xFF1D1E23),
+  surfaceHover: Color(0xFF282A31),
 
   // Translucent materials
   materialThin: Color(0x1AFFFFFF), // ~10%
@@ -78,25 +78,25 @@ const appColorsDark = AppColorsData(
   // Text
   textPrimary: Color(0xFFFFFFFF),
   textSecondary: Color(0xCCFFFFFF),
-  textTertiary: Color(0x80FFFFFF),
-  textOnBrand: Colors.white,
-  textOnBrandPressed: Colors.white,
+  textTertiary: Color(0xA6FFFFFF),
+  textOnBrand: Color(0xFF111A30),
+  textOnBrandPressed: Color(0xFF111A30),
 
   // Status
   success: Color(0xFF34D399),
   successSoft: Color(0xFF064E3B),
   warning: Color(0xFFFBBF24),
   warningSoft: Color(0xFF78350F),
-  error: Color(0xFFF87171),
+  error: Color(0xFFFFA1A9),
   errorSoft: Color(0xFF7F1D1D),
-  recording: Color(0xFFF87171),
+  recording: Color(0xFFFFA1A9),
   recordingSoft: Color(0xFF7F1D1D),
 
   // Map-specific
   mapPolylineRaw: Color(0xFFFF6B6B),
   mapPolylineFiltered: Color(0xFF60A5FA),
-  mapAccuracyCircle: Color(0x263B82F6),
-  mapAccuracyBorder: Color(0x803B82F6),
+  mapAccuracyCircle: Color(0x268DACFF),
+  mapAccuracyBorder: Color(0x808DACFF),
 );
 
 /// Holder for all semantic color roles.
@@ -201,7 +201,7 @@ abstract final class AppMapColors {
   // Over dark cartography and over imagery. Near-black rather than pure, so
   // the control still reads as a surface and not a hole in the map.
   static const Color surfaceOnDark = Color(0xFF111826);
-  static const Color textPrimaryOnDark = Color(0xFFF8FAFC);
+  static const Color textPrimaryOnDark = Color(0xFFF7F7F8);
   static const Color textSecondaryOnDark = Color(0xFFCBD5E1);
   static const Color borderOnDark = Color(0x33FFFFFF);
 
@@ -210,7 +210,7 @@ abstract final class AppMapColors {
   /// Pinned rather than taken from the theme's brand: the map is what this
   /// has to stand out against, and it does not get lighter because the app
   /// does. Paired with [selectionForeground] this clears 4.5:1 everywhere.
-  static const Color selection = Color(0xFF2563EB);
+  static const Color selection = Color(0xFF002FA7);
   static const Color selectionForeground = Color(0xFFFFFFFF);
 
   static const Color controlShadow = Color(0x291E3A5F);

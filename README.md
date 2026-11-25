@@ -8,8 +8,8 @@ there is no account to sign in to.
 
 - **Tracking** — start, pause, resume and stop a recording, with automatic stop
   detection, GPS filtering, background recording and interrupted-trip recovery.
-- **Travel modes** — walking, cycling, car and train, each with its own
-  filtering and its own idea of what counts as movement.
+- **Tracking settings** — GPS accuracy, automatic stops, route filtering,
+  and advanced speed, drift, and heading thresholds.
 - **Maps** — OpenStreetMap, MapTiler, any custom XYZ server, and offline raster
   or vector archives (MBTiles and PMTiles) that work in airplane mode.
 - **History** — search, filters, sorting, favourites, collections and month
@@ -50,6 +50,10 @@ flutter run --dart-define=MAPTILER_API_KEY=your_key
 ```
 
 Without one the app draws OpenStreetMap, which needs no account.
+
+In **Settings → Tracking**, adjust GPS accuracy, automatic stops, and route
+filtering. **Advanced Tracking** holds speed, stop drift, and heading
+thresholds, with a Core Location activity hint on iOS.
 
 ## Maps
 
@@ -122,8 +126,7 @@ in the UI with that warning attached.
 
 | Capability | Valhalla |
 |---|---|
-| Walking, cycling, car | yes (`pedestrian`, `bicycle`, `auto`) |
-| Train | **no** — refused with an explanation, never routed along roads |
+| Driving | yes (`auto`) |
 | Fastest, Shortest | yes |
 | Economy | yes, as a *documented approximation* — see below |
 | Balanced | **no** — Valhalla has nothing between fastest and shortest |

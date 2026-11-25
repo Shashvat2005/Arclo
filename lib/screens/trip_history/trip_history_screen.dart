@@ -7,7 +7,6 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/collection.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
@@ -45,12 +44,10 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
   List<Collection> _collections = const [];
 
-  /// Travel modes per trip, for the multi-mode indicator on the cards.
   ///
   /// Fetched in one query alongside the trips rather than per card: the list
   /// can be hundreds of rows long, and a query per row is how it stops
   /// scrolling smoothly.
-  Map<int, List<TravelMode>> _travelModes = const {};
 
   final FocusNode _searchFocusNode = FocusNode();
   final TextEditingController _searchController = TextEditingController();
@@ -70,9 +67,6 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     final repo = VehicleRepository(VehicleDao());
     final vehicles = await repo.getAllVehicles();
     final collections = await TripManagementService.instance.getCollections();
-    final travelModes = await TripService.instance.travelModesForTrips(
-      trips.map((trip) => trip.id).whereType<int>(),
-    );
 
     if (!mounted) return;
 
@@ -84,7 +78,6 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
           if (vehicle.id != null) vehicle.id!: vehicle.name.toLowerCase(),
       };
       _collections = collections;
-      _travelModes = travelModes;
       _applyFilters();
       _loading = false;
     });
@@ -256,11 +249,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
               direction: DismissDirection.endToStart,
               background: _DeleteBackground(colors: colors),
               confirmDismiss: (direction) => _deleteTrip(trip),
-              child: TripCard(
-                trip: trip,
-                onReturn: _loadData,
-                travelModes: _travelModes[trip.id] ?? const [],
-              ),
+              child: TripCard(trip: trip, onReturn: _loadData),
             ),
           ),
         };
@@ -278,9 +267,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
         title: Text('Delete Trip', style: AppTypography.headlineSmall),
         content: Text(
           'Delete "${trip.name.isNotEmpty ? trip.name : 'Unnamed trip'}"? This cannot be undone.',
-          style: AppTypography.bodyMedium.copyWith(
-            color: colors.textSecondary,
-          ),
+          style: AppTypography.bodyMedium.copyWith(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
@@ -474,16 +461,16 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
             ),
           )
         else
-        Expanded(
-          child: _filteredTrips.isEmpty
-              ? EmptyState(
-                  kind: _emptyStateKind,
-                  query: _searchQuery,
-                  onClearSearch: _clearSearch,
-                  onClearFilters: _clearSearchAndFilters,
-                )
-              : _buildTripList(colors),
-        ),
+          Expanded(
+            child: _filteredTrips.isEmpty
+                ? EmptyState(
+                    kind: _emptyStateKind,
+                    query: _searchQuery,
+                    onClearSearch: _clearSearch,
+                    onClearFilters: _clearSearchAndFilters,
+                  )
+                : _buildTripList(colors),
+          ),
       ],
     );
   }
@@ -523,7 +510,7 @@ class _Header extends StatelessWidget {
               children: [
                 Text(
                   'Trips',
-                  style: AppTypography.displaySmall.copyWith(
+                  style: AppTypography.displayMedium.copyWith(
                     color: colors.textPrimary,
                   ),
                 ),
@@ -710,8 +697,7 @@ class _FilterSheetState extends State<_FilterSheet> {
     _sortOption = widget.sortOption;
   }
 
-  String _formatDate(DateTime date) =>
-      '${date.day}/${date.month}/${date.year}';
+  String _formatDate(DateTime date) => '${date.day}/${date.month}/${date.year}';
 
   @override
   Widget build(BuildContext context) {
@@ -762,9 +748,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -784,7 +768,8 @@ class _FilterSheetState extends State<_FilterSheet> {
                             label: v.name,
                             selected: _vehicleId == v.id,
                             onSelected: () => setState(
-                              () => _vehicleId = _vehicleId == v.id ? null : v.id,
+                              () =>
+                                  _vehicleId = _vehicleId == v.id ? null : v.id,
                             ),
                           ),
                         ),

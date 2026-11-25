@@ -97,11 +97,7 @@ enum LocationAccuracyMode {
 
   /// Platform settings for the position stream.
   ///
-  /// [activityType] comes from the travel mode. It is a hint to Core Location
-  /// about the kind of motion to expect, and it is the one platform-level knob
-  /// that genuinely differs between walking and driving; everything else here
-  /// is about how hard the sensor works, which is this mode's business rather
-  /// than the travel mode's.
+  /// [activityType] is the user’s hint to Core Location about expected motion.
   LocationSettings platformSettings({
     String notificationTitle = Arclo.name,
     String notificationText = 'Tracking your trip',

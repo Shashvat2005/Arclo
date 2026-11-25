@@ -1,5 +1,4 @@
 import 'package:car_tracker/core/navigation/trip_type.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/database/database_constants.dart';
 import 'package:car_tracker/database/migrations.dart';
 import 'package:car_tracker/database/tables/collections_table.dart';
@@ -49,48 +48,51 @@ void main() {
   });
 
   group('the v12 migration', () {
-    test('existing trips stay tracked, and stay exactly as they were', () async {
-      final db = await openV11();
-      addTearDown(db.close);
+    test(
+      'existing trips stay tracked, and stay exactly as they were',
+      () async {
+        final db = await openV11();
+        addTearDown(db.close);
 
-      final vehicleId = await insertVehicle(db);
-      await db.insert(DatabaseConstants.tripsTable, {
-        DatabaseConstants.tripName: 'Commute',
-        DatabaseConstants.tripVehicleId: vehicleId,
-        DatabaseConstants.tripCreatedAt: 1000,
-        DatabaseConstants.tripStartLatitude: 28.6,
-        DatabaseConstants.tripStartLongitude: 77.2,
-        DatabaseConstants.tripTotalDistance: 18400.0,
-        DatabaseConstants.tripTotalDuration: 1920.0,
-        DatabaseConstants.tripMaxSpeed: 24.0,
-        DatabaseConstants.tripTravelMode: 'car',
-      });
+        final vehicleId = await insertVehicle(db);
+        await db.insert(DatabaseConstants.tripsTable, {
+          DatabaseConstants.tripName: 'Commute',
+          DatabaseConstants.tripVehicleId: vehicleId,
+          DatabaseConstants.tripCreatedAt: 1000,
+          DatabaseConstants.tripStartLatitude: 28.6,
+          DatabaseConstants.tripStartLongitude: 77.2,
+          DatabaseConstants.tripTotalDistance: 18400.0,
+          DatabaseConstants.tripTotalDuration: 1920.0,
+          DatabaseConstants.tripMaxSpeed: 24.0,
+          DatabaseConstants.tripTravelMode: 'car',
+        });
 
-      final before = (await db.query(DatabaseConstants.tripsTable)).first;
+        final before = (await db.query(DatabaseConstants.tripsTable)).first;
 
-      await DatabaseMigrations.run(db, 11, DatabaseConstants.databaseVersion);
+        await DatabaseMigrations.run(db, 11, DatabaseConstants.databaseVersion);
 
-      final after = (await db.query(DatabaseConstants.tripsTable)).first;
+        final after = (await db.query(DatabaseConstants.tripsTable)).first;
 
-      // Purely additive. No statistic is touched: distance, duration and
-      // speeds were measured from GPS and have nothing to do with any plan.
-      for (final key in before.keys) {
-        expect(after[key], before[key], reason: key);
-      }
+        // Purely additive. No statistic is touched: distance, duration and
+        // speeds were measured from GPS and have nothing to do with any plan.
+        for (final key in before.keys) {
+          expect(after[key], before[key], reason: key);
+        }
 
-      // A statement of fact rather than a guess: navigation did not exist
-      // before v12, so every existing trip was a tracked one.
-      expect(after[DatabaseConstants.tripType], 'tracking');
-      expect(after[DatabaseConstants.tripDestinationLatitude], isNull);
-      expect(after[DatabaseConstants.tripPlannedDistance], isNull);
-      expect(after[DatabaseConstants.tripRerouteCount], isNull);
+        // A statement of fact rather than a guess: navigation did not exist
+        // before v12, so every existing trip was a tracked one.
+        expect(after[DatabaseConstants.tripType], 'tracking');
+        expect(after[DatabaseConstants.tripDestinationLatitude], isNull);
+        expect(after[DatabaseConstants.tripPlannedDistance], isNull);
+        expect(after[DatabaseConstants.tripRerouteCount], isNull);
 
-      final trip = Trip.fromMap(after);
-      expect(trip.type, TripType.tracking);
-      expect(trip.isNavigation, isFalse);
-      expect(trip.hasPlannedRoute, isFalse);
-      expect(trip.resolvedTravelMode, TravelMode.car);
-    });
+        final trip = Trip.fromMap(after);
+        expect(trip.type, TripType.tracking);
+        expect(trip.isNavigation, isFalse);
+        expect(trip.hasPlannedRoute, isFalse);
+        expect(after[DatabaseConstants.tripTravelMode], 'car');
+      },
+    );
 
     test('a navigation trip round-trips with its metadata', () async {
       final db = await openV11();

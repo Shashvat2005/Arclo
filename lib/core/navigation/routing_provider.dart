@@ -11,7 +11,6 @@ enum RoutingProblem {
   malformedResponse,
   noRouteFound,
   destinationUnreachable,
-  travelModeUnsupported,
   cancelled;
 
   String get message => switch (this) {
@@ -30,9 +29,7 @@ enum RoutingProblem {
       'The routing service sent an answer this app could not read.',
     RoutingProblem.noRouteFound => 'No route could be found to that place.',
     RoutingProblem.destinationUnreachable =>
-      'That destination cannot be reached by this means of travel.',
-    RoutingProblem.travelModeUnsupported =>
-      'This routing provider cannot plan journeys for that travel mode.',
+      'That destination cannot be reached by road.',
     RoutingProblem.cancelled => 'Route calculation was cancelled.',
   };
 

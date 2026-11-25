@@ -1,22 +1,29 @@
 import 'package:car_tracker/core/location/accuracy_mode.dart';
+import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
-import 'package:car_tracker/screens/home/widgets/travel_mode_sheet.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
+import 'package:car_tracker/screens/settings/widgets/tracking_tuning_screen.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
-import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:flutter/material.dart';
 
 /// Settings that change how a trip is recorded.
 class TrackingSection extends StatefulWidget {
-  const TrackingSection({super.key, this.travel});
+  const TrackingSection({super.key});
 
-  /// Overridable for tests; production uses the singleton.
-  final TravelModeService? travel;
+  /// Keys for the three sliders in this section, so a test can address one
+  /// without depending on the order they happen to be built in.
+  static const Key stopThresholdSliderKey = ValueKey('stop-threshold-slider');
+  static const Key maxAccuracySliderKey = ValueKey(
+    'filter-max-accuracy-slider',
+  );
+  static const Key minMovementSliderKey = ValueKey(
+    'filter-min-movement-slider',
+  );
 
   @override
   State<TrackingSection> createState() => _TrackingSectionState();
@@ -25,10 +32,9 @@ class TrackingSection extends StatefulWidget {
 class _TrackingSectionState extends State<TrackingSection> {
   final _settings = TrackingSettingsService.instance;
 
-  TravelModeService get _travel => widget.travel ?? TravelModeService.instance;
-
   late Duration _threshold = _settings.cachedStopThreshold;
   late LocationAccuracyMode _accuracy = _settings.cachedAccuracyMode;
+  late FilterSettings _filter = _settings.cachedFilterSettings;
 
   /// Only true when the values on screen would be placeholders.
   ///
@@ -36,23 +42,24 @@ class _TrackingSectionState extends State<TrackingSection> {
   /// so by the time Settings is opened the answers are usually already here.
   /// Starting at `true` regardless meant showing an em-dash and a dead row
   /// for a frame while re-reading something already known.
-  late bool _loading = !(_settings.isLoaded && _travel.isLoaded);
+  late bool _loading = !_settings.isLoaded;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (_loading) _load();
   }
 
   Future<void> _load() async {
-    if (!_travel.isLoaded) await _travel.load();
     final threshold = await _settings.loadStopThreshold();
     final accuracy = await _settings.loadAccuracyMode();
+    final filter = await _settings.loadFilterSettings();
 
     if (!mounted) return;
     setState(() {
       _threshold = threshold;
       _accuracy = accuracy;
+      _filter = filter;
       _loading = false;
     });
   }
@@ -87,49 +94,11 @@ class _TrackingSectionState extends State<TrackingSection> {
     setState(() => _accuracy = chosen);
   }
 
-  Future<void> _editDefaultTravelMode() async {
-    final chosen = await showTravelModeSheet(
-      context,
-      selected: _travel.defaultMode,
-      title: 'Default Travel Mode',
-      subtitle:
-          'Sets the GPS filtering and stop detection a new trip starts with. '
-          'Home can change it for a single trip, or mid-journey.',
-    );
-
-    if (chosen == null || !mounted) return;
-
-    await _travel.setDefaultMode(chosen);
-    if (!mounted) return;
-    setState(() {});
-  }
-
-  /// Says what this setting is for, and what it is not.
-  ///
-  /// There is one control for travel mode on Home and one here, and they are
-  /// not the same control: this is the mode a new session starts in, Home is
-  /// the mode right now. Saying so is cheaper than letting the user discover
-  /// it by finding them disagreeing.
-  String get _defaultModeSubtitle {
-    if (_travel.isOverridden) {
-      return 'New sessions start here. Right now Home is set to '
-          '${_travel.current.label}.';
-    }
-    return 'The mode a new session starts in. Change it for one trip on Home.';
-  }
-
   @override
   Widget build(BuildContext context) {
     return SettingsSection(
       title: 'Tracking',
       children: [
-        SettingsTile(
-          icon: _travel.defaultMode.icon,
-          title: 'Default Travel Mode',
-          subtitle: _defaultModeSubtitle,
-          trailing: _Value(text: _loading ? '—' : _travel.defaultMode.label),
-          onTap: _loading ? null : _editDefaultTravelMode,
-        ),
         // One control, so the row and its slider stay in a single Column
         // rather than being split by a divider.
         Column(
@@ -166,16 +135,87 @@ class _TrackingSectionState extends State<TrackingSection> {
         SettingsTile(
           icon: Icons.satellite_alt_rounded,
           title: 'Location Accuracy',
-          subtitle: 'How hard the app works the GPS while recording',
+          subtitle: 'GPS precision and battery use',
+          semanticValue: _loading ? null : _accuracy.label,
           trailing: _Value(text: _loading ? '—' : _accuracy.label),
           onTap: _loading ? null : _editAccuracy,
+        ),
+        // The route filter. Every usable fix is recorded whatever these say —
+        // they decide which of them are joined up into the drawn route, and
+        // so which are measured for distance and speed.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SettingsTile(
+              icon: Icons.filter_alt_rounded,
+              title: 'Route Filter',
+              subtitle: 'Set which GPS fixes contribute to the filtered route.',
+              trailing: _Value(
+                showChevron: false,
+                text: _loading ? '—' : '${_filter.maxAccuracy.round()} m',
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
+              child: Column(
+                children: [
+                  _FilterSlider(
+                    sliderKey: TrackingSection.maxAccuracySliderKey,
+                    label: 'Ignore fixes less accurate than',
+                    value: _filter.maxAccuracy,
+                    min: TrackingParameter.maxAccuracy.minimum,
+                    max: TrackingParameter.maxAccuracy.maximum,
+                    enabled: !_loading,
+                    onChanged: (value) => setState(
+                      () => _filter = _filter.copyWith(maxAccuracy: value),
+                    ),
+                    onChangeEnd: (value) =>
+                        _settings.saveFilterSettings(maxAccuracy: value),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  _FilterSlider(
+                    sliderKey: TrackingSection.minMovementSliderKey,
+                    label: 'Minimum movement between points',
+                    value: _filter.minMovementDistance,
+                    min: TrackingParameter.minMovement.minimum,
+                    max: TrackingParameter.minMovement.maximum,
+                    enabled: !_loading,
+                    onChanged: (value) => setState(
+                      () => _filter = _filter.copyWith(
+                        minMovementDistance: value,
+                      ),
+                    ),
+                    onChangeEnd: (value) => _settings.saveFilterSettings(
+                      minMovementDistance: value,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        SettingsTile(
+          icon: Icons.tune_rounded,
+          title: 'Advanced Tracking',
+          subtitle: 'Speed limits, stop sensitivity, and GPS heading',
+          onTap: _loading
+              ? null
+              : () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => const TrackingTuningScreen(),
+                  ),
+                ),
         ),
       ],
     );
   }
 }
 
-/// The default travel mode picker.
 /// The stop threshold, as a slider over [TrackingSettingsService.options].
 ///
 /// Index-based rather than seconds-based: the steps are deliberately uneven,
@@ -218,6 +258,7 @@ class _ThresholdSlider extends StatelessWidget {
             trackHeight: 4,
           ),
           child: Slider(
+            key: TrackingSection.stopThresholdSliderKey,
             value: index,
             min: 0,
             max: (options.length - 1).toDouble(),
@@ -425,6 +466,7 @@ class _OptionRow extends StatelessWidget {
       selected: isSelected,
       inMutuallyExclusiveGroup: true,
       label: subtitle == null ? title : '$title. $subtitle',
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,
@@ -476,6 +518,73 @@ class _OptionRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// One route-filter knob, in metres.
+class _FilterSlider extends StatelessWidget {
+  const _FilterSlider({
+    required this.sliderKey,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.enabled,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final Key sliderKey;
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final bool enabled;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                style: AppTypography.labelSmall.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+            Text(
+              '${value.round()} m',
+              style: AppTypography.labelSmall.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        Slider(
+          key: sliderKey,
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          // One stop per metre: the values are small integers and a
+          // continuous slider would store 17.43 m for no benefit.
+          divisions: (max - min).round(),
+          label: '${value.round()} m',
+          semanticFormatterCallback: (value) => '$label, ${value.round()} m',
+          onChanged: enabled ? onChanged : null,
+          onChangeEnd: enabled ? onChangeEnd : null,
+        ),
+      ],
     );
   }
 }

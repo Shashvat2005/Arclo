@@ -142,8 +142,8 @@ void main() {
       // The sections either side of where it used to sit are untouched, and
       // rendered — which is also what proves the viewport was tall enough for
       // the absence above to mean anything. Section headers are upper-cased.
-      expect(find.text('MAPS'), findsOneWidget);
-      expect(find.text('TRACKING'), findsOneWidget);
+      expect(find.text('Maps'), findsOneWidget);
+      expect(find.text('Tracking'), findsOneWidget);
     });
 
     testWidgets('Settings shows the Navigation section once unfrozen', (

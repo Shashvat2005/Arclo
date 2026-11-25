@@ -1,4 +1,5 @@
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_detail_format.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +10,11 @@ import 'package:flutter/material.dart';
 /// behaviour and chevron are identical. Values come from the already-computed
 /// [TripAnalysis]; nothing is calculated here.
 class TripStatsCard extends StatelessWidget {
-  const TripStatsCard({super.key, required this.analysis, required this.isDark});
+  const TripStatsCard({
+    super.key,
+    required this.analysis,
+    required this.isDark,
+  });
 
   final TripAnalysis analysis;
   final bool isDark;
@@ -51,7 +56,8 @@ class _CompactRow extends StatelessWidget {
           Expanded(
             child: StatsCardItem(
               label: 'Avg speed',
-              value: '${TripDetailFormat.speedValue(analysis.speed.average)} km/h',
+              value:
+                  '${TripDetailFormat.speedValue(analysis.speed.average)} km/h',
               isDark: isDark,
               icon: Icons.speed_rounded,
             ),
@@ -95,7 +101,7 @@ class _ExpandedSection extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(
         children: [
-          Divider(height: 1, color: Colors.white.withValues(alpha: 0.22)),
+          Divider(height: 1, color: AppColors.of(context).borderStrong),
           const SizedBox(height: 12),
           _Row(
             children: [

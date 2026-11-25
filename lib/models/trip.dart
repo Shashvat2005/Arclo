@@ -1,6 +1,4 @@
 import 'package:car_tracker/core/navigation/trip_type.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
-import 'package:car_tracker/models/trip_segment.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:car_tracker/database/database_constants.dart';
 
@@ -94,58 +92,6 @@ class Trip {
   /// Free-form user note. Null when never written.
   final String? notes;
 
-  /// The mode this journey **began** in.
-  ///
-  /// Legacy and compatibility field. Since v13 a journey's travel modes live
-  /// in `TripSegments`, which is authoritative: one row per continuous stretch
-  /// travelled under one mode, so a walk-then-train-then-drive is three rows
-  /// and one trip. This column is written once when the trip starts and is
-  /// never updated by a mode change, which is what stops the two drifting —
-  /// it does not claim to be "the trip's mode", only the mode it opened with,
-  /// and that is a fact that cannot go out of date.
-  ///
-  /// Null on trips recorded before travel modes existed at all. Deliberately
-  /// not defaulted to [TravelMode.car] here: "no mode was recorded" and "the
-  /// user chose Car" are different facts, and only the presentation layer
-  /// should blur them. Use [resolvedTravelMode] where a mode is required.
-  final TravelMode? travelMode;
-
-  /// The mode to show when only one can be shown.
-  ///
-  /// Falls back to car, which is correct rather than convenient: before this
-  /// column existed the app recorded nothing but drives.
-  TravelMode get resolvedTravelMode => travelMode ?? TravelMode.car;
-
-  /// The journey's segments, with a legacy trip's single segment filled in.
-  ///
-  /// Trips recorded before v13 have no segment rows, and the v13 migration
-  /// deliberately did not create any: backfilling would have meant inventing a
-  /// chosen mode for trips from before v9 — where the column is null precisely
-  /// because no choice was ever made — and inventing a start and end for
-  /// interrupted trips, which have neither. So the single segment is derived
-  /// here instead, from facts the row already holds, and never written.
-  ///
-  /// This is the *absence* of segmentation rather than a guess at one: one
-  /// segment spanning the whole trip says only "this journey had one mode",
-  /// which is exactly what was true before segments existed. No historical
-  /// boundary is ever invented.
-  List<TripSegment> resolvedSegments(List<TripSegment> stored) {
-    if (stored.isNotEmpty) return stored;
-
-    final id = this.id;
-    final start = startTime;
-    if (id == null || start == null) return const [];
-
-    return [
-      TripSegment(
-        tripId: id,
-        travelMode: resolvedTravelMode,
-        startTime: start,
-        endTime: endTime,
-      ),
-    ];
-  }
-
   // ---------------------------------------------------------------------------
   // Navigation
   // ---------------------------------------------------------------------------
@@ -219,7 +165,6 @@ class Trip {
 
     this.isFavorite = false,
     this.notes,
-    this.travelMode,
     this.type = TripType.tracking,
     this.destinationLatitude,
     this.destinationLongitude,
@@ -257,7 +202,6 @@ class Trip {
       DatabaseConstants.tripObservedPointCount: observedPointCount,
       DatabaseConstants.tripIsFavorite: isFavorite ? 1 : 0,
       DatabaseConstants.tripNotes: notes,
-      DatabaseConstants.tripTravelMode: travelMode?.name,
       DatabaseConstants.tripType: type.name,
       DatabaseConstants.tripDestinationLatitude: destinationLatitude,
       DatabaseConstants.tripDestinationLongitude: destinationLongitude,
@@ -312,11 +256,6 @@ class Trip {
       // Rows written before the v4 migration have no value for these.
       isFavorite: (map[DatabaseConstants.tripIsFavorite] as int? ?? 0) == 1,
       notes: map[DatabaseConstants.tripNotes] as String?,
-      // Null on rows written before the v9 migration, and null again if a
-      // future release removes a mode this build no longer knows.
-      travelMode: TravelMode.tryFromName(
-        map[DatabaseConstants.tripTravelMode] as String?,
-      ),
       // Null on rows written before the v12 migration, which were all
       // tracked trips: navigation did not exist to produce anything else.
       type: TripType.fromName(map[DatabaseConstants.tripType] as String?),
@@ -371,7 +310,6 @@ class Trip {
     int? observedPointCount,
     bool? isFavorite,
     String? notes,
-    TravelMode? travelMode,
     TripType? type,
     double? destinationLatitude,
     double? destinationLongitude,
@@ -410,17 +348,14 @@ class Trip {
       observedPointCount: observedPointCount ?? this.observedPointCount,
       isFavorite: isFavorite ?? this.isFavorite,
       notes: clearNotes ? null : (notes ?? this.notes),
-      travelMode: travelMode ?? this.travelMode,
       type: type ?? this.type,
       destinationLatitude: destinationLatitude ?? this.destinationLatitude,
       destinationLongitude: destinationLongitude ?? this.destinationLongitude,
       destinationName: destinationName ?? this.destinationName,
       plannedDistance: plannedDistance ?? this.plannedDistance,
       plannedDuration: plannedDuration ?? this.plannedDuration,
-      finalPlannedDistance:
-          finalPlannedDistance ?? this.finalPlannedDistance,
-      finalPlannedDuration:
-          finalPlannedDuration ?? this.finalPlannedDuration,
+      finalPlannedDistance: finalPlannedDistance ?? this.finalPlannedDistance,
+      finalPlannedDuration: finalPlannedDuration ?? this.finalPlannedDuration,
       rerouteCount: rerouteCount ?? this.rerouteCount,
     );
   }

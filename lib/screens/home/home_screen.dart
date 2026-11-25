@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/brand/arclo_brand.dart';
+import 'package:car_tracker/design/brand/trace_mark.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
@@ -11,13 +13,11 @@ import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/design/widgets.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
+import 'package:car_tracker/core/location/route_view.dart';
+import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
 import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/screens/home/home_mode.dart';
-import 'package:car_tracker/screens/home/widgets/travel_mode_selector.dart';
-import 'package:car_tracker/screens/home/widgets/travel_mode_sheet.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
-import 'package:car_tracker/services/travel_mode_service.dart';
 import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_mode_selector.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
@@ -91,6 +91,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   final List<LocationPoint> _rawPoints = [];
   final List<LocationPoint> _filteredPoints = [];
+  List<List<LatLng>>? _filteredSegmentsCache;
+  LatLng? _lastDistancePoint;
+  double _liveTripDistance = 0;
 
   bool _tracking = false;
   bool _starting = false;
@@ -104,9 +107,9 @@ class _HomeScreenState extends State<HomeScreen>
   /// Tracker or Navigation. Presentation only — see [HomeMode].
   HomeMode _mode = HomeMode.tracker;
 
-  /// How the user is travelling. Independent of [_mode]: all eight
-  /// combinations are meaningful, and neither selector constrains the other.
-  final TravelModeService _travel = TravelModeService.instance;
+  /// Which version of the route the map draws. A view, never a recording
+  /// decision: both tracks are stored whatever this says.
+  RouteView _routeView = RouteView.defaultView;
 
   StreamSubscription<double>? _compassSubscription;
 
@@ -139,7 +142,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// Whether the map has laid out yet.
   ///
   /// [MapController.camera] throws before the first frame, and headings do not
-  /// wait for it: a compass reading, or a travel-mode change made while the
+  /// wait for it: a compass reading made while the
   /// map is still coming up, would otherwise take the screen down.
   bool _mapReady = false;
 
@@ -158,12 +161,13 @@ class _HomeScreenState extends State<HomeScreen>
     // on SQLite once a trip is under way.
     TrackingSettingsService.instance.loadStopThreshold();
     TrackingSettingsService.instance.loadAccuracyMode();
-    _travel.addListener(_onTravelModeChanged);
-    if (!_travel.isLoaded) _travel.load();
-    _orientation.setTravelMode(_travel.current);
+    _orientation.setMinimumBearingSpeed(
+      TrackingSettingsService.instance.cachedTuning(
+        TrackingParameter.courseSpeed,
+      ),
+    );
 
     _navigation.addListener(_onNavigationChanged);
-    _navigation.setTravelMode(_travel.current);
     _routingSettings.addListener(_onRoutingSettingsChanged);
     if (!_routingSettings.isLoaded) {
       _routingSettings.load().then((_) => _onRoutingSettingsChanged());
@@ -232,8 +236,7 @@ class _HomeScreenState extends State<HomeScreen>
         _starting = false;
         _stopping = false;
         _tripStartTime = null;
-        _rawPoints.clear();
-        _filteredPoints.clear();
+        _clearLiveRoute();
         _statusMessage = 'Ready';
       } else {
         _statusMessage = paused ? 'Paused' : 'Tracking';
@@ -248,7 +251,6 @@ class _HomeScreenState extends State<HomeScreen>
     _compassSubscription?.cancel();
     _cameraAnimation?.dispose();
 
-    _travel.removeListener(_onTravelModeChanged);
     _orientation.removeListener(_onOrientationChanged);
     _orientation.dispose();
 
@@ -499,135 +501,17 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Changes how the user is travelling.
-  ///
-  /// Before recording this only moves the selector, which decides what the
-  /// next trip will start as. During a recording it also asks TripService to
-  /// close the open segment and open the next one — the same journey, the same
-  /// route, interpreted differently from here on — and then re-points the
-  /// sensor at the new kind of motion.
-  ///
-  /// Not refused mid-trip any more, and deliberately not confirmed either.
-  /// The user tapped a mode because they have just got off a train; asking
-  /// them whether they meant it is the wrong thing to do to someone standing
-  /// on a platform.
-  Future<void> _setTravelMode(TravelMode mode) async {
-    // Mid-start and mid-save are still no: the pipeline is being built or torn
-    // down, and a change landing in that window has nothing coherent to do.
-    if (_starting || _stopping) return;
-    if (mode == _travel.current) return;
-
-    _travel.setCurrent(mode);
-
-    if (!TripService.instance.isRecording) return;
-
-    try {
-      await TripService.instance.changeTravelMode(mode);
-    } catch (e) {
-      debugPrint('Failed to change travel mode: $e');
-      if (!mounted) return;
-      // The recording is unharmed — the segment write failed, not the trip —
-      // but the selector would otherwise show a mode that is not in force.
-      final active = TripService.instance.activeTravelMode;
-      if (active != null) _travel.setCurrent(active);
-      _announceMode('Could not switch to ${mode.label}');
-      return;
-    }
-
-    // The segment is committed. Now the one part of a travel profile that does
-    // not live in this process: Core Location's activity hint, which tells the
-    // platform what kind of motion to expect and is the difference between a
-    // drive treated as a drive and a drive treated as a walk.
-    //
-    // The recorder cannot do this itself — it holds no reference to
-    // LocationService at all, which is what keeps the recording pipeline
-    // independent of the sensor. So it is the screen's, and it happens *after*
-    // the segment is written: a sensor that refuses to reopen must not cost us
-    // the record of what the user said.
-    //
-    // This cancels and reopens the platform stream, because there is no other
-    // way — `geolocator` refuses a second concurrent stream, so the old one has
-    // to go first. On iOS that is stop/start on a single retained
-    // CLLocationManager, exactly what pause and resume already do, so it costs
-    // about one fix. And people change travel mode while standing still, which
-    // is where that fix costs least.
-    try {
-      await _locationService.startTracking(travelMode: mode);
-    } catch (e) {
-      debugPrint('Failed to re-open GPS for ${mode.name}: $e');
-      if (!mounted) return;
-      // Both halves, because both are true: the mode did change, and the
-      // recording now has nothing feeding it. Saying only the first would be
-      // the worst of the two. [_recordingStatus] keeps saying so after the
-      // line has gone, and pause-then-resume is the way back.
-      setState(() {});
-      _announceMode('${mode.label} mode active — GPS did not restart');
-      return;
-    }
-
-    if (!mounted) return;
-    _announceMode('${mode.label} mode active');
-  }
-
   /// What the card's Status field says.
-  ///
-  /// While a journey is recording this is the live travel mode rather than the
-  /// word "Tracking": now that a journey can be a walk, then a train, then a
-  /// drive, which of those is in force is the more useful fact, and it is the
-  /// one the user needs to see before deciding to change it.
   String get _recordingStatus {
     if (!_tracking || _paused || _stopping) return _statusMessage;
 
     // A recording with no sensor behind it must not present as healthy. This
-    // field is the only place the state shows during a trip — it displaces
-    // `_statusMessage` — so without this guard a journey whose stream failed
-    // to reopen would go on cheerfully reading "Car". Pause and resume is the
-    // way back, and both call startTracking again.
+    // field displaces `_statusMessage` during a trip, so without this guard a
+    // journey whose stream failed to reopen would go on reading "Recording".
+    // Pause and resume is the way back, and both call startTracking again.
     if (_locationService.purpose == null) return 'GPS unavailable';
 
-    return (TripService.instance.activeTravelMode ?? _travel.current).label;
-  }
-
-  /// Confirms a mode change without interrupting anyone.
-  ///
-  /// A line that appears and goes. The alternative — a dialog — would make
-  /// every mode change a two-step negotiation, which is exactly wrong for a
-  /// control whose whole purpose is to be usable while getting off a train.
-  void _announceMode(String message) {
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          duration: const Duration(milliseconds: 1800),
-        ),
-      );
-  }
-
-  /// Opens the four choices while a journey is recording.
-  Future<void> _pickTravelMode() async {
-    final chosen = await showTravelModeSheet(
-      context,
-      selected: _travel.current,
-      title: 'Travel Mode',
-      subtitle:
-          'Changes how the rest of this journey is recorded. The trip, the '
-          'route and the GPS keep running — only the filtering changes.',
-    );
-
-    if (chosen == null || !mounted) return;
-    await _setTravelMode(chosen);
-  }
-
-  /// Keeps the map's bearing gate in step with the travel mode.
-  ///
-  /// Nothing else reacts: the mode only reaches the recording pipeline when a
-  /// trip starts, which is exactly why it cannot be changed while one is
-  /// running.
-  void _onTravelModeChanged() {
-    if (!mounted) return;
-    _orientation.setTravelMode(_travel.current);
-    setState(() {});
+    return 'Recording';
   }
 
   /// The user took hold of the map, so the camera stops chasing the vehicle
@@ -768,7 +652,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     _listenForLocationUpdates();
     try {
-      await _locationService.startLiveUpdates(travelMode: _travel.current);
+      await _locationService.startLiveUpdates();
     } catch (e) {
       debugPrint('Could not start live location: $e');
     }
@@ -819,7 +703,7 @@ class _HomeScreenState extends State<HomeScreen>
 
         if (update.savedPoint != null) {
           setState(() {
-            _filteredPoints.add(update.savedPoint!);
+            _appendFilteredPoint(update.savedPoint!);
           });
         }
       } catch (e) {
@@ -867,7 +751,7 @@ class _HomeScreenState extends State<HomeScreen>
       debugPrint('Failed to discard trip: $e');
     }
 
-    await _locationService.startLiveUpdates(travelMode: _travel.current);
+    await _locationService.startLiveUpdates();
 
     _orientation.setTracking(false);
 
@@ -877,8 +761,7 @@ class _HomeScreenState extends State<HomeScreen>
       _stopping = false;
       _paused = false;
       _tripStartTime = null;
-      _rawPoints.clear();
-      _filteredPoints.clear();
+      _clearLiveRoute();
       _statusMessage = 'Ready';
     });
   }
@@ -907,8 +790,7 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _statusMessage = 'Preparing GPS';
 
-      _rawPoints.clear();
-      _filteredPoints.clear();
+      _clearLiveRoute();
 
       _paused = false;
     });
@@ -952,9 +834,6 @@ class _HomeScreenState extends State<HomeScreen>
         name: '',
         startPoint: startPoint,
         vehicleId: vehicle.id!,
-        // Captured once, here. From this point the trip owns the mode and the
-        // selector is locked.
-        travelMode: _travel.current,
         // Recorded at the start, not inferred at the end: a drive begun under
         // navigation is a navigation trip even if the driver abandoned the
         // route halfway.
@@ -980,7 +859,12 @@ class _HomeScreenState extends State<HomeScreen>
     _listenForLocationUpdates();
 
     try {
-      await _locationService.startTracking(travelMode: _travel.current);
+      _orientation.setMinimumBearingSpeed(
+        TrackingSettingsService.instance.cachedTuning(
+          TrackingParameter.courseSpeed,
+        ),
+      );
+      await _locationService.startTracking();
     } catch (e) {
       debugPrint('Failed to start tracking: $e');
 
@@ -1073,25 +957,14 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
-    // The mode of the segment that was open when the app died — not the mode
-    // the journey started in, which for a walk-then-train is a different
-    // answer entirely.
-    //
-    // `TravelModeService.current` is deliberately not persisted, so a walk
-    // recorded yesterday comes back as a car today, and TripService has
-    // already resumed the filter and the stop detector under the open
-    // segment's mode. Setting it here puts the other three consumers of the
-    // same fact on the same footing: the GPS activity hint, the map's bearing
-    // gate, and the control the user is looking at. Left unset, a resumed walk
-    // was gated at the car's 2 m/s, so no course was ever believed and the
-    // vehicle marker never turned.
-    final mode =
-        TripService.instance.activeTravelMode ?? trip.resolvedTravelMode;
-    _travel.setCurrent(mode);
-
     _listenForLocationUpdates();
     try {
-      await _locationService.startTracking(travelMode: mode);
+      _orientation.setMinimumBearingSpeed(
+        TrackingSettingsService.instance.cachedTuning(
+          TrackingParameter.courseSpeed,
+        ),
+      );
+      await _locationService.startTracking();
     } catch (e) {
       await _subscription?.cancel();
       _subscription = null;
@@ -1107,12 +980,11 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       // The route recorded before the interruption is part of this trip and
       // stays on the map; the gap is drawn as a gap, not bridged.
-      _rawPoints
-        ..clear()
-        ..addAll(route);
-      _filteredPoints
-        ..clear()
-        ..addAll(route);
+      _clearLiveRoute();
+      _rawPoints.addAll(route);
+      for (final point in route.where((point) => point.isOnRoute)) {
+        _appendFilteredPoint(point);
+      }
 
       _tracking = true;
       _paused = false;
@@ -1153,7 +1025,7 @@ class _HomeScreenState extends State<HomeScreen>
       // recorded while paused — `_onLocationReceived` gates on it — but the
       // user can still see where they are, which is the whole reason a pause
       // is not a stop.
-      await _locationService.startLiveUpdates(travelMode: _travel.current);
+      await _locationService.startLiveUpdates();
       if (!mounted) return;
       setState(() {
         _paused = true;
@@ -1165,11 +1037,7 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _statusMessage = 'Resuming GPS');
     _listenForLocationUpdates();
     try {
-      await _locationService.startTracking(
-        // The trip's mode, for the same reason it is used on recovery: the
-        // pipeline was configured with it and the sensor has to match.
-        travelMode: TripService.instance.activeTravelMode ?? _travel.current,
-      );
+      await _locationService.startTracking();
     } catch (_) {
       if (!mounted) return;
       // Still paused: the pause stays open so its time keeps accruing.
@@ -1234,7 +1102,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Back to idle updates rather than no updates. The trip is saved; the
     // user is still somewhere, and the marker goes on saying where.
-    await _locationService.startLiveUpdates(travelMode: _travel.current);
+    await _locationService.startLiveUpdates();
 
     if (!mounted) return;
     // Only now that the write has succeeded: Home goes back to the state it
@@ -1256,19 +1124,30 @@ class _HomeScreenState extends State<HomeScreen>
 
     // The finished trip's outline, and the start and end markers drawn from
     // it, belong to Trip History now.
-    _rawPoints.clear();
-    _filteredPoints.clear();
+    _clearLiveRoute();
 
     _statusMessage = 'Ready';
   }
 
-  double _calculateDistance(List<LatLng> points) {
-    if (points.length < 2) return 0.0;
-    double distance = 0.0;
-    for (int i = 1; i < points.length; i++) {
-      distance += _distanceBetween(points[i - 1], points[i]);
+  void _clearLiveRoute() {
+    _rawPoints.clear();
+    _filteredPoints.clear();
+    _filteredSegmentsCache = null;
+    _lastDistancePoint = null;
+    _liveTripDistance = 0;
+  }
+
+  void _appendFilteredPoint(LocationPoint point) {
+    _filteredPoints.add(point);
+    _filteredSegmentsCache = null;
+
+    final coordinate = _safeLatLng(point);
+    if (coordinate == null) return;
+    final previous = _lastDistancePoint;
+    if (previous != null) {
+      _liveTripDistance += _distanceBetween(previous, coordinate);
     }
-    return distance;
+    _lastDistancePoint = coordinate;
   }
 
   double _distanceBetween(LatLng a, LatLng b) {
@@ -1301,9 +1180,8 @@ class _HomeScreenState extends State<HomeScreen>
           controller: controller,
           decoration: const InputDecoration(
             labelText: 'Trip Name (optional)',
-            hintText: 'e.g., Morning commute, Road trip...',
+            hintText: 'Morning commute…',
           ),
-          autofocus: true,
           textCapitalization: TextCapitalization.words,
         ),
         actions: [
@@ -1320,12 +1198,8 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  List<LatLng> get _filteredPolyline =>
-      _filteredPoints.map(_safeLatLng).whereType<LatLng>().toList();
-
-  List<List<LatLng>> get _rawSegments => splitRouteAtGaps(_rawPoints);
-
-  List<List<LatLng>> get _filteredSegments => splitRouteAtGaps(_filteredPoints);
+  List<List<LatLng>> get _filteredSegments =>
+      _filteredSegmentsCache ??= splitRouteAtGaps(_filteredPoints);
 
   LatLng? _safeLatLng(LocationPoint? point) {
     if (point == null ||
@@ -1352,53 +1226,52 @@ class _HomeScreenState extends State<HomeScreen>
     return '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
   }
 
-  Widget _buildActionButtons(bool isDark) {
-    // Navigation mode does not offer to begin a recording — that is what
-    // Tracker mode is for. A recording already under way keeps its controls in
-    // both modes, though: a trip that could not be stopped from the mode the
-    // driver happens to be looking at would be a trap.
-    if (_mode == HomeMode.navigation && !_tracking && !_starting) {
-      return const SizedBox.shrink();
-    }
+  Widget? _buildActionButtons(AppColorsData colors) {
+    if (_isTrackingActionHidden) return null;
 
-    if (!_tracking && !_starting) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TrackingActionButton(
-            label: "Start drive tracking",
-            icon: Icons.play_arrow,
-            color: const Color(0xFF2563EB).withAlpha(200),
-            onTap: _startTracking,
-          ),
-        ],
+    if (!_tracking) {
+      return SizedBox(
+        width: double.infinity,
+        child: TrackingActionButton(
+          label: 'Start drive tracking',
+          title: 'Start Drive',
+          icon: Icons.play_arrow_rounded,
+          background: colors.brand,
+          foreground: colors.textOnBrand,
+          onTap: _startTracking,
+        ),
       );
     }
 
-    if (_tracking) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          if (!_starting)
-            TrackingActionButton(
-              label: _paused ? 'Resume drive tracking' : 'Pause drive tracking',
-              icon: _paused ? Icons.play_arrow : Icons.pause,
-              color: const Color(0xFFF59E0B),
-              onTap: _pauseOrResumeTracking,
-            ),
-          if (!_starting) const SizedBox(width: 46),
-          TrackingActionButton(
+    return Row(
+      children: [
+        Expanded(
+          child: TrackingActionButton(
+            label: _paused ? 'Resume drive tracking' : 'Pause drive tracking',
+            title: _paused ? 'Resume' : 'Pause',
+            icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+            background: colors.brandSoft,
+            foreground: colors.brand,
+            onTap: _stopping ? null : _pauseOrResumeTracking,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: TrackingActionButton(
             label: 'Stop and save drive tracking',
-            icon: Icons.close,
-            color: Colors.red,
-            onTap: _stopAndSaveTracking,
+            title: 'Stop & Save',
+            icon: Icons.stop_rounded,
+            background: colors.errorSoft,
+            foreground: colors.error,
+            onTap: _stopping ? null : _stopAndSaveTracking,
           ),
-        ],
-      );
-    }
-
-    return const SizedBox.shrink();
+        ),
+      ],
+    );
   }
+
+  bool get _isTrackingActionHidden =>
+      _starting || (_mode == HomeMode.navigation && !_tracking);
 
   @override
   Widget build(BuildContext context) {
@@ -1406,14 +1279,15 @@ class _HomeScreenState extends State<HomeScreen>
     super.build(context);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppColors.of(context);
 
     final mediaQuery = MediaQuery.of(context);
-    final systemBottomInset = mediaQuery.padding.bottom;
-    final bottomInset =
-        systemBottomInset +
-        AppSpacing.navBarBottomInset +
-        AppSpacing.navBarHeight +
-        AppSpacing.comfortable;
+    final navGap = Theme.of(context).platform == TargetPlatform.iOS
+        ? AppSpacing.navBarBottomInset
+        : 0.0;
+    final navTop = mediaQuery.padding.bottom + navGap + AppSpacing.navBarHeight;
+    final bottomInset = navTop + AppSpacing.lg;
+    final isLandscape = mediaQuery.orientation == Orientation.landscape;
     final currentPoint = _currentPoint;
     final safeAccuracy = FiniteValue.doubleValue(
       currentPoint?.accuracy,
@@ -1427,11 +1301,6 @@ class _HomeScreenState extends State<HomeScreen>
         ? 'Waiting'
         : '${_formatWholeNumber(currentPoint.accuracy, fallback: '0')} m';
     final safeAltitudeText = currentPoint == null ? '—' : '$safeAltitude m';
-
-    // Not `_tracking`: a recording is exactly when the mode may need to
-    // change. Only the two windows where the pipeline is being built or torn
-    // down are closed to it.
-    final modeLocked = _starting || _stopping;
 
     // The guidance surfaces replace the tracker ones only while a route is
     // actually being followed. Navigation mode with no destination is still
@@ -1448,66 +1317,50 @@ class _HomeScreenState extends State<HomeScreen>
         child: Stack(
           children: [
             Positioned.fill(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: HomeMap(
-                  mapController: _mapController,
-                  rawSegments: _rawSegments,
-                  filteredSegments: _filteredSegments,
-                  currentPoint: currentPoint,
-                  initialLocation: _currentLocation,
-                  isTracking: _tracking,
-                  accuracy: safeAccuracy,
-                  markerBearing: _orientation.markerBearing,
-                  onUserMovedMap: _onUserMovedMap,
-                  onMapReady: () {
-                    if (mounted) setState(() => _mapReady = true);
-                  },
-                  // The planned route, as its own layer under the recorded
-                  // track. Two different claims — where a router said to go,
-                  // and where the vehicle actually went — and drawing them as
-                  // one line would hide every deviation.
-                  navigationLayer: isNavigating
-                      ? NavigationRouteLayer(session: _navigation.session)
-                      : null,
-                  chosenPoint: _chosenPoint,
-                  onMapTap: _choosingOnMap ? _onMapTapped : null,
-                ),
+              child: HomeMap(
+                mapController: _mapController,
+                routeView: _routeView,
+                rawSegments: _routeView.showsOriginal
+                    ? splitRouteAtGaps(_rawPoints)
+                    : const [],
+                attributionBottomInset: navTop + AppSpacing.xs,
+                filteredSegments: _filteredSegments,
+                currentPoint: currentPoint,
+                initialLocation: _currentLocation,
+                isTracking: _tracking,
+                accuracy: safeAccuracy,
+                markerBearing: _orientation.markerBearing,
+                onUserMovedMap: _onUserMovedMap,
+                onMapReady: () {
+                  if (mounted) setState(() => _mapReady = true);
+                },
+                // The planned route, as its own layer under the recorded
+                // track. Two different claims — where a router said to go,
+                // and where the vehicle actually went — and drawing them as
+                // one line would hide every deviation.
+                navigationLayer: isNavigating
+                    ? NavigationRouteLayer(session: _navigation.session)
+                    : null,
+                chosenPoint: _chosenPoint,
+                onMapTap: _choosingOnMap ? _onMapTapped : null,
               ),
             ),
-            // The compass dial has moved to its own tab. What the map needs is
-            // a recentre control, and one glyph could not honestly mean both
-            // "which way is north" and "put the camera back on my vehicle".
+            // What the map is for, then which route it is drawing.
+            // Right-bounded so scaled-up labels cannot run off a narrow phone.
             Positioned(
-              top: 50,
-              right: 16,
-              child: MapFloatButton(
-                icon: Icon(
-                  _orientation.isFollowing
-                      ? Icons.my_location_rounded
-                      : Icons.location_searching_rounded,
-                ),
-                tooltip: 'Recentre',
-                semanticLabel: _orientation.isFollowing
-                    ? 'Map is following your vehicle'
-                    : 'Recentre map on your vehicle',
-                selected: _orientation.isFollowing,
-                onPressed: _recenterOnVehicle,
-              ),
-            ),
-            // Both selectors in one column: what the map is for, then how the
-            // user is travelling. Right-bounded so four scaled-up travel labels
-            // cannot run under the recentre button on a narrow phone.
-            Positioned(
-              top: 50,
-              left: 16,
-              right: 16 + AppSpacing.floatButtonSize + AppSpacing.tight,
+              top: AppSpacing.md,
+              left: AppSpacing.md,
+              right: AppSpacing.md,
               child: SafeArea(
                 bottom: false,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (!HomeMode.hasChoice) const _MapWordmark(),
+                    if (!HomeMode.hasChoice &&
+                        (_rawPoints.isNotEmpty || _filteredPoints.isNotEmpty))
+                      const SizedBox(height: AppSpacing.sm),
                     // Navigation is frozen for V1.0, leaving one mode and
                     // so nothing to choose between; a one-segment control
                     // would be a dead button dressed as a choice. The
@@ -1517,11 +1370,6 @@ class _HomeScreenState extends State<HomeScreen>
                       HomeModeSelector(mode: _mode, onChanged: _setMode),
                       const SizedBox(height: AppSpacing.tight),
                     ],
-                    // Navigation swaps the travel selector for a destination
-                    // field. The mode still applies — it is what routes are
-                    // planned for — but choosing it mid-journey belongs to
-                    // Settings, not to a control over the map a driver is
-                    // following.
                     if (_mode == HomeMode.navigation)
                       NavigationSearchField(
                         onTap: _openSearch,
@@ -1530,21 +1378,13 @@ class _HomeScreenState extends State<HomeScreen>
                             ? _navigation.reset
                             : null,
                       )
-                    else if (_tracking)
-                      // Recording: one chip saying which mode is live, which
-                      // opens the same four choices. The segmented control is
-                      // for choosing where to begin; this is for changing
-                      // part-way, and it has to say what is in force.
-                      ActiveTravelModeChip(
-                        mode: _travel.current,
-                        onTap: _pickTravelMode,
-                        enabled: !modeLocked,
-                      )
-                    else
-                      TravelModeSelector(
-                        mode: _travel.current,
-                        onChanged: _setTravelMode,
-                        enabled: !modeLocked,
+                    // Only once there is a route to look at. Before that this
+                    // would be a control over nothing.
+                    else if (_rawPoints.isNotEmpty ||
+                        _filteredPoints.isNotEmpty)
+                      RouteViewSelector(
+                        view: _routeView,
+                        onChanged: (view) => setState(() => _routeView = view),
                       ),
                   ],
                 ),
@@ -1555,49 +1395,86 @@ class _HomeScreenState extends State<HomeScreen>
             // action buttons ride along with a constant gap.
             Positioned(
               bottom: bottomInset,
-              left: AppSpacing.screenTight,
-              right: AppSpacing.screenTight,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_choosingOnMap) ...[
-                    _ChooseOnMapBar(
-                      hasPoint: _chosenPoint != null,
-                      onConfirm: _confirmChosenPoint,
-                      onCancel: () => setState(() {
-                        _choosingOnMap = false;
-                        _chosenPoint = null;
-                      }),
+              left: AppSpacing.md + mediaQuery.padding.left,
+              right: AppSpacing.md + mediaQuery.padding.right,
+              child: Align(
+                alignment: isLandscape
+                    ? Alignment.bottomRight
+                    : Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isLandscape ? 370 : 560,
+                    maxHeight: max(
+                      0,
+                      mediaQuery.size.height -
+                          bottomInset -
+                          mediaQuery.padding.top -
+                          AppSpacing.md,
                     ),
-                    const SizedBox(height: AppSpacing.buttonCardGap),
-                  ],
-                  if (isNavigating)
-                    NavigationCard(
-                      session: _navigation.session,
-                      now: DateTime.now(),
-                      onStop: _stopNavigation,
-                    )
-                  else ...[
-                    _buildActionButtons(isDark),
-                    const SizedBox(height: AppSpacing.buttonCardGap),
-                    HomeBottomCard(
-                      isDark: isDark,
-                      status: _recordingStatus,
-                      isPaused: _paused,
-                      gpsAccuracy: safeGpsAccuracy,
-                      altitude: safeAltitudeText,
-                      coordinates: safeCoordinates,
-                      currentSpeed: safeSpeed,
-                      tripDuration: _tracking && _tripStartTime != null
-                          ? DateTime.now().difference(_tripStartTime!)
-                          : Duration.zero,
-                      tripDistance: _filteredPolyline.length >= 2
-                          ? _calculateDistance(_filteredPolyline)
-                          : 0.0,
-                      bearing: safeBearing,
+                  ),
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_choosingOnMap) ...[
+                          _ChooseOnMapBar(
+                            hasPoint: _chosenPoint != null,
+                            onConfirm: _confirmChosenPoint,
+                            onCancel: () => setState(() {
+                              _choosingOnMap = false;
+                              _chosenPoint = null;
+                            }),
+                          ),
+                          const SizedBox(height: AppSpacing.buttonCardGap),
+                        ],
+                        if (isNavigating)
+                          NavigationCard(
+                            session: _navigation.session,
+                            now: DateTime.now(),
+                            onStop: _stopNavigation,
+                          )
+                        else ...[
+                          // Sits directly above the start/stop row rather than up in
+                          // the corner: it is a control the thumb reaches for while
+                          // driving, and the top of the screen is the one place a
+                          // thumb cannot get to one-handed.
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: MapFloatButton(
+                              icon: Icon(
+                                _orientation.isFollowing
+                                    ? Icons.my_location_rounded
+                                    : Icons.location_searching_rounded,
+                              ),
+                              tooltip: 'Recentre',
+                              semanticLabel: _orientation.isFollowing
+                                  ? 'Map is following your vehicle'
+                                  : 'Recentre map on your vehicle',
+                              selected: _orientation.isFollowing,
+                              onPressed: _recenterOnVehicle,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.buttonCardGap),
+                          HomeBottomCard(
+                            footer: _buildActionButtons(colors),
+                            isDark: isDark,
+                            status: _recordingStatus,
+                            gpsAccuracy: safeGpsAccuracy,
+                            altitude: safeAltitudeText,
+                            coordinates: safeCoordinates,
+                            currentSpeed: safeSpeed,
+                            tripDuration: _tracking && _tripStartTime != null
+                                ? DateTime.now().difference(_tripStartTime!)
+                                : Duration.zero,
+                            tripDistance: _liveTripDistance,
+                            bearing: safeBearing,
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ],
+                  ),
+                ),
               ),
             ),
 
@@ -1616,6 +1493,46 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MapWordmark extends StatelessWidget {
+  const _MapWordmark();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MapControlPalette.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.background,
+        borderRadius: AppRadii.mdBR,
+        border: Border.all(color: palette.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TraceMark(
+              size: 24,
+              trackColor: palette.foreground,
+              nodeColor: palette.foreground,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              Arclo.name,
+              style: AppTypography.labelLarge.copyWith(
+                color: palette.foreground,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
           ],
         ),
       ),

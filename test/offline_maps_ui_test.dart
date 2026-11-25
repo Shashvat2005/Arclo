@@ -188,7 +188,7 @@ void main() {
       await pumpLibrary(tester);
 
       // SettingsSection upper-cases its headings.
-      expect(find.text('IMPORTED'), findsOneWidget);
+      expect(find.text('Imported'), findsOneWidget);
       expect(find.text('Dubai'), findsOneWidget);
 
       // Everything needed to judge the map without opening it: what it is,

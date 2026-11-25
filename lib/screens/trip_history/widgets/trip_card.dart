@@ -1,10 +1,8 @@
 // lib/screens/trip_history/widgets/trip_card.dart
 
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
-import 'package:car_tracker/design/tokens/shadows.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/models/trip.dart';
@@ -43,58 +41,7 @@ class _NavBadge extends StatelessWidget {
   }
 }
 
-/// The travel modes of a multi-mode journey, as a run of small icons.
 ///
-/// A walk to the station, a train, a car at the other end is one journey and
-/// gets one card — but it is a different kind of journey from a drive, and
-/// this is the cheapest way to say so. Drawn only when there is more than one
-/// mode: an icon on every card would be decoration rather than information.
-class _ModeRun extends StatelessWidget {
-  const _ModeRun({required this.modes, required this.colors});
-
-  final List<TravelMode> modes;
-  final AppColorsData colors;
-
-  /// Enough to read a journey; beyond this the row starts competing with the
-  /// trip's name for width.
-  static const int _maxShown = 4;
-
-  @override
-  Widget build(BuildContext context) {
-    final shown = modes.take(_maxShown).toList();
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < shown.length; i++) ...[
-          if (i > 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1),
-              child: Icon(
-                Icons.chevron_right_rounded,
-                size: 11,
-                color: colors.textTertiary,
-              ),
-            ),
-          Icon(shown[i].icon, size: 13, color: colors.textSecondary),
-        ],
-        if (modes.length > _maxShown)
-          Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: Text(
-              '+${modes.length - _maxShown}',
-              style: AppTypography.labelSmall.copyWith(
-                color: colors.textTertiary,
-                fontSize: 9,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// A single trip row for the Trip History list.
 class TripCard extends StatelessWidget {
   final Trip trip;
 
@@ -102,20 +49,7 @@ class TripCard extends StatelessWidget {
   /// here without the user having to leave and come back.
   final VoidCallback? onReturn;
 
-  /// The modes this journey was recorded under, in order.
-  ///
-  /// Empty for a single-mode journey and for every trip recorded before
-  /// segments existed, both of which show nothing.
-  final List<TravelMode> travelModes;
-
-  const TripCard({
-    super.key,
-    required this.trip,
-    this.onReturn,
-    this.travelModes = const [],
-  });
-
-  bool get _isMultiMode => travelModes.length > 1;
+  const TripCard({super.key, required this.trip, this.onReturn});
 
   @override
   Widget build(BuildContext context) {
@@ -128,32 +62,28 @@ class TripCard extends StatelessWidget {
       button: true,
       label: [
         'Trip $title',
-        if (_isMultiMode) travelModes.map((m) => m.label).join(' then '),
         if (trip.isNavigation) 'navigation',
         if (trip.isFavorite) 'favorite',
       ].join(', '),
       child: Material(
         color: colors.surfaceBase,
-        borderRadius: AppRadii.cardBR,
+        borderRadius: AppRadii.mdBR,
         elevation: 0,
         child: InkWell(
-          borderRadius: AppRadii.cardBR,
+          borderRadius: AppRadii.mdBR,
           // Pushes onto the existing Navigator, so the shell stays mounted
           // beneath and popping returns to the Trips tab unchanged.
           onTap: () async {
             triggerHaptic(HapticType.lightImpact);
             await Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => TripDetailsScreen(trip: trip),
-              ),
+              MaterialPageRoute(builder: (_) => TripDetailsScreen(trip: trip)),
             );
             onReturn?.call();
           },
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: AppRadii.cardBR,
+              borderRadius: AppRadii.mdBR,
               border: Border.all(color: colors.border, width: 1),
-              boxShadow: AppShadows.level1,
             ),
             padding: AppSpacing.card,
             child: Row(
@@ -178,10 +108,6 @@ class TripCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (_isMultiMode) ...[
-                            const SizedBox(width: AppSpacing.inline),
-                            _ModeRun(modes: travelModes, colors: colors),
-                          ],
                           if (trip.isNavigation) ...[
                             const SizedBox(width: AppSpacing.inline),
                             _NavBadge(colors: colors),

@@ -6,7 +6,6 @@ import 'package:car_tracker/core/navigation/route_models.dart';
 import 'package:car_tracker/core/navigation/route_preferences.dart';
 import 'package:car_tracker/core/navigation/routing_capabilities.dart';
 import 'package:car_tracker/core/navigation/routing_provider.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/services/navigation/navigation_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +29,6 @@ class FakeRoutingProvider implements RoutingProvider {
 
   @override
   RoutingCapabilities capabilities = const RoutingCapabilities(
-    travelModes: {TravelMode.walking, TravelMode.cycling, TravelMode.car},
     priorities: {RoutePriority.fastest, RoutePriority.shortest},
     avoidances: {RoadAvoidance.tolls},
     supportsAlternatives: true,
@@ -463,23 +461,6 @@ void main() {
   });
 
   group('when routing will not work', () {
-    test('an unsupported travel mode is refused, not approximated', () async {
-      controller.setTravelMode(TravelMode.train);
-
-      await controller.setDestination(
-        destinationAt(line.last),
-        origin: line.first,
-      );
-
-      expect(controller.phase, NavigationPhase.failed);
-      expect(
-        controller.session.failure!.problem,
-        RoutingProblem.travelModeUnsupported,
-      );
-      // Nothing was asked of the server at all.
-      expect(routing.calls, 0);
-    });
-
     test(
       'a routing failure is reported and the destination survives',
       () async {

@@ -18,6 +18,7 @@ class SettingsTile extends StatelessWidget {
     this.iconColor,
     this.trailing,
     this.onTap,
+    this.semanticValue,
   });
 
   /// Minimum row height, comfortably above the 44pt touch target.
@@ -30,6 +31,7 @@ class SettingsTile extends StatelessWidget {
   final Color? iconColor;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final String? semanticValue;
 
   @override
   Widget build(BuildContext context) {
@@ -88,12 +90,14 @@ class SettingsTile extends StatelessWidget {
     );
 
     if (onTap == null) {
-      return Semantics(label: '$title. $subtitle', child: content);
+      return content;
     }
 
     return Semantics(
       button: true,
       label: '$title. $subtitle',
+      value: semanticValue,
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         color: Colors.transparent,

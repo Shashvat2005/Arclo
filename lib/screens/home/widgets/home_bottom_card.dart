@@ -1,7 +1,10 @@
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/design/map_contrast.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:flutter/material.dart';
 
-/// Glass stats card anchored above the Home action buttons.
+/// Live measurements and recording controls above the tab bar.
 ///
 /// The surface, tap-to-expand interaction and chevron live in
 /// [ExpandableStatsCard]; this widget only supplies Home's live metrics.
@@ -10,7 +13,6 @@ class HomeBottomCard extends StatelessWidget {
     super.key,
     required this.isDark,
     required this.status,
-    required this.isPaused,
     required this.gpsAccuracy,
     required this.altitude,
     required this.coordinates,
@@ -18,11 +20,11 @@ class HomeBottomCard extends StatelessWidget {
     required this.tripDuration,
     required this.tripDistance,
     required this.bearing,
+    this.footer,
   });
 
   final bool isDark;
   final String status;
-  final bool isPaused;
   final String gpsAccuracy;
   final String altitude;
   final String coordinates;
@@ -30,6 +32,7 @@ class HomeBottomCard extends StatelessWidget {
   final Duration tripDuration;
   final double tripDistance;
   final double bearing;
+  final Widget? footer;
 
   static String _formatDuration(Duration duration) {
     final hours = duration.inHours;
@@ -45,11 +48,11 @@ class HomeBottomCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return ExpandableStatsCard(
       isDark: isDark,
+      footer: footer,
       compact: _CompactStatsRow(
         isDark: isDark,
         currentSpeed: currentSpeed,
         status: status,
-        isPaused: isPaused,
         tripDuration: tripDuration,
         tripDistance: tripDistance,
         bearing: bearing,
@@ -70,7 +73,6 @@ class _CompactStatsRow extends StatelessWidget {
     required this.isDark,
     required this.currentSpeed,
     required this.status,
-    required this.isPaused,
     required this.tripDuration,
     required this.tripDistance,
     required this.bearing,
@@ -80,7 +82,6 @@ class _CompactStatsRow extends StatelessWidget {
   final bool isDark;
   final double currentSpeed;
   final String status;
-  final bool isPaused;
   final Duration tripDuration;
   final double tripDistance;
   final double bearing;
@@ -90,52 +91,38 @@ class _CompactStatsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      // Equal shares rather than five natural widths: the readouts grow with
-      // their contents — a speed reaches "120.0 km/h", a bearing "270°" — and
-      // five intrinsic columns overflow a narrow phone.
-      child: Row(
+      child: _MetricGrid(
         children: [
-          Expanded(
-            child: StatsCardItem(
-              label: 'Speed',
-              value: '${(currentSpeed * 3.6).toStringAsFixed(1)} km/h',
-              isDark: isDark,
-              icon: Icons.speed_rounded,
-            ),
+          StatsCardItem(
+            label: 'Speed',
+            value: '${(currentSpeed * 3.6).toStringAsFixed(1)} km/h',
+            isDark: isDark,
+            icon: Icons.speed_rounded,
           ),
-          Expanded(
-            child: StatsCardItem(
-              label: 'Status',
-              value: status,
-              isDark: isDark,
-              isStatus: true,
-              statusColor: isPaused ? const Color(0xFFF59E0B) : Colors.green,
-              icon: Icons.circle_rounded,
-            ),
+          StatsCardItem(
+            label: 'Status',
+            value: status,
+            isDark: isDark,
+            isStatus: true,
+            icon: Icons.circle_rounded,
           ),
-          Expanded(
-            child: StatsCardItem(
-              label: 'Duration',
-              value: formatDuration(tripDuration),
-              isDark: isDark,
-              icon: Icons.timer_rounded,
-            ),
+          StatsCardItem(
+            label: 'Duration',
+            value: formatDuration(tripDuration),
+            isDark: isDark,
+            icon: Icons.timer_rounded,
           ),
-          Expanded(
-            child: StatsCardItem(
-              label: 'Distance',
-              value: '${(tripDistance / 1000).toStringAsFixed(1)} km',
-              isDark: isDark,
-              icon: Icons.straighten_rounded,
-            ),
+          StatsCardItem(
+            label: 'Distance',
+            value: '${(tripDistance / 1000).toStringAsFixed(1)} km',
+            isDark: isDark,
+            icon: Icons.straighten_rounded,
           ),
-          Expanded(
-            child: StatsCardItem(
-              label: 'Bearing',
-              value: bearing != 0 ? '${bearing.toStringAsFixed(0)}°' : 'N',
-              isDark: isDark,
-              icon: Icons.compass_calibration_rounded,
-            ),
+          StatsCardItem(
+            label: 'Bearing',
+            value: bearing != 0 ? '${bearing.toStringAsFixed(0)}°' : 'N',
+            isDark: isDark,
+            icon: Icons.compass_calibration_rounded,
           ),
         ],
       ),
@@ -158,15 +145,18 @@ class _ExpandedStatsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final border =
+        MapControlPalette.maybeOf(context)?.border ??
+        AppColors.of(context).borderStrong;
     return Padding(
       // Bottom padding is lighter than the sides because the chevron sits below.
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(
         children: [
-          Divider(height: 1, color: Colors.white.withValues(alpha: 0.22)),
+          Divider(height: 1, color: border),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+          _MetricGrid(
+            minimumCellWidth: 96,
             children: [
               StatsCardItem(
                 isSecondary: true,
@@ -193,6 +183,32 @@ class _ExpandedStatsSection extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MetricGrid extends StatelessWidget {
+  const _MetricGrid({required this.children, this.minimumCellWidth = 60});
+
+  final List<Widget> children;
+  final double minimumCellWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final textScale = MediaQuery.textScalerOf(context).scale(12) / 12;
+        final columns = (bounds.maxWidth / (minimumCellWidth * textScale))
+            .floor()
+            .clamp(1, children.length);
+        final width = (bounds.maxWidth / columns).floorToDouble();
+        return Wrap(
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final child in children) SizedBox(width: width, child: child),
+          ],
+        );
+      },
     );
   }
 }

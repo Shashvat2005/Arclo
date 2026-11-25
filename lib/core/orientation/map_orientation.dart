@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:flutter/foundation.dart';
 
 /// What the map is currently oriented by.
@@ -76,9 +75,6 @@ class MapOrientationController extends ChangeNotifier {
   /// Below this speed the reported course is noise, so it is ignored (m/s).
   /// ~7 km/h: fast enough that the car is definitely under way.
   ///
-  /// The car figure, and the default. A pedestrian never reaches it, so the
-  /// travel mode supplies its own through [setTravelMode] — otherwise a walk
-  /// would never orient the map at all.
   static const double minimumBearingSpeed = 2.0;
 
   /// A course older than this is stale — the car may have turned since.
@@ -95,7 +91,7 @@ class MapOrientationController extends ChangeNotifier {
 
   bool _following = true;
   MapUseMode _useMode = MapUseMode.tracker;
-  TravelMode _travelMode = TravelMode.defaultMode;
+  double _minimumBearingSpeed = minimumBearingSpeed;
 
   double _compassHeading = 0;
   bool _hasCompass = false;
@@ -107,23 +103,12 @@ class MapOrientationController extends ChangeNotifier {
   /// What the map is being used for.
   MapUseMode get useMode => _useMode;
 
-  /// How the user is travelling. Only affects the speed above which a reported
-  /// course is believed; following, the compass and recentring are untouched.
-  TravelMode get travelMode => _travelMode;
+  double get activeMinimumBearingSpeed => _minimumBearingSpeed;
 
-  /// The speed a course has to exceed before it is trusted (m/s).
-  double get activeMinimumBearingSpeed =>
-      _travelMode.profile.minimumBearingSpeed;
-
-  /// Switches the travel profile.
-  ///
-  /// Presentation only, like [setUseMode]: it never touches the trip, the
-  /// location stream or the follow state. The last known bearing is kept —
-  /// changing mode does not make the direction the vehicle was pointing
-  /// untrue.
-  void setTravelMode(TravelMode mode) {
-    if (_travelMode == mode) return;
-    _travelMode = mode;
+  /// Applies the recording preference to subsequent GPS course readings.
+  void setMinimumBearingSpeed(double speed) {
+    if (_minimumBearingSpeed == speed) return;
+    _minimumBearingSpeed = speed;
     notifyListeners();
   }
 

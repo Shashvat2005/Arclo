@@ -8,10 +8,6 @@ library;
 import 'package:flutter/material.dart';
 import 'colors.dart';
 
-/// Base font family - uses platform default (system-ui).
-/// Do NOT hardcode 'SF Pro' or bundle custom fonts.
-const String _fontFamily = 'system-ui';
-
 /// Typography scale with semantic roles.
 /// Sizes, weights, line heights, and letter spacing are tuned per role.
 class AppTypography {
@@ -22,7 +18,7 @@ class AppTypography {
   // Tight tracking, tight leading, heavy weight
   // ═══════════════════════════════════════════════════════════════
   static const displayLarge = TextStyle(
-    fontFamily: _fontFamily,
+    fontFeatures: [FontFeature.tabularFigures()],
     fontSize: 56,
     fontWeight: FontWeight.w800,
     height: 1.0,
@@ -30,7 +26,7 @@ class AppTypography {
   );
 
   static const displayMedium = TextStyle(
-    fontFamily: _fontFamily,
+    fontFeatures: [FontFeature.tabularFigures()],
     fontSize: 36,
     fontWeight: FontWeight.w700,
     height: 1.05,
@@ -38,7 +34,7 @@ class AppTypography {
   );
 
   static const displaySmall = TextStyle(
-    fontFamily: _fontFamily,
+    fontFeatures: [FontFeature.tabularFigures()],
     fontSize: 28,
     fontWeight: FontWeight.w700,
     height: 1.1,
@@ -50,7 +46,6 @@ class AppTypography {
   // Moderately tight tracking
   // ══════════════════════════════════════════════════════════════
   static const headlineLarge = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 24,
     fontWeight: FontWeight.w700,
     height: 1.2,
@@ -58,7 +53,6 @@ class AppTypography {
   );
 
   static const headlineMedium = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 20,
     fontWeight: FontWeight.w700,
     height: 1.25,
@@ -66,7 +60,6 @@ class AppTypography {
   );
 
   static const headlineSmall = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 18,
     fontWeight: FontWeight.w600,
     height: 1.3,
@@ -78,7 +71,6 @@ class AppTypography {
   // Comfortable tracking, relaxed leading
   // ═════════════════════════════════════════════════════════════
   static const bodyLarge = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 17,
     fontWeight: FontWeight.w400,
     height: 1.45,
@@ -86,7 +78,6 @@ class AppTypography {
   );
 
   static const bodyMedium = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 15,
     fontWeight: FontWeight.w400,
     height: 1.5,
@@ -94,7 +85,6 @@ class AppTypography {
   );
 
   static const bodySmall = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 13,
     fontWeight: FontWeight.w400,
     height: 1.5,
@@ -106,7 +96,6 @@ class AppTypography {
   // Medium weight, slightly wider tracking for legibility at small sizes
   // ════════════════════════════════════════════════════════════
   static const labelLarge = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 15,
     fontWeight: FontWeight.w600,
     height: 1.3,
@@ -114,7 +103,6 @@ class AppTypography {
   );
 
   static const labelMedium = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 13,
     fontWeight: FontWeight.w600,
     height: 1.3,
@@ -122,7 +110,6 @@ class AppTypography {
   );
 
   static const labelSmall = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 11,
     fontWeight: FontWeight.w600,
     height: 1.3,
@@ -134,7 +121,7 @@ class AppTypography {
   // Tabular figures for stable width during animation
   // ══════════════════════════════════════════════════════════
   static const monoLarge = TextStyle(
-    fontFamily: 'monospace',
+    fontFeatures: [FontFeature.tabularFigures()],
     fontSize: 24,
     fontWeight: FontWeight.w800,
     height: 1.0,
@@ -142,7 +129,7 @@ class AppTypography {
   );
 
   static const monoMedium = TextStyle(
-    fontFamily: 'monospace',
+    fontFeatures: [FontFeature.tabularFigures()],
     fontSize: 16,
     fontWeight: FontWeight.w700,
     height: 1.1,
@@ -150,7 +137,7 @@ class AppTypography {
   );
 
   static const monoSmall = TextStyle(
-    fontFamily: 'monospace',
+    fontFeatures: [FontFeature.tabularFigures()],
     fontSize: 11,
     fontWeight: FontWeight.w600,
     height: 1.2,
@@ -161,7 +148,6 @@ class AppTypography {
   // OVERLINE - Small caps, section markers
   // ═════════════════════════════════════════════════════════
   static const overline = TextStyle(
-    fontFamily: _fontFamily,
     fontSize: 11,
     fontWeight: FontWeight.w700,
     height: 1.3,
@@ -189,7 +175,10 @@ class AppTypography {
 
   static FontWeight _bumpWeight(FontWeight? weight) {
     final index = FontWeight.values.indexOf(weight ?? FontWeight.normal);
-    return FontWeight.values[(index + 1).clamp(0, FontWeight.values.length - 1)];
+    return FontWeight.values[(index + 1).clamp(
+      0,
+      FontWeight.values.length - 1,
+    )];
   }
 
   // ═════════════════════════════════════════════════════════
@@ -265,12 +254,20 @@ class AppTypography {
       _resolve(overline, context);
 
   // Vibrant variants for translucent surfaces
-  static TextStyle vibrantDisplayLarge(BuildContext context) =>
-      vibrant(displayLargeResolved(context), isDark: Theme.of(context).brightness == Brightness.dark);
-  static TextStyle vibrantBodyMedium(BuildContext context) =>
-      vibrant(bodyMediumResolved(context), isDark: Theme.of(context).brightness == Brightness.dark);
-  static TextStyle vibrantLabelMedium(BuildContext context) =>
-      vibrant(labelMediumResolved(context), isDark: Theme.of(context).brightness == Brightness.dark);
-  static TextStyle vibrantMonoMedium(BuildContext context) =>
-      vibrant(monoMediumResolved(context), isDark: Theme.of(context).brightness == Brightness.dark);
+  static TextStyle vibrantDisplayLarge(BuildContext context) => vibrant(
+    displayLargeResolved(context),
+    isDark: Theme.of(context).brightness == Brightness.dark,
+  );
+  static TextStyle vibrantBodyMedium(BuildContext context) => vibrant(
+    bodyMediumResolved(context),
+    isDark: Theme.of(context).brightness == Brightness.dark,
+  );
+  static TextStyle vibrantLabelMedium(BuildContext context) => vibrant(
+    labelMediumResolved(context),
+    isDark: Theme.of(context).brightness == Brightness.dark,
+  );
+  static TextStyle vibrantMonoMedium(BuildContext context) => vibrant(
+    monoMediumResolved(context),
+    isDark: Theme.of(context).brightness == Brightness.dark,
+  );
 }

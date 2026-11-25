@@ -1,5 +1,4 @@
 import 'package:car_tracker/core/orientation/map_orientation.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final DateTime t0 = DateTime.utc(2026, 8, 14, 10, 0, 0);
@@ -430,18 +429,17 @@ void main() {
     });
   });
 
-  group('the travel mode moves the bearing gate', () {
-    test('a car is the default, and unchanged', () {
+  group('the tracking setting moves the bearing gate', () {
+    test('defaults to the original threshold', () {
       final controller = build().controller;
 
-      expect(controller.travelMode, TravelMode.car);
       expect(
         controller.activeMinimumBearingSpeed,
         MapOrientationController.minimumBearingSpeed,
       );
     });
 
-    test('a walking pace course is ignored in a car', () {
+    test('a slow course is ignored at the default threshold', () {
       final controller = build().controller;
 
       // 1.2 m/s is 4.3 km/h. In a car that is noise from a standstill.
@@ -450,16 +448,16 @@ void main() {
       expect(controller.movementBearing, isNull);
     });
 
-    test('and believed on foot, which the car gate would have blocked', () {
-      final controller = build().controller..setTravelMode(TravelMode.walking);
+    test('a lower threshold accepts a slow course', () {
+      final controller = build().controller..setMinimumBearingSpeed(0.7);
 
       controller.updateMovement(bearingDegrees: 90, speed: 1.2, at: t0);
 
       expect(controller.movementBearing, isNotNull);
     });
 
-    test('a train is more conservative than a car, not less', () {
-      final controller = build().controller..setTravelMode(TravelMode.train);
+    test('a higher threshold rejects a crawling course', () {
+      final controller = build().controller..setMinimumBearingSpeed(3);
 
       // A course at crawling pace out of a station is not a direction.
       controller.updateMovement(bearingDegrees: 90, speed: 2.5, at: t0);
@@ -469,39 +467,42 @@ void main() {
       expect(controller.movementBearing, isNotNull);
     });
 
-    test('changing mode keeps the bearing already established', () {
+    test('changing the threshold keeps the bearing already established', () {
       final controller = build().controller;
       settleBearing(controller, 90);
 
-      controller.setTravelMode(TravelMode.walking);
+      controller.setMinimumBearingSpeed(0.7);
 
       // The vehicle did not turn because the user tapped a segment.
       expect(controller.movementBearing, closeTo(90, 1));
     });
 
-    test('changing mode does not disturb following or the compass', () {
-      final controller = build().controller;
-      controller.updateCompass(45);
-      controller.stopFollowing();
+    test(
+      'changing the threshold does not disturb following or the compass',
+      () {
+        final controller = build().controller;
+        controller.updateCompass(45);
+        controller.stopFollowing();
 
-      controller.setTravelMode(TravelMode.cycling);
+        controller.setMinimumBearingSpeed(1.5);
 
-      expect(controller.isFollowing, isFalse);
-      expect(controller.compassHeading, closeTo(45, 0.5));
-      expect(controller.mapRotation, isNull);
+        expect(controller.isFollowing, isFalse);
+        expect(controller.compassHeading, closeTo(45, 0.5));
+        expect(controller.mapRotation, isNull);
 
-      controller.recenter();
-      expect(controller.isFollowing, isTrue);
-      expect(controller.source, OrientationSource.compass);
-    });
+        controller.recenter();
+        expect(controller.isFollowing, isTrue);
+        expect(controller.source, OrientationSource.compass);
+      },
+    );
 
-    test('setting the same mode twice notifies once', () {
+    test('setting the same threshold twice notifies once', () {
       final controller = build().controller;
       var notifications = 0;
       controller.addListener(() => notifications++);
 
-      controller.setTravelMode(TravelMode.train);
-      controller.setTravelMode(TravelMode.train);
+      controller.setMinimumBearingSpeed(3);
+      controller.setMinimumBearingSpeed(3);
 
       expect(notifications, 1);
     });

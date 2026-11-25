@@ -81,6 +81,7 @@ class _ModeSegment extends StatelessWidget {
       selected: isSelected,
       inMutuallyExclusiveGroup: true,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         color: Colors.transparent,
@@ -88,7 +89,7 @@ class _ModeSegment extends StatelessWidget {
           borderRadius: AppRadii.xsBR,
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 34, minWidth: 92),
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 92),
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
             decoration: BoxDecoration(

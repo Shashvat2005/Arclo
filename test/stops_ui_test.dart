@@ -48,10 +48,7 @@ Future<void> pump(
       ),
       home: Scaffold(
         body: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: child,
-          ),
+          child: Padding(padding: const EdgeInsets.all(16), child: child),
         ),
       ),
     ),
@@ -61,10 +58,7 @@ Future<void> pump(
 void main() {
   group('stop rows', () {
     testWidgets('show the position, duration and window', (tester) async {
-      await pump(
-        tester,
-        StopRow(index: 3, stop: stop(), onTap: () {}),
-      );
+      await pump(tester, StopRow(index: 3, stop: stop(), onTap: () {}));
 
       expect(find.text('3'), findsOneWidget);
       expect(find.text('12m 00s'), findsOneWidget);
@@ -85,10 +79,7 @@ void main() {
 
     testWidgets('are tappable', (tester) async {
       var taps = 0;
-      await pump(
-        tester,
-        StopRow(index: 1, stop: stop(), onTap: () => taps++),
-      );
+      await pump(tester, StopRow(index: 1, stop: stop(), onTap: () => taps++));
 
       await tester.tap(find.byType(StopRow));
       await tester.pumpAndSettle();
@@ -241,12 +232,13 @@ void main() {
       // which is what a widget test gets.
       expect(find.text('Automatic Stops'), findsOneWidget);
       expect(
-        find.text(
-          'Stationary periods longer than this are recorded as stops.',
-        ),
+        find.text('Stationary periods longer than this are recorded as stops.'),
         findsOneWidget,
       );
-      expect(find.byType(Slider), findsOneWidget);
+      expect(
+        find.byKey(TrackingSection.stopThresholdSliderKey),
+        findsOneWidget,
+      );
       expect(find.text('2 min'), findsOneWidget);
     });
 
@@ -262,7 +254,9 @@ void main() {
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      final slider = tester.widget<Slider>(find.byType(Slider));
+      final slider = tester.widget<Slider>(
+        find.byKey(TrackingSection.stopThresholdSliderKey),
+      );
       final options = TrackingSettingsService.options;
 
       expect(slider.min, 0);
@@ -282,9 +276,8 @@ void main() {
     ) async {
       final settings = TrackingSettingsService.instance;
       addTearDown(
-        () => settings.saveStopThreshold(
-          StopDetector.defaultMinimumStopDuration,
-        ),
+        () =>
+            settings.saveStopThreshold(StopDetector.defaultMinimumStopDuration),
       );
 
       await pump(tester, const TrackingSection());
@@ -292,7 +285,10 @@ void main() {
 
       expect(find.text('2 min'), findsOneWidget);
 
-      await tester.drag(find.byType(Slider), const Offset(400, 0));
+      await tester.drag(
+        find.byKey(TrackingSection.stopThresholdSliderKey),
+        const Offset(400, 0),
+      );
       await tester.pumpAndSettle();
 
       // Dragged right, so the threshold went up, and the row now shows it.
@@ -301,10 +297,7 @@ void main() {
       expect(chosen, lessThanOrEqualTo(StopDetector.maximumConfigurable));
       expect(find.text('2 min'), findsNothing);
       // Once at the value, and possibly again as the upper bound label.
-      expect(
-        find.text(TrackingSettingsService.describe(chosen)),
-        findsWidgets,
-      );
+      expect(find.text(TrackingSettingsService.describe(chosen)), findsWidgets);
     });
 
     testWidgets('dragging to the far end selects an hour, not beyond', (
@@ -312,15 +305,17 @@ void main() {
     ) async {
       final settings = TrackingSettingsService.instance;
       addTearDown(
-        () => settings.saveStopThreshold(
-          StopDetector.defaultMinimumStopDuration,
-        ),
+        () =>
+            settings.saveStopThreshold(StopDetector.defaultMinimumStopDuration),
       );
 
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      await tester.drag(find.byType(Slider), const Offset(5000, 0));
+      await tester.drag(
+        find.byKey(TrackingSection.stopThresholdSliderKey),
+        const Offset(5000, 0),
+      );
       await tester.pumpAndSettle();
 
       expect(settings.cachedStopThreshold, const Duration(hours: 1));
@@ -332,15 +327,17 @@ void main() {
     ) async {
       final settings = TrackingSettingsService.instance;
       addTearDown(
-        () => settings.saveStopThreshold(
-          StopDetector.defaultMinimumStopDuration,
-        ),
+        () =>
+            settings.saveStopThreshold(StopDetector.defaultMinimumStopDuration),
       );
 
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      await tester.drag(find.byType(Slider), const Offset(-5000, 0));
+      await tester.drag(
+        find.byKey(TrackingSection.stopThresholdSliderKey),
+        const Offset(-5000, 0),
+      );
       await tester.pumpAndSettle();
 
       expect(settings.cachedStopThreshold, const Duration(seconds: 30));
@@ -351,7 +348,9 @@ void main() {
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      final slider = tester.widget<Slider>(find.byType(Slider));
+      final slider = tester.widget<Slider>(
+        find.byKey(TrackingSection.stopThresholdSliderKey),
+      );
 
       expect(
         slider.semanticFormatterCallback!(slider.value),
@@ -375,52 +374,80 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.byType(Slider), findsOneWidget);
+        expect(
+          find.byKey(TrackingSection.stopThresholdSliderKey),
+          findsOneWidget,
+        );
         // The value stays readable, not clipped away.
         expect(find.text('2 min'), findsOneWidget);
       });
     }
 
-    test('the steps run from 30 seconds to an hour and include the default', () {
-      final options = TrackingSettingsService.options;
+    test(
+      'the steps run from 30 seconds to an hour and include the default',
+      () {
+        final options = TrackingSettingsService.options;
 
-      expect(options.first, StopDetector.minimumConfigurable);
-      expect(options.last, StopDetector.maximumConfigurable);
-      expect(options.first, const Duration(seconds: 30));
-      expect(options.last, const Duration(hours: 1));
-      expect(options, contains(StopDetector.defaultMinimumStopDuration));
+        expect(options.first, StopDetector.minimumConfigurable);
+        expect(options.last, StopDetector.maximumConfigurable);
+        expect(options.first, const Duration(seconds: 30));
+        expect(options.last, const Duration(hours: 1));
+        expect(options, contains(StopDetector.defaultMinimumStopDuration));
 
-      // Strictly increasing, so a slider index maps to one duration.
-      for (var i = 1; i < options.length; i++) {
-        expect(options[i], greaterThan(options[i - 1]));
-      }
-    });
+        // Strictly increasing, so a slider index maps to one duration.
+        for (var i = 1; i < options.length; i++) {
+          expect(options[i], greaterThan(options[i - 1]));
+        }
+      },
+    );
 
-    test('granularity is fine where it matters and coarse where it does not', () {
-      Duration gapAfter(Duration value) {
-        final index = TrackingSettingsService.options.indexOf(value);
-        return TrackingSettingsService.options[index + 1] - value;
-      }
+    test(
+      'granularity is fine where it matters and coarse where it does not',
+      () {
+        Duration gapAfter(Duration value) {
+          final index = TrackingSettingsService.options.indexOf(value);
+          return TrackingSettingsService.options[index + 1] - value;
+        }
 
-      expect(gapAfter(const Duration(seconds: 30)), const Duration(seconds: 30));
-      expect(gapAfter(const Duration(minutes: 6)), const Duration(minutes: 1));
-      expect(gapAfter(const Duration(minutes: 20)), const Duration(minutes: 5));
-    });
+        expect(
+          gapAfter(const Duration(seconds: 30)),
+          const Duration(seconds: 30),
+        );
+        expect(
+          gapAfter(const Duration(minutes: 6)),
+          const Duration(minutes: 1),
+        );
+        expect(
+          gapAfter(const Duration(minutes: 20)),
+          const Duration(minutes: 5),
+        );
+      },
+    );
 
     test('a stored value off the steps snaps to the nearest one', () {
       final options = TrackingSettingsService.options;
 
-      expect(options[TrackingSettingsService.indexOf(const Duration(seconds: 44))],
-          const Duration(seconds: 30));
-      expect(options[TrackingSettingsService.indexOf(const Duration(seconds: 46))],
-          const Duration(minutes: 1));
-      expect(options[TrackingSettingsService.indexOf(const Duration(minutes: 7))],
-          const Duration(minutes: 7));
+      expect(
+        options[TrackingSettingsService.indexOf(const Duration(seconds: 44))],
+        const Duration(seconds: 30),
+      );
+      expect(
+        options[TrackingSettingsService.indexOf(const Duration(seconds: 46))],
+        const Duration(minutes: 1),
+      );
+      expect(
+        options[TrackingSettingsService.indexOf(const Duration(minutes: 7))],
+        const Duration(minutes: 7),
+      );
       // Out of range values clamp first, so an index is always valid.
-      expect(options[TrackingSettingsService.indexOf(Duration.zero)],
-          const Duration(seconds: 30));
-      expect(options[TrackingSettingsService.indexOf(const Duration(hours: 9))],
-          const Duration(hours: 1));
+      expect(
+        options[TrackingSettingsService.indexOf(Duration.zero)],
+        const Duration(seconds: 30),
+      );
+      expect(
+        options[TrackingSettingsService.indexOf(const Duration(hours: 9))],
+        const Duration(hours: 1),
+      );
     });
 
     test('a threshold outside the range is clamped, never zero', () {

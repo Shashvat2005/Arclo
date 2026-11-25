@@ -8,7 +8,6 @@ import 'package:car_tracker/core/navigation/route_models.dart';
 import 'package:car_tracker/core/navigation/route_preferences.dart';
 import 'package:car_tracker/core/navigation/route_progress_matcher.dart';
 import 'package:car_tracker/core/navigation/routing_provider.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/navigation_metadata.dart';
 import 'package:flutter/foundation.dart';
@@ -62,16 +61,9 @@ class NavigationController extends ChangeNotifier {
   LatLng? _location;
   double _speed = 0;
 
-  TravelMode _travelMode = TravelMode.defaultMode;
-
   NavigationPhase get phase => _session.phase;
   RouteAlternative? get route => _session.route;
   RouteProgress? get progress => _session.progress;
-
-  /// The travel mode routes are planned for.
-  ///
-  /// Set by Home from the user's current mode. Navigation does not own it.
-  void setTravelMode(TravelMode mode) => _travelMode = mode;
 
   /// Opens the destination search.
   void beginSearch() {
@@ -129,15 +121,6 @@ class NavigationController extends ChangeNotifier {
 
     final provider = _routingProvider();
 
-    if (!provider.capabilities.supportsTravelMode(_travelMode)) {
-      // Named rather than silently routed as something else: a train journey
-      // planned along roads is a confident, detailed, entirely wrong answer.
-      _fail(
-        RoutingFailure(RoutingProblem.travelModeUnsupported, _travelMode.label),
-      );
-      return;
-    }
-
     final generation = ++_calculation;
 
     _update(
@@ -149,7 +132,6 @@ class NavigationController extends ChangeNotifier {
         RouteRequest(
           origin: from,
           destination: destination.coordinate,
-          travelMode: _travelMode,
           preferences: provider.capabilities.clamp(_preferences),
           alternatives: provider.capabilities.supportsAlternatives,
           destinationName: destination.title,
@@ -273,7 +255,6 @@ class NavigationController extends ChangeNotifier {
         RouteRequest(
           origin: from,
           destination: destination.coordinate,
-          travelMode: _travelMode,
           preferences: provider.capabilities.clamp(_preferences),
           destinationName: destination.title,
         ),

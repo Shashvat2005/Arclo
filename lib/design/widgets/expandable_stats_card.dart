@@ -1,25 +1,14 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
-import 'package:car_tracker/core/map/map_provider.dart' show MapSurface;
 import 'package:car_tracker/design/map_contrast.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
+import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:flutter/material.dart';
 
-/// Glass card that reveals extra detail when tapped.
-///
-/// Extracted from the Home stats card so the same interaction and chrome can
-/// be reused for completed trips. It owns only the shell — surface, tap
-/// handling, reveal animation and chevron. Callers supply the content, which
-/// keeps each screen's metrics its own concern.
-///
-/// Over a map it takes its surface and content colours from what the map is
-/// drawing — a pale glass card is unreadable over satellite imagery, and its
-/// dark twin disappears into a night map. Away from a map, [isDark] and the
-/// original treatment still apply.
-///
-/// Deliberately not a sheet: no drag gesture and no handle.
+/// A touch and keyboard expandable measurement panel for the map and details.
 class ExpandableStatsCard extends StatefulWidget {
   const ExpandableStatsCard({
     super.key,
@@ -27,6 +16,7 @@ class ExpandableStatsCard extends StatefulWidget {
     required this.compact,
     required this.expanded,
     this.semanticLabel = 'Trip details',
+    this.footer,
   });
 
   final bool isDark;
@@ -38,6 +28,7 @@ class ExpandableStatsCard extends StatefulWidget {
   final Widget expanded;
 
   final String semanticLabel;
+  final Widget? footer;
 
   @override
   State<ExpandableStatsCard> createState() => _ExpandableStatsCardState();
@@ -86,80 +77,40 @@ class _ExpandableStatsCardState extends State<ExpandableStatsCard>
     // Critically damped, so the card settles without overshooting. Starting
     // from the current value keeps a mid-flight tap interruptible.
     _controller.animateWith(
-      AppMotion.standard.simulation(from: _controller.value, to: target),
+      AppMotion.standard.simulation(
+        from: _controller.value,
+        to: target,
+        velocity: _controller.velocity,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = widget.isDark;
+    final colors = AppColors.of(context);
     final palette = MapControlPalette.maybeOf(context);
+    final border = palette?.border ?? colors.borderStrong;
+    final shape = RoundedRectangleBorder(
+      side: BorderSide(color: border),
+      borderRadius: AppRadii.lgBR,
+    );
 
-    // Over imagery the glass has to actually carry the contrast, so the
-    // decorative gradient and the white rim come off: a translucent wash over
-    // a photograph is exactly the case where the numbers vanish. The card
-    // keeps its size, radius, blur and layout either way.
-    final overImagery = palette?.isOverImagery ?? false;
-
-    final glassBase = palette != null
-        ? palette.background
-        : isDark
-        ? const Color(0xFF172033).withValues(alpha: 0.52)
-        : const Color(0xFFEAF4FF).withValues(alpha: 0.22);
-
-    final onMapDark = palette != null && palette.surface != MapSurface.light;
-
-    return Semantics(
-      button: true,
-      label: widget.semanticLabel,
-      hint: _expanded ? 'Collapse details' : 'Expand details',
-      child: GestureDetector(
-        onTap: _toggleExpanded,
-        behavior: HitTestBehavior.opaque,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadii.xl),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-            child: Container(
-              decoration: BoxDecoration(
-                color: glassBase,
-                gradient: overImagery
-                    ? null
-                    : LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: onMapDark || (palette == null && isDark)
-                            ? [
-                                Colors.white.withValues(alpha: 0.18),
-                                const Color(0xFF101827).withValues(alpha: 0.42),
-                              ]
-                            : [
-                                Colors.white.withValues(alpha: 0.60),
-                                const Color(0xFFBDD7F4).withValues(alpha: 0.18),
-                              ],
-                      ),
-                borderRadius: BorderRadius.circular(AppRadii.xl),
-                border: Border.all(
-                  color: palette != null
-                      ? palette.border
-                      : Colors.white.withValues(alpha: isDark ? 0.22 : 0.72),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color:
-                        palette?.shadow ??
-                        const Color(0xFF1E3A5F).withValues(alpha: 0.20),
-                    blurRadius: 28,
-                    offset: const Offset(0, 14),
-                  ),
-                  if (!overImagery)
-                    BoxShadow(
-                      color: Colors.white.withValues(alpha: 0.24),
-                      blurRadius: 1,
-                      offset: const Offset(0, -1),
-                    ),
-                ],
-              ),
+    return Material(
+      color: palette?.background ?? colors.surfaceBase,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            button: true,
+            expanded: _expanded,
+            label: widget.semanticLabel,
+            hint: _expanded ? 'Collapse details' : 'Expand details',
+            onTap: _toggleExpanded,
+            child: InkWell(
+              onTap: _toggleExpanded,
+              excludeFromSemantics: true,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -172,7 +123,13 @@ class _ExpandableStatsCardState extends State<ExpandableStatsCard>
                         child: Align(
                           alignment: Alignment.topCenter,
                           heightFactor: reveal,
-                          child: Opacity(opacity: reveal, child: child),
+                          child: Opacity(
+                            opacity: reveal,
+                            child: ExcludeSemantics(
+                              excluding: !_expanded,
+                              child: child,
+                            ),
+                          ),
                         ),
                       );
                     },
@@ -180,14 +137,21 @@ class _ExpandableStatsCardState extends State<ExpandableStatsCard>
                   ),
                   _ExpandIndicator(
                     animation: _controller,
-                    isDark: isDark,
+                    isDark: widget.isDark,
                     palette: palette,
                   ),
                 ],
               ),
             ),
           ),
-        ),
+          if (widget.footer case final footer?) ...[
+            Divider(height: 1, thickness: 1, color: border),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              child: footer,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -237,7 +201,6 @@ class StatsCardItem extends StatelessWidget {
     required this.isDark,
     required this.icon,
     this.isStatus = false,
-    this.statusColor = Colors.green,
     this.isSecondary = false,
   });
 
@@ -248,7 +211,6 @@ class StatsCardItem extends StatelessWidget {
 
   /// Renders the value beside a coloured dot, for live state readouts.
   final bool isStatus;
-  final Color statusColor;
 
   /// Slightly lighter value weight, used in the expanded section.
   final bool isSecondary;
@@ -256,74 +218,33 @@ class StatsCardItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = MapControlPalette.maybeOf(context);
-
-    final valueColor = isStatus
-        ? statusColor
-        : palette?.foreground ??
-              (isDark ? Colors.white : const Color(0xFF1E293B));
-
-    // The label is the first thing to disappear over a busy map: it is the
-    // smallest text on the card and the lowest contrast on it.
-    final labelColor = palette?.foregroundMuted ?? const Color(0xFF64748B);
+    final colors = isDark ? AppColors.dark : AppColors.light;
+    final foreground = palette?.foreground ?? colors.textPrimary;
+    final muted = palette?.foregroundMuted ?? colors.textSecondary;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: labelColor.withValues(alpha: 0.7)),
-        const SizedBox(height: 4),
+        ExcludeSemantics(child: Icon(icon, size: 16, color: muted)),
+        const SizedBox(height: AppSpacing.xs),
         Text(
           label,
           textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 9,
-            fontWeight: FontWeight.w500,
-            color: labelColor,
-            letterSpacing: 0.2,
-          ),
+          style: AppTypography.labelSmall.copyWith(color: muted),
         ),
-        const SizedBox(height: 2),
-        if (isStatus)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 5,
-                height: 5,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: statusColor,
-                ),
-              ),
-              const SizedBox(width: 3),
-              Flexible(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: valueColor,
-                  ),
-                ),
-              ),
-            ],
-          )
-        else
-          Text(
+        const SizedBox(height: AppSpacing.xs),
+        Semantics(
+          liveRegion: isStatus,
+          child: Text(
             value,
             textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: isSecondary ? FontWeight.w600 : FontWeight.w700,
-              color: valueColor,
-            ),
+            style:
+                (isSecondary
+                        ? AppTypography.labelMedium
+                        : AppTypography.monoSmall)
+                    .copyWith(color: foreground),
           ),
+        ),
       ],
     );
   }

@@ -106,6 +106,7 @@ class LocationPoint {
     double? verticalAccuracy,
     double? speedAccuracy,
     DateTime? timestamp,
+    int? isFiltered,
   }) {
     return LocationPoint(
       id: id ?? this.id,
@@ -119,9 +120,30 @@ class LocationPoint {
       verticalAccuracy: verticalAccuracy ?? this.verticalAccuracy,
       speedAccuracy: speedAccuracy ?? this.speedAccuracy,
       timestamp: timestamp ?? this.timestamp,
-      isFiltered: isFiltered,
+      isFiltered: isFiltered ?? this.isFiltered,
     );
   }
 
+  /// Whether this fix joined the drawn route.
+  ///
+  /// Every usable fix is stored now, so this is what separates the route from
+  /// the full record of what the sensor reported. Distance, duration and speed
+  /// are measured from route points only — the rejected ones are largely the
+  /// noise and drift the filter exists to keep out of a measurement.
+  bool get isOnRoute => isFiltered == 0;
+
   LatLng get latLng => LatLng(latitude, longitude);
+}
+
+/// Splitting a stored trip into the route and everything else.
+extension RoutePointSelection on List<LocationPoint> {
+  /// The fixes the filter accepted — the drawn route, and the only points
+  /// anything numeric should be computed from.
+  List<LocationPoint> get onRoute =>
+      where((point) => point.isOnRoute).toList(growable: false);
+
+  /// The fixes the filter rejected. Kept so the user can see what the sensor
+  /// actually reported, never used for measurement.
+  List<LocationPoint> get offRoute =>
+      where((point) => !point.isOnRoute).toList(growable: false);
 }

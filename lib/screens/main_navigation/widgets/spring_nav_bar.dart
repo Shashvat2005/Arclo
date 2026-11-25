@@ -1,10 +1,12 @@
+import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/enums/navigation_page.dart';
-import 'package:car_tracker/screens/main_navigation/widgets/spring_nav_item.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-/// A navigation bar that floats above content with proper clearance for home indicator and content.
+/// Uses the native-style destination control for each platform while the shell
+/// owns the existing swipe and tab transitions.
 class SpringNavBar extends StatelessWidget {
   const SpringNavBar({
     super.key,
@@ -15,85 +17,118 @@ class SpringNavBar extends StatelessWidget {
   final NavigationPage currentPage;
   final ValueChanged<NavigationPage> onTap;
 
-  static const List<NavigationPage> _pageOrder = [
-    NavigationPage.home,
-    NavigationPage.compass,
-    NavigationPage.trips,
-    NavigationPage.settings,
+  static const _destinations = [
+    (
+      NavigationPage.home,
+      'Home',
+      Icons.map_outlined,
+      Icons.map,
+      CupertinoIcons.map,
+    ),
+    (
+      NavigationPage.compass,
+      'Compass',
+      Icons.explore_outlined,
+      Icons.explore,
+      CupertinoIcons.compass,
+    ),
+    (
+      NavigationPage.trips,
+      'Trips',
+      Icons.route_outlined,
+      Icons.route,
+      CupertinoIcons.list_bullet,
+    ),
+    (
+      NavigationPage.settings,
+      'Settings',
+      Icons.settings_outlined,
+      Icons.settings,
+      CupertinoIcons.settings,
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
-    final systemBottomInset = MediaQuery.of(context).padding.bottom;
+    final colors = AppColors.of(context);
+    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
+    final selected = _destinations.indexWhere(
+      (entry) => entry.$1 == currentPage,
+    );
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    void select(int index) => onTap(_destinations[index].$1);
 
-    // Nav bar floats above the system bottom inset with a small gap.
-    // The nav bar's visual surface is positioned at: systemBottomInset + navBarBottomInset
-    // The system inset is applied as POSITIONING (bottom margin), NOT as internal padding.
-    // This keeps the nav bar's visual surface at a fixed 72px height.
+    if (!isIOS) {
+      return Positioned(
+        bottom: 0,
+        left: 0,
+        right: 0,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.borderStrong)),
+          ),
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: NavigationBar(
+              height: AppSpacing.navBarHeight,
+              animationDuration: reduceMotion ? Duration.zero : null,
+              backgroundColor: colors.surfaceBase,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: colors.brandSoft,
+              selectedIndex: selected,
+              onDestinationSelected: select,
+              destinations: [
+                for (final (_, label, icon, activeIcon, _) in _destinations)
+                  NavigationDestination(
+                    icon: Icon(icon, color: colors.textSecondary),
+                    selectedIcon: Icon(activeIcon, color: colors.brand),
+                    label: label,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final padding = MediaQuery.paddingOf(context);
     return Positioned(
-      bottom: systemBottomInset + AppSpacing.navBarBottomInset,
-      left: AppSpacing.navBarHorizontalInset,
-      right: AppSpacing.navBarHorizontalInset,
-      child: AnimatedContainer(
-        duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        height: AppSpacing.navBarHeight,
-        padding: EdgeInsets.symmetric(
-          horizontal: AppSpacing.navBarInternalHorizontalPadding,
-          vertical: AppSpacing.navBarInternalVerticalPadding,
-        ),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? [
-                    Colors.white.withValues(alpha: 0.12),
-                    const Color(0xFF101827).withValues(alpha: 0.45),
-                  ]
-                : [
-                    Colors.white.withValues(alpha: 0.7),
-                    const Color(0xFFBFD8F4).withValues(alpha: 0.12),
+      bottom: padding.bottom + AppSpacing.navBarBottomInset,
+      left: padding.left + AppSpacing.navBarHorizontalInset,
+      right: padding.right + AppSpacing.navBarHorizontalInset,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.borderStrong),
+              borderRadius: AppRadii.lgBR,
+            ),
+            child: ClipRRect(
+              borderRadius: AppRadii.lgBR,
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: true,
+                child: CupertinoTabBar(
+                  height: AppSpacing.navBarHeight,
+                  currentIndex: selected,
+                  onTap: select,
+                  backgroundColor: colors.surfaceBase,
+                  activeColor: colors.brand,
+                  inactiveColor: colors.textSecondary,
+                  border: const Border(),
+                  items: [
+                    for (final (_, label, _, _, icon) in _destinations)
+                      BottomNavigationBarItem(icon: Icon(icon), label: label),
                   ],
-          ),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: isDark ? 0.15 : 0.5),
-          ),
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(AppRadii.navBarTop),
-            topRight: Radius.circular(AppRadii.navBarTop),
-            bottomLeft: Radius.circular(AppRadii.navBarBottom),
-            bottomRight: Radius.circular(AppRadii.navBarBottom),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF1E3A5F).withValues(alpha: 0.2),
-              blurRadius: 28,
-              offset: const Offset(0, 10),
-            ),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        // Equal shares rather than intrinsic widths: with four destinations
-        // the labels no longer fit a narrow phone at their natural size, and
-        // an even split keeps the bar symmetrical as items are added.
-        child: Row(
-          children: _pageOrder.map((page) {
-            final isSelected = page == currentPage;
-            return Expanded(
-              child: SpringNavItem(
-                page: page,
-                isSelected: isSelected,
-                onTap: () => onTap(page),
+                ),
               ),
-            );
-          }).toList(),
+            ),
+          ),
         ),
       ),
     );

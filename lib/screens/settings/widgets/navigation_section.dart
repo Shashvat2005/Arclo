@@ -145,7 +145,8 @@ class _NavigationSectionState extends State<NavigationSection> {
             SettingsTile(
               icon: Icons.alt_route_rounded,
               title: 'Routing Provider',
-              subtitle: problem ?? 'Routes are planned by ${_settings.kind.label}',
+              subtitle:
+                  problem ?? 'Routes are planned by ${_settings.kind.label}',
               trailing: _Value(text: _settings.kind.label),
               onTap: _chooseProvider,
             ),
@@ -183,10 +184,7 @@ class _NavigationSectionState extends State<NavigationSection> {
             if (_settings.isConfigured)
               _Note(
                 text:
-                    '${_settings.kind.label} plans for '
-                    '${_describeModes(capabilities)}. '
-                    '${capabilities.supportsTransit ? '' : 'Train journeys are '
-                          'not available with this provider. '}'
+                    '${_settings.kind.label} plans driving routes. '
                     'Routing always needs a connection: an offline map is not '
                     'an offline routing graph.',
                 colour: colors.textTertiary,
@@ -203,17 +201,6 @@ class _NavigationSectionState extends State<NavigationSection> {
         );
       },
     );
-  }
-
-  String _describeModes(capabilities) {
-    final modes = capabilities.travelModes
-        .map((m) => m.label.toLowerCase())
-        .toList()
-      ..sort();
-
-    if (modes.isEmpty) return 'nothing yet';
-    if (modes.length == 1) return modes.single;
-    return '${modes.take(modes.length - 1).join(', ')} and ${modes.last}';
   }
 }
 
@@ -287,10 +274,7 @@ class _Note extends StatelessWidget {
         AppSpacing.md,
         AppSpacing.buttonCardGap,
       ),
-      child: Text(
-        text,
-        style: AppTypography.bodySmall.copyWith(color: colour),
-      ),
+      child: Text(text, style: AppTypography.bodySmall.copyWith(color: colour)),
     );
   }
 }

@@ -1,4 +1,3 @@
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/database/database_constants.dart';
 import 'package:car_tracker/database/migrations.dart';
 import 'package:car_tracker/database/tables/collections_table.dart';
@@ -115,24 +114,6 @@ void main() {
       expect(trip.maxSpeed, 30.0);
     });
 
-    test(
-      'an old trip has no recorded mode, which is not the same as car',
-      () async {
-        final vehicleId = await addVehicle(db);
-        await addLegacyTrip(db, vehicleId);
-
-        await DatabaseMigrations.run(db, 8, DatabaseConstants.databaseVersion);
-
-        final rows = await db.query(DatabaseConstants.tripsTable);
-        final trip = Trip.fromMap(rows.first);
-
-        // Null: nobody chose a mode, because there was nothing to choose.
-        expect(trip.travelMode, isNull);
-        // Presented as a drive, which is honest — the app recorded nothing else.
-        expect(trip.resolvedTravelMode, TravelMode.car);
-      },
-    );
-
     test('no existing statistic is rewritten', () async {
       // The old numbers were measured under the car profile. Recomputing them
       // under any other one would be inventing data about a drive that has
@@ -147,31 +128,6 @@ void main() {
       for (final key in before.keys) {
         expect(after[key], before[key], reason: key);
       }
-    });
-
-    test('the migrated schema stores a mode on new trips', () async {
-      final vehicleId = await addVehicle(db);
-      await DatabaseMigrations.run(db, 8, DatabaseConstants.databaseVersion);
-
-      await db.insert(
-        DatabaseConstants.tripsTable,
-        Trip(
-          name: 'Walk',
-          vehicleId: vehicleId,
-          createdAt: DateTime(2026, 8, 20),
-          startLatitude: 0,
-          startLongitude: 0,
-          travelMode: TravelMode.walking,
-        ).toMap()..remove(DatabaseConstants.tripId),
-      );
-
-      final rows = await db.query(
-        DatabaseConstants.tripsTable,
-        where: '${DatabaseConstants.tripName} = ?',
-        whereArgs: ['Walk'],
-      );
-
-      expect(Trip.fromMap(rows.first).travelMode, TravelMode.walking);
     });
   });
 
@@ -200,8 +156,6 @@ void main() {
       );
       expect(trip.name, 'Commute');
       expect(trip.totalDistance, 42000.0);
-      expect(trip.travelMode, isNull);
-      expect(trip.resolvedTravelMode, TravelMode.car);
     });
   });
 
@@ -222,53 +176,30 @@ void main() {
       );
     });
 
-    test('every mode round-trips through the database', () async {
-      final vehicleId = await addVehicle(db);
-
-      for (final mode in TravelMode.values) {
-        await db.insert(
+    test(
+      'editing a trip preserves its historical recording metadata',
+      () async {
+        final vehicleId = await addVehicle(db);
+        final id = await addLegacyTrip(db, vehicleId);
+        await db.update(
           DatabaseConstants.tripsTable,
-          Trip(
-            name: mode.name,
-            vehicleId: vehicleId,
-            createdAt: DateTime(2026, 8, 20),
-            startLatitude: 0,
-            startLongitude: 0,
-            travelMode: mode,
-          ).toMap()..remove(DatabaseConstants.tripId),
+          {DatabaseConstants.tripTravelMode: 'walking'},
+          where: 'id = ?',
+          whereArgs: [id],
         );
-
-        final rows = await db.query(
+        final original = (await db.query(DatabaseConstants.tripsTable)).single;
+        final trip = Trip.fromMap(original);
+        await db.update(
           DatabaseConstants.tripsTable,
-          where: '${DatabaseConstants.tripName} = ?',
-          whereArgs: [mode.name],
+          trip.copyWith(name: 'Renamed').toMap(),
+          where: 'id = ?',
+          whereArgs: [id],
         );
-
-        expect(Trip.fromMap(rows.first).travelMode, mode, reason: mode.name);
-      }
-    });
-
-    test('a mode this build does not recognise reads as none', () async {
-      final vehicleId = await addVehicle(db);
-
-      await db.insert(DatabaseConstants.tripsTable, {
-        DatabaseConstants.tripName: 'Future',
-        DatabaseConstants.tripVehicleId: vehicleId,
-        DatabaseConstants.tripCreatedAt: 1000,
-        DatabaseConstants.tripStartLatitude: 0.0,
-        DatabaseConstants.tripStartLongitude: 0.0,
-        DatabaseConstants.tripTravelMode: 'hovercraft',
-      });
-
-      final rows = await db.query(
-        DatabaseConstants.tripsTable,
-        where: '${DatabaseConstants.tripName} = ?',
-        whereArgs: ['Future'],
-      );
-
-      // Reading it as car would be a guess; reading it as "not recorded" is
-      // what actually happened from this build's point of view.
-      expect(Trip.fromMap(rows.first).travelMode, isNull);
-    });
+        final saved = (await db.query(DatabaseConstants.tripsTable)).single;
+        expect(saved[DatabaseConstants.tripName], 'Renamed');
+        expect(saved[DatabaseConstants.tripTravelMode], 'walking');
+        expect(saved[DatabaseConstants.tripTotalDistance], 42000.0);
+      },
+    );
   });
 }

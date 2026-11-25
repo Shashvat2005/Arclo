@@ -12,48 +12,62 @@ class AppSpacing {
   // ═══════════════════════════════════════════════════════════════
   // BASE GRID - 4pt increments
   // ═══════════════════════════════════════════════════════════════
-  static const double xs = 4.0;     // 1×
-  static const double sm = 8.0;     // 2×
-  static const double md = 16.0;    // 4×
+  static const double xs = 4.0; // 1×
+  static const double sm = 8.0; // 2×
+  static const double md = 16.0; // 4×
   static const double mdHalf = 12.0; // 3× - for button/card gaps
-  static const double lg = 24.0;    // 6×
-  static const double xl = 32.0;    // 8×
-  static const double xxl = 48.0;   // 12×
-  static const double xxxl = 64.0;  // 16×
+  static const double lg = 24.0; // 6×
+  static const double xl = 32.0; // 8×
+  static const double xxl = 48.0; // 12×
+  static const double xxxl = 64.0; // 16×
 
   // ════════════════════════════════════════════════════════════════
   // SEMANTIC SPACING - Named for intent
   // ═══════════════════════════════════════════════════════════════
-  static const double inline = xs;        // 4 - tight inline gaps
-  static const double tight = sm;         // 8 - related elements
+  static const double inline = xs; // 4 - tight inline gaps
+  static const double tight = sm; // 8 - related elements
   static const double buttonCardGap = mdHalf; // 12 - button/card gap
-  static const double comfortable = md;   // 16 - standard gap
-  static const double relaxed = lg;       // 24 - section separation
-  static const double section = xl;       // 32 - major sections
-  static const double screen = xl;        // 32 - screen edge padding
-  static const double screenTight = lg;   // 24 - tighter screen padding
+  static const double comfortable = md; // 16 - standard gap
+  static const double relaxed = lg; // 24 - section separation
+  static const double section = xl; // 32 - major sections
+  static const double screen = xl; // 32 - screen edge padding
+  static const double screenTight = lg; // 24 - tighter screen padding
 
   // ════════════════════════════════════════════════════════════════
   // COMPONENT PADDING
   // ═══════════════════════════════════════════════════════════════
-  static const EdgeInsets card = EdgeInsets.all(md);           // 16
-  static const EdgeInsets cardTight = EdgeInsets.all(sm);      // 8
-  static const EdgeInsets cardLoose = EdgeInsets.all(lg);      // 24
-  static const EdgeInsets button = EdgeInsets.symmetric(horizontal: 24, vertical: 16);
-  static const EdgeInsets buttonCompact = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
-  static const EdgeInsets buttonSmall = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
-  static const EdgeInsets listItem = EdgeInsets.symmetric(horizontal: md, vertical: sm);
+  static const EdgeInsets card = EdgeInsets.all(md); // 16
+  static const EdgeInsets cardTight = EdgeInsets.all(sm); // 8
+  static const EdgeInsets cardLoose = EdgeInsets.all(lg); // 24
+  static const EdgeInsets button = EdgeInsets.symmetric(
+    horizontal: 24,
+    vertical: 16,
+  );
+  static const EdgeInsets buttonCompact = EdgeInsets.symmetric(
+    horizontal: 16,
+    vertical: 12,
+  );
+  static const EdgeInsets buttonSmall = EdgeInsets.symmetric(
+    horizontal: 12,
+    vertical: 8,
+  );
+  static const EdgeInsets listItem = EdgeInsets.symmetric(
+    horizontal: md,
+    vertical: sm,
+  );
   static const EdgeInsets sheet = EdgeInsets.fromLTRB(md, lg, md, xl);
   static const EdgeInsets screenPadding = EdgeInsets.all(screen);
-  static const EdgeInsets screenPaddingHorizontal = EdgeInsets.symmetric(horizontal: screen);
+  static const EdgeInsets screenPaddingHorizontal = EdgeInsets.symmetric(
+    horizontal: screen,
+  );
 
   // ═══════════════════════════════════════════════════════════════
   // LIST / GRID SPACING
   // ═══════════════════════════════════════════════════════════════
-  static const double listItemGap = sm;        // 8 - between list items
-  static const double listSectionGap = lg;     // 24 - between sections
-  static const double gridCrossAxis = sm;      // 8
-  static const double gridMainAxis = sm;       // 8
+  static const double listItemGap = sm; // 8 - between list items
+  static const double listSectionGap = lg; // 24 - between sections
+  static const double gridCrossAxis = sm; // 8
+  static const double gridMainAxis = sm; // 8
 
   // ════════════════════════════════════════════════════════════════
   // NAVIGATION / BAR DIMENSIONS
@@ -65,7 +79,7 @@ class AppSpacing {
   static const double navBarBottomInset = 12.0;
   static const double navBarInternalHorizontalPadding = 8.0;
   static const double navBarInternalVerticalPadding = 4.0;
-  static const double floatButtonSize = 38.0;
+  static const double floatButtonSize = 48.0;
   static const double actionButtonHeight = 52.0;
   static const double topBarHeight = 56.0;
   static const double bottomSheetPeekHeight = 100.0;

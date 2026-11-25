@@ -7,7 +7,6 @@ import 'package:car_tracker/core/navigation/routing_capabilities.dart';
 import 'package:car_tracker/core/navigation/routing_provider.dart';
 import 'package:car_tracker/core/navigation/trip_type.dart';
 import 'package:car_tracker/core/orientation/map_orientation.dart';
-import 'package:car_tracker/core/travel/travel_mode.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/stop_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
@@ -34,11 +33,8 @@ class BreakableRouting implements RoutingProvider {
   int calls = 0;
 
   @override
-  RoutingCapabilities get capabilities => const RoutingCapabilities(
-    travelModes: {TravelMode.walking, TravelMode.cycling, TravelMode.car},
-    priorities: {},
-    avoidances: {},
-  );
+  RoutingCapabilities get capabilities =>
+      const RoutingCapabilities(priorities: {}, avoidances: {});
 
   @override
   String get name => 'Breakable';
@@ -325,11 +321,7 @@ void main() {
       final orientation = MapOrientationController()
         ..setUseMode(MapUseMode.navigation)
         ..setTracking(true)
-        ..updateMovement(
-          bearingDegrees: 90,
-          speed: 15,
-          at: DateTime.now(),
-        );
+        ..updateMovement(bearingDegrees: 90, speed: 15, at: DateTime.now());
 
       orientation.stopFollowing();
       expect(orientation.source, OrientationSource.manual);
@@ -391,18 +383,14 @@ void main() {
 
       // Every way routing can fail, one after another, while driving.
       final breakages = <String, void Function()>{
-        'the server is unreachable': () =>
-            routing.failure = const RoutingFailure(
-              RoutingProblem.serverUnavailable,
-            ),
+        'the server is unreachable': () => routing.failure =
+            const RoutingFailure(RoutingProblem.serverUnavailable),
         'it is rate limiting us': () =>
             routing.failure = const RoutingFailure(RoutingProblem.rateLimited),
         'there is no connection at all': () =>
             routing.failure = const RoutingFailure(RoutingProblem.offline),
-        'it answers with nonsense': () =>
-            routing.failure = const RoutingFailure(
-              RoutingProblem.malformedResponse,
-            ),
+        'it answers with nonsense': () => routing.failure =
+            const RoutingFailure(RoutingProblem.malformedResponse),
       };
 
       var second = 12;
