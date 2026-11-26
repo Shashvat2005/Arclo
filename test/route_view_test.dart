@@ -1,5 +1,6 @@
 import 'dart:ui' show SemanticsAction;
 
+import 'package:car_tracker/core/location/accuracy_mode.dart';
 import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
@@ -13,6 +14,7 @@ import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart' show ActivityType;
 
 import 'support/test_database.dart';
 
@@ -231,6 +233,48 @@ void main() {
         expect(lenient, greaterThan(strict));
       },
     );
+  });
+
+  test('tracking presets persist movement settings together', () async {
+    final settings = TrackingSettingsService.instance;
+    final originalAccuracy = settings.cachedAccuracyMode;
+    final originalThreshold = settings.cachedStopThreshold;
+    final originalMaxAccuracy = settings.cachedFilterSettings.maxAccuracy;
+    addTearDown(() async {
+      await settings.applyPreset(TrackingPreset.car);
+      await settings.saveAccuracyMode(originalAccuracy);
+      await settings.saveStopThreshold(originalThreshold);
+      await settings.saveFilterSettings(maxAccuracy: originalMaxAccuracy);
+    });
+
+    const stopThreshold = Duration(minutes: 4);
+    await settings.saveAccuracyMode(LocationAccuracyMode.balanced);
+    await settings.saveStopThreshold(stopThreshold);
+    await settings.saveFilterSettings(maxAccuracy: 42);
+    await settings.applyPreset(TrackingPreset.walk);
+
+    final walk = await settings.loadFilterSettings();
+    expect(settings.cachedPreset, TrackingPreset.walk);
+    expect(walk.minMovementDistance, 3);
+    expect(walk.maxSpeed, 8);
+    expect(walk.impliedSpeedSlack, 1.5);
+    expect(settings.cachedTuning(TrackingParameter.stationarySpeed), 0.3);
+    expect(settings.cachedTuning(TrackingParameter.movingSpeed), 0.8);
+    expect(settings.cachedTuning(TrackingParameter.stopDrift), 10);
+    expect(settings.cachedTuning(TrackingParameter.courseSpeed), 0.7);
+    expect(settings.cachedActivityType, ActivityType.fitness);
+
+    await settings.saveTuning(TrackingParameter.courseSpeed, 1);
+    expect(settings.cachedPreset, isNull);
+
+    await settings.applyPreset(TrackingPreset.car);
+    final car = await settings.loadFilterSettings();
+    expect(settings.cachedPreset, TrackingPreset.car);
+    expect(car.minMovementDistance, 5);
+    expect(car.maxSpeed, 70);
+    expect(car.maxAccuracy, 42);
+    expect(await settings.loadAccuracyMode(), LocationAccuracyMode.balanced);
+    expect(await settings.loadStopThreshold(), stopThreshold);
   });
 
   group('choosing which route to look at', () {

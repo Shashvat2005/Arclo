@@ -1,7 +1,8 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import '../tokens/blur.dart' show AppBlur, MaterialWeight;
+import '../tokens/blur.dart' show AppBlur;
+import '../tokens/colors.dart';
 import '../tokens/radii.dart';
 
 /// Predefined material weights for translucent surfaces.
@@ -57,67 +58,57 @@ class TranslucentSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final reduceTransparency = _reduceTransparency(context);
+    final solid = AppBlur.reduceTransparencyOf(context);
+    final radius = borderRadius ?? AppRadii.sheetBR;
+    final weight = switch (material) {
+      TranslucentMaterial.thin => AppBlur.thinWeight,
+      TranslucentMaterial.regular => AppBlur.regularWeight,
+      TranslucentMaterial.thick => AppBlur.thickWeight,
+    };
+    final wash = isDark ? Colors.white : Colors.black;
+    final highlight = showInnerHighlight && !solid;
 
-    final (surfaceColor, borderColor, blurSigma, resolvedShadows) =
-        _resolveAppearance(context, isDark, reduceTransparency);
-
-    return ClipRRect(
-      borderRadius: borderRadius ?? AppRadii.sheetBR,
-      clipBehavior: clipBehavior,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: surfaceColor,
-            borderRadius: borderRadius ?? AppRadii.sheetBR,
-            border: showBorder ? Border.all(color: borderColor, width: 1) : null,
-            boxShadow: shadows ?? resolvedShadows,
-          ),
-          child: Padding(
-            padding: padding ?? EdgeInsets.zero,
-            child: showInnerHighlight
-                ? _InnerHighlight(child: child)
-                : child,
-          ),
-        ),
+    final surface = DecoratedBox(
+      decoration: BoxDecoration(
+        color: solid
+            ? colors.surfaceOverlay
+            : wash.withValues(alpha: weight.surfaceAlpha),
+        borderRadius: radius,
+        border: showBorder
+            ? Border.all(
+                color: solid
+                    ? colors.borderStrong
+                    : wash.withValues(alpha: weight.borderAlpha),
+              )
+            : null,
+      ),
+      child: Padding(
+        padding: padding ?? EdgeInsets.zero,
+        child: highlight ? _InnerHighlight(child: child) : child,
       ),
     );
-  }
 
-  (Color, Color, double, List<BoxShadow>) _resolveAppearance(
-    BuildContext context,
-    bool isDark,
-    bool reduceTransparency,
-  ) {
-    MaterialWeight weight;
-    switch (material) {
-      case TranslucentMaterial.thin:
-        weight = reduceTransparency ? AppBlur.thinWeightReduced : AppBlur.thinWeight;
-        break;
-      case TranslucentMaterial.regular:
-        weight = reduceTransparency ? AppBlur.regularWeightReduced : AppBlur.regularWeight;
-        break;
-      case TranslucentMaterial.thick:
-        weight = reduceTransparency ? AppBlur.thickWeightReduced : AppBlur.thickWeight;
-        break;
-    }
-
-    final resolved = AppBlur.resolve(context, weight);
-
-    Color surfaceColor;
-    Color borderColor;
-
-    if (isDark) {
-      surfaceColor = Colors.white.withValues(alpha: resolved.surfaceAlpha);
-      borderColor = Colors.white.withValues(alpha: resolved.borderAlpha);
-    } else {
-      surfaceColor = Colors.black.withValues(alpha: resolved.surfaceAlpha);
-      borderColor = Colors.black.withValues(alpha: resolved.borderAlpha);
-    }
-
-    return (surfaceColor, borderColor, resolved.blur, resolvedShadows(isDark));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: solid ? null : shadows ?? resolvedShadows(isDark),
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        clipBehavior: clipBehavior,
+        child: solid
+            ? surface
+            : BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: weight.blur,
+                  sigmaY: weight.blur,
+                ),
+                child: surface,
+              ),
+      ),
+    );
   }
 
   List<BoxShadow> resolvedShadows(bool isDark) {
@@ -146,11 +137,6 @@ class TranslucentSurface extends StatelessWidget {
               offset: const Offset(0, -1),
             ),
           ];
-  }
-
-  bool _reduceTransparency(BuildContext context) {
-    final mediaQuery = MediaQuery.of(context);
-    return mediaQuery.highContrast || mediaQuery.disableAnimations;
   }
 }
 

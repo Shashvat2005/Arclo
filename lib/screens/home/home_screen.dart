@@ -13,6 +13,7 @@ import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/design/widgets/liquid_glass_surface.dart';
 import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
 import 'package:car_tracker/design/map_contrast.dart';
@@ -1282,10 +1283,10 @@ class _HomeScreenState extends State<HomeScreen>
     final colors = AppColors.of(context);
 
     final mediaQuery = MediaQuery.of(context);
-    final navGap = Theme.of(context).platform == TargetPlatform.iOS
-        ? AppSpacing.navBarBottomInset
-        : 0.0;
-    final navTop = mediaQuery.padding.bottom + navGap + AppSpacing.navBarHeight;
+    final navTop =
+        mediaQuery.padding.bottom +
+        AppSpacing.navBarBottomInset +
+        AppSpacing.navBarHeight;
     final bottomInset = navTop + AppSpacing.lg;
     final isLandscape = mediaQuery.orientation == Orientation.landscape;
     final currentPoint = _currentPoint;
@@ -1506,12 +1507,10 @@ class _MapWordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = MapControlPalette.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.background,
-        borderRadius: AppRadii.mdBR,
-        border: Border.all(color: palette.border),
-      ),
+    return LiquidGlassSurface(
+      borderRadius: AppRadii.pillBR,
+      tint: palette.background,
+      showShadow: false,
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.sm,

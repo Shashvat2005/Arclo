@@ -1,9 +1,16 @@
+import 'package:car_tracker/core/map/map_provider.dart';
+import 'package:car_tracker/design/map_contrast.dart';
+import 'package:car_tracker/design/tokens/blur.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets/liquid_glass_surface.dart';
 import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
+typedef _TabForeground = ({Color label, Color icon, Color selectedIcon});
 
 /// Uses the native-style destination control for each platform while the shell
 /// owns the existing swipe and tab transitions.
@@ -51,48 +58,38 @@ class SpringNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
+    final theme = Theme.of(context);
+    final isIOS = theme.platform == TargetPlatform.iOS;
+    final map =
+        theme.brightness == Brightness.dark &&
+            currentPage == NavigationPage.home &&
+            !AppBlur.reduceTransparencyOf(context)
+        ? MapControlPalette.maybeOf(context)
+        : null;
+    final foreground = switch (map) {
+      MapControlPalette(
+        surface: MapSurface.dark,
+        foreground: final label,
+        foregroundMuted: final icon,
+      ) =>
+        (label: label, icon: icon, selectedIcon: colors.brand),
+      // The existing dark tint still darkens pale tiles and bright imagery.
+      // Use full-strength white over the glass and a lighter blue on the pill.
+      MapControlPalette(surface: MapSurface.light || MapSurface.imagery) => (
+        label: colors.textPrimary,
+        icon: colors.textPrimary,
+        selectedIcon: colors.brandPressed,
+      ),
+      null => (
+        label: colors.textPrimary,
+        icon: colors.textPrimary,
+        selectedIcon: colors.brand,
+      ),
+    };
     final selected = _destinations.indexWhere(
       (entry) => entry.$1 == currentPage,
     );
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     void select(int index) => onTap(_destinations[index].$1);
-
-    if (!isIOS) {
-      return Positioned(
-        bottom: 0,
-        left: 0,
-        right: 0,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.borderStrong)),
-          ),
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: true,
-            child: NavigationBar(
-              height: AppSpacing.navBarHeight,
-              animationDuration: reduceMotion ? Duration.zero : null,
-              backgroundColor: colors.surfaceBase,
-              elevation: 0,
-              surfaceTintColor: Colors.transparent,
-              indicatorColor: colors.brandSoft,
-              selectedIndex: selected,
-              onDestinationSelected: select,
-              destinations: [
-                for (final (_, label, icon, activeIcon, _) in _destinations)
-                  NavigationDestination(
-                    icon: Icon(icon, color: colors.textSecondary),
-                    selectedIcon: Icon(activeIcon, color: colors.brand),
-                    label: label,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
 
     final padding = MediaQuery.paddingOf(context);
     return Positioned(
@@ -103,33 +100,104 @@ class SpringNavBar extends StatelessWidget {
         alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border.all(color: colors.borderStrong),
-              borderRadius: AppRadii.lgBR,
-            ),
-            child: ClipRRect(
-              borderRadius: AppRadii.lgBR,
-              child: MediaQuery.removePadding(
-                context: context,
-                removeBottom: true,
-                child: CupertinoTabBar(
-                  height: AppSpacing.navBarHeight,
-                  currentIndex: selected,
-                  onTap: select,
-                  backgroundColor: colors.surfaceBase,
-                  activeColor: colors.brand,
-                  inactiveColor: colors.textSecondary,
-                  border: const Border(),
-                  items: [
-                    for (final (_, label, _, _, icon) in _destinations)
-                      BottomNavigationBarItem(icon: Icon(icon), label: label),
-                  ],
-                ),
-              ),
+          child: LiquidGlassSurface(
+            borderRadius: AppRadii.xxxlBR,
+            weight: GlassWeight.navigation,
+            childProvidesBlur: isIOS,
+            child: MediaQuery.removeViewPadding(
+              context: context,
+              removeLeft: true,
+              removeTop: true,
+              removeRight: true,
+              removeBottom: true,
+              child: isIOS
+                  ? _cupertinoBar(context, colors, foreground, selected, select)
+                  : _materialBar(context, colors, foreground, selected, select),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _cupertinoBar(
+    BuildContext context,
+    AppColorsData colors,
+    _TabForeground foreground,
+    int selected,
+    ValueChanged<int> select,
+  ) {
+    final theme = CupertinoTheme.of(context);
+    return CupertinoTheme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme.copyWith(
+          tabLabelTextStyle: AppTypography.labelSmall,
+        ),
+      ),
+      child: CupertinoTabBar(
+        height: AppSpacing.navBarHeight,
+        currentIndex: selected,
+        onTap: select,
+        backgroundColor: AppBlur.reduceTransparencyOf(context)
+            ? colors.surfaceBase
+            : Colors.transparent,
+        activeColor: foreground.label,
+        inactiveColor: foreground.label,
+        border: const Border(),
+        items: [
+          for (final (_, label, _, _, icon) in _destinations)
+            BottomNavigationBarItem(
+              icon: Icon(icon, color: foreground.icon),
+              activeIcon: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.brandSoft,
+                  borderRadius: AppRadii.pillBR,
+                ),
+                child: SizedBox(
+                  width: 48,
+                  height: 34,
+                  child: Icon(icon, color: foreground.selectedIcon),
+                ),
+              ),
+              label: label,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _materialBar(
+    BuildContext context,
+    AppColorsData colors,
+    _TabForeground foreground,
+    int selected,
+    ValueChanged<int> select,
+  ) {
+    return NavigationBarTheme(
+      data: NavigationBarTheme.of(context).copyWith(
+        labelTextStyle: WidgetStatePropertyAll(
+          AppTypography.labelSmall.copyWith(color: foreground.label),
+        ),
+      ),
+      child: NavigationBar(
+        height: AppSpacing.navBarHeight,
+        animationDuration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : null,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: colors.brandSoft,
+        selectedIndex: selected,
+        onDestinationSelected: select,
+        destinations: [
+          for (final (_, label, icon, activeIcon, _) in _destinations)
+            NavigationDestination(
+              icon: Icon(icon, color: foreground.icon),
+              selectedIcon: Icon(activeIcon, color: foreground.selectedIcon),
+              label: label,
+            ),
+        ],
       ),
     );
   }

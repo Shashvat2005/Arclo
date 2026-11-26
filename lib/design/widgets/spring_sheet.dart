@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import '../tokens/blur.dart' show AppBlur, MaterialWeight;
+import '../tokens/colors.dart';
 import '../tokens/radii.dart';
 import '../tokens/shadows.dart';
 import '../tokens/motion.dart';
@@ -608,7 +609,9 @@ class _SheetContent extends StatelessWidget {
     ).blur;
 
     Widget surface = DecoratedBox(
-      decoration: BoxDecoration(color: _resolveBackgroundColor(context, isDark)),
+      decoration: BoxDecoration(
+        color: _resolveBackgroundColor(context, isDark),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -666,6 +669,10 @@ class _SheetContent extends StatelessWidget {
   }
 
   Color _resolveBackgroundColor(BuildContext context, bool isDark) {
+    if (AppBlur.reduceTransparencyOf(context)) {
+      return (backgroundColor ?? AppColors.of(context).surfaceOverlay)
+          .withValues(alpha: 1);
+    }
     if (backgroundColor != null) return backgroundColor!;
 
     if (materialWeight != null) {

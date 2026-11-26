@@ -5,6 +5,7 @@ import '../tokens/spacing.dart';
 import '../tokens/radii.dart';
 import '../tokens/motion.dart';
 import '../map_contrast.dart';
+import 'liquid_glass_surface.dart';
 
 /// A map-specific floating button built on SpringIconButton principles.
 class MapFloatButton extends StatefulWidget {
@@ -182,21 +183,33 @@ class _MapFloatButtonState extends State<MapFloatButton>
     final iconSize = widget.iconSize ?? AppSpacing.iconMd;
 
     final bgColor = _resolveBackgroundColor(colors, isDark, palette);
+    final glass =
+        palette != null &&
+        widget.enabled &&
+        widget.materialWeight == null &&
+        widget.backgroundColor == null &&
+        widget.selectedBackgroundColor == null;
     final fgColor = _resolveForegroundColor(colors, isDark, palette);
     final shadowColor = _resolveShadowColor(colors, palette);
 
-    final child = AnimatedBuilder(
-      animation: reduceMotion ? _dummyListenable : _controller,
-      builder: (context, child) {
-        final scale = reduceMotion ? 1.0 : _scaleAnimation.value;
-        return Transform.scale(scale: scale, child: child);
-      },
-      child: _MapFloatButtonContent(
-        icon: widget.icon,
-        iconSize: iconSize,
-        fgColor: fgColor,
-        isSelected: widget.selected || widget.isActive,
-      ),
+    Widget pressFeedback(Widget child) {
+      if (reduceMotion) return child;
+      return AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) => Transform.scale(
+          scale: _scaleAnimation.value,
+          transformHitTests: false,
+          child: child,
+        ),
+        child: child,
+      );
+    }
+
+    final content = _MapFloatButtonContent(
+      icon: widget.icon,
+      iconSize: iconSize,
+      fgColor: fgColor,
+      isSelected: widget.selected || widget.isActive,
     );
 
     final VoidCallback? activate = widget.enabled ? _activate : null;
@@ -230,50 +243,65 @@ class _MapFloatButtonState extends State<MapFloatButton>
             curve: Curves.easeOut,
             width: buttonSize,
             height: buttonSize,
-            decoration: BoxDecoration(
-              color: widget.enabled
-                  ? bgColor
-                  : bgColor.withValues(alpha: AppMotion.disabledOpacity),
-              borderRadius: AppRadii.floatButtonBR,
-              boxShadow:
-                  widget.enabled && widget.showShadow && shadowColor != null
-                  ? [
-                      BoxShadow(
-                        color: shadowColor.withValues(alpha: 0.3),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                      BoxShadow(
-                        color: shadowColor.withValues(alpha: 0.15),
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                  : widget.showShadow
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                  : null,
-              border: Border.all(
-                color: _resolveBorderColor(colors, isDark, palette),
-                width: 1,
-              ),
-            ),
+            decoration: glass
+                ? null
+                : BoxDecoration(
+                    color: widget.enabled
+                        ? bgColor
+                        : bgColor.withValues(alpha: AppMotion.disabledOpacity),
+                    borderRadius: AppRadii.floatButtonBR,
+                    boxShadow:
+                        widget.enabled &&
+                            widget.showShadow &&
+                            shadowColor != null
+                        ? [
+                            BoxShadow(
+                              color: shadowColor.withValues(alpha: 0.3),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                            BoxShadow(
+                              color: shadowColor.withValues(alpha: 0.15),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ]
+                        : widget.showShadow
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.1),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.05),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ]
+                        : null,
+                    border: Border.all(
+                      color: _resolveBorderColor(colors, isDark, palette),
+                      width: 1,
+                    ),
+                  ),
             alignment: Alignment.center,
-            child: child,
+            child: glass ? content : pressFeedback(content),
           ),
         ),
       ),
     );
+
+    if (glass) {
+      button = pressFeedback(
+        LiquidGlassSurface(
+          borderRadius: AppRadii.pillBR,
+          tint: bgColor.a == 1 ? bgColor.withValues(alpha: 0.93) : bgColor,
+          showShadow: widget.showShadow,
+          child: button,
+        ),
+      );
+    }
 
     if (widget.tooltip != null) {
       button = Tooltip(message: widget.tooltip!, child: button);
@@ -381,14 +409,4 @@ class _MapFloatButtonContent extends StatelessWidget {
       child: icon,
     );
   }
-}
-
-final _dummyListenable = _DummyListenable();
-
-class _DummyListenable extends ChangeNotifier {
-  _DummyListenable();
-  @override
-  void addListener(VoidCallback listener) {}
-  @override
-  void removeListener(VoidCallback listener) {}
 }

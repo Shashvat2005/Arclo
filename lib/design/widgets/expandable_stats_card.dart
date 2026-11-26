@@ -5,6 +5,7 @@ import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets/liquid_glass_surface.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:flutter/material.dart';
 
@@ -91,12 +92,12 @@ class _ExpandableStatsCardState extends State<ExpandableStatsCard>
     final palette = MapControlPalette.maybeOf(context);
     final border = palette?.border ?? colors.borderStrong;
     final shape = RoundedRectangleBorder(
-      side: BorderSide(color: border),
+      side: palette == null ? BorderSide(color: border) : BorderSide.none,
       borderRadius: AppRadii.lgBR,
     );
 
-    return Material(
-      color: palette?.background ?? colors.surfaceBase,
+    final card = Material(
+      color: palette == null ? colors.surfaceBase : Colors.transparent,
       shape: shape,
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -153,6 +154,13 @@ class _ExpandableStatsCardState extends State<ExpandableStatsCard>
           ],
         ],
       ),
+    );
+    if (palette == null) return card;
+    return LiquidGlassSurface(
+      borderRadius: AppRadii.lgBR,
+      weight: GlassWeight.panel,
+      tint: palette.background,
+      child: card,
     );
   }
 }

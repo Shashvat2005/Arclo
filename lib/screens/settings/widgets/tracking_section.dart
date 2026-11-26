@@ -78,6 +78,50 @@ class _TrackingSectionState extends State<TrackingSection> {
     );
   }
 
+  Future<void> _editPreset() async {
+    final selected = _settings.cachedPreset;
+    final chosen = await showModalBottomSheet<TrackingPreset>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.35),
+      isScrollControlled: true,
+      builder: (sheetContext) => _SheetShell(
+        title: 'Tracking Preset',
+        subtitle:
+            'Sets movement, speed, stop sensitivity, and GPS heading for the next recording.',
+        children: [
+          for (final preset in TrackingPreset.values)
+            _OptionRow(
+              title: preset.label,
+              subtitle: preset.description,
+              isSelected: preset == selected,
+              onTap: () => Navigator.pop(sheetContext, preset),
+            ),
+        ],
+      ),
+    );
+
+    if (chosen == null || !mounted) return;
+    final save = _settings.applyPreset(chosen);
+    setState(() => _filter = _settings.cachedFilterSettings);
+    await save;
+  }
+
+  Future<void> _commitMinimumMovement(double value) async {
+    final save = _settings.saveFilterSettings(minMovementDistance: value);
+    final distance = _settings.cachedTuning(TrackingParameter.minMovement);
+    setState(() => _filter = _filter.copyWith(minMovementDistance: distance));
+    await save;
+  }
+
+  Future<void> _openAdvancedTracking() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const TrackingTuningScreen()),
+    );
+    if (!mounted) return;
+    setState(() => _filter = _settings.cachedFilterSettings);
+  }
+
   Future<void> _editAccuracy() async {
     final chosen = await showModalBottomSheet<LocationAccuracyMode>(
       context: context,
@@ -96,9 +140,18 @@ class _TrackingSectionState extends State<TrackingSection> {
 
   @override
   Widget build(BuildContext context) {
+    final presetLabel = _settings.cachedPreset?.label ?? 'Custom';
     return SettingsSection(
       title: 'Tracking',
       children: [
+        SettingsTile(
+          icon: Icons.directions_rounded,
+          title: 'Tracking Preset',
+          subtitle: 'Apply settings for walking or driving',
+          semanticValue: _loading ? null : presetLabel,
+          trailing: _Value(text: _loading ? '—' : presetLabel),
+          onTap: _loading ? null : _editPreset,
+        ),
         // One control, so the row and its slider stay in a single Column
         // rather than being split by a divider.
         Column(
@@ -190,9 +243,7 @@ class _TrackingSectionState extends State<TrackingSection> {
                         minMovementDistance: value,
                       ),
                     ),
-                    onChangeEnd: (value) => _settings.saveFilterSettings(
-                      minMovementDistance: value,
-                    ),
+                    onChangeEnd: _commitMinimumMovement,
                   ),
                 ],
               ),
@@ -203,13 +254,7 @@ class _TrackingSectionState extends State<TrackingSection> {
           icon: Icons.tune_rounded,
           title: 'Advanced Tracking',
           subtitle: 'Speed limits, stop sensitivity, and GPS heading',
-          onTap: _loading
-              ? null
-              : () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => const TrackingTuningScreen(),
-                  ),
-                ),
+          onTap: _loading ? null : _openAdvancedTracking,
         ),
       ],
     );

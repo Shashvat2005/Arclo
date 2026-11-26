@@ -4,6 +4,7 @@ import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets/liquid_glass_surface.dart';
 import 'package:flutter/material.dart';
 
 /// Which version of the route the map draws.
@@ -28,37 +29,29 @@ class RouteViewSelector extends StatelessWidget {
     return Semantics(
       container: true,
       label: 'Route shown',
-      child: Container(
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: palette.background,
-          borderRadius: AppRadii.smBR,
-          border: Border.all(color: palette.border),
-          boxShadow: [
-            BoxShadow(
-              color: palette.shadow,
-              blurRadius: palette.isOverImagery ? 16 : 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final value in RouteView.values)
-              Flexible(
-                child: _ViewSegment(
-                  view: value,
-                  isSelected: value == view,
-                  palette: palette,
-                  onTap: () {
-                    if (value == view) return;
-                    triggerHaptic(HapticType.selectionClick);
-                    onChanged(value);
-                  },
+      child: LiquidGlassSurface(
+        borderRadius: AppRadii.mdBR,
+        tint: palette.background,
+        child: Padding(
+          padding: const EdgeInsets.all(2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final value in RouteView.values)
+                Flexible(
+                  child: _ViewSegment(
+                    view: value,
+                    isSelected: value == view,
+                    palette: palette,
+                    onTap: () {
+                      if (value == view) return;
+                      triggerHaptic(HapticType.selectionClick);
+                      onChanged(value);
+                    },
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

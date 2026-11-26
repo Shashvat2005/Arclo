@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/screens/compass/compass_screen.dart';
 import 'package:car_tracker/screens/home/home_screen.dart';
@@ -173,7 +174,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               physics: const ClampingScrollPhysics(),
               children: _screens,
             ),
-            SpringNavBar(currentPage: _currentPage, onTap: _navigateTo),
+            MapContrastScope(
+              child: SpringNavBar(
+                currentPage: _currentPage,
+                onTap: _navigateTo,
+              ),
+            ),
           ],
         ),
       ),

@@ -16,6 +16,7 @@ import 'package:car_tracker/screens/trip_history/trip_history_screen.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTabBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -362,36 +363,52 @@ void main() {
   });
 
   group('the navigation shell', () {
-    testWidgets(
-      'Android bottom navigation consumes only the bottom safe inset',
-      (tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: ThemeData(platform: TargetPlatform.android),
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets(
+        'floating navigation stays above the safe area on $platform',
+        (tester) async {
+          NavigationPage? selected;
+          Widget shell({bool highContrast = false}) => MaterialApp(
+            theme: ThemeData(platform: platform),
             home: Scaffold(
               body: MediaQuery(
-                data: const MediaQueryData(
-                  padding: EdgeInsets.only(top: 28, bottom: 20),
+                key: const ValueKey('navigation viewport'),
+                data: MediaQueryData(
+                  padding: const EdgeInsets.only(top: 28, bottom: 20),
+                  viewPadding: const EdgeInsets.only(top: 28, bottom: 20),
+                  highContrast: highContrast,
                 ),
                 child: Stack(
                   children: [
                     SpringNavBar(
                       currentPage: NavigationPage.home,
-                      onTap: (_) {},
+                      onTap: (page) => selected = page,
                     ),
                   ],
                 ),
               ),
             ),
-          ),
-        );
+          );
+          await tester.pumpWidget(shell());
 
-        expect(
-          tester.getSize(find.byType(NavigationBar)).height,
-          AppSpacing.navBarHeight + 20,
-        );
-      },
-    );
+          final bar = find.byType(
+            platform == TargetPlatform.iOS ? CupertinoTabBar : NavigationBar,
+          );
+          final viewport = find.byKey(const ValueKey('navigation viewport'));
+          expect(tester.getSize(bar).height, AppSpacing.navBarHeight);
+          expect(
+            tester.getBottomLeft(viewport).dy - tester.getBottomLeft(bar).dy,
+            20 + AppSpacing.navBarBottomInset,
+          );
+          expect(find.byType(BackdropFilter), findsOneWidget);
+
+          await tester.pumpWidget(shell(highContrast: true));
+          expect(find.byType(BackdropFilter), findsNothing);
+          await tester.tap(find.text('Settings'));
+          expect(selected, NavigationPage.settings);
+        },
+      );
+    }
 
     testWidgets('has a Compass destination alongside the others', (
       tester,

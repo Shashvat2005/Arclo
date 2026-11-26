@@ -4,10 +4,13 @@ import 'package:car_tracker/core/map/map_provider.dart';
 import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/enums/navigation_page.dart';
 import 'package:car_tracker/screens/home/home_mode.dart';
 import 'package:car_tracker/screens/home/widgets/home_mode_selector.dart';
+import 'package:car_tracker/screens/main_navigation/widgets/spring_nav_bar.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/settings_store.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -362,6 +365,68 @@ void main() {
   });
 
   group('the controls adapt', () {
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+      testWidgets(
+        'navigation foreground follows the dark-mode map on $platform',
+        (tester) async {
+          final settings = await serviceFor(MapProviderKind.maptiler);
+          addTearDown(settings.dispose);
+          Future<void> pumpBar(Brightness brightness) => tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(platform: platform, brightness: brightness),
+              home: Scaffold(
+                body: Stack(
+                  children: [
+                    MapContrastScope(
+                      settings: settings,
+                      child: SpringNavBar(
+                        currentPage: NavigationPage.home,
+                        onTap: (_) {},
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          final isIOS = platform == TargetPlatform.iOS;
+          final compass = find.byIcon(
+            isIOS ? CupertinoIcons.compass : Icons.explore_outlined,
+          );
+          final home = find.byIcon(isIOS ? CupertinoIcons.map : Icons.map);
+          final compassLabel = find.text('Compass');
+          Color? colorOf(Finder icon) => tester.widget<Icon>(icon).color;
+          Color? labelColor() =>
+              tester.widget<Text>(compassLabel).style?.color ??
+              DefaultTextStyle.of(tester.element(compassLabel)).style.color;
+
+          await pumpBar(Brightness.dark);
+          expect(colorOf(compass), AppColors.dark.textPrimary);
+          expect(colorOf(home), AppColors.dark.brandPressed);
+          expect(labelColor(), AppColors.dark.textPrimary);
+
+          await settings.setStyle(MapStyle.dark);
+          await tester.pumpAndSettle();
+          expect(colorOf(compass), AppMapColors.textSecondaryOnDark);
+          expect(colorOf(home), AppColors.dark.brand);
+          expect(labelColor(), AppMapColors.textPrimaryOnDark);
+
+          await settings.setStyle(MapStyle.satellite);
+          await tester.pumpAndSettle();
+          expect(colorOf(compass), AppColors.dark.textPrimary);
+          expect(colorOf(home), AppColors.dark.brandPressed);
+          expect(labelColor(), AppColors.dark.textPrimary);
+
+          await pumpBar(Brightness.light);
+          await tester.pumpAndSettle();
+          expect(colorOf(compass), AppColors.light.textPrimary);
+          expect(colorOf(home), AppColors.light.brand);
+          expect(labelColor(), AppColors.light.textPrimary);
+        },
+      );
+    }
+
     Future<void> pumpControls(
       WidgetTester tester,
       MapSettingsService settings, {

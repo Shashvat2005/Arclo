@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/design/app_theme.dart';
 import 'package:car_tracker/design/brand/arclo_brand.dart';
+import 'package:car_tracker/design/glass_accessibility.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
@@ -71,6 +72,7 @@ class MyApp extends StatelessWidget {
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: themeProvider.themeMode,
+          builder: (context, child) => GlassAccessibility(child: child!),
           home: const SplashScreen(),
         );
       },

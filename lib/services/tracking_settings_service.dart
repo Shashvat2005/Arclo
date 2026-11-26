@@ -36,6 +36,55 @@ enum TrackingParameter {
       value.isFinite ? value.clamp(minimum, maximum) : defaultValue;
 }
 
+/// Named starting points for the editable movement settings.
+enum TrackingPreset {
+  walk(
+    'Walk',
+    'Records shorter movements at walking pace.',
+    ActivityType.fitness,
+    {
+      TrackingParameter.minMovement: 3,
+      TrackingParameter.maxSpeed: 8,
+      TrackingParameter.jumpTolerance: 1.5,
+      TrackingParameter.stationarySpeed: 0.3,
+      TrackingParameter.movingSpeed: 0.8,
+      TrackingParameter.stopDrift: 10,
+      TrackingParameter.courseSpeed: 0.7,
+    },
+  ),
+  car(
+    'Car',
+    'Tuned for road speeds and driving stops.',
+    ActivityType.automotiveNavigation,
+    {},
+  );
+
+  const TrackingPreset(
+    this.label,
+    this.description,
+    this._activity,
+    this._overrides,
+  );
+
+  final String label;
+  final String description;
+  final ActivityType _activity;
+  final Map<TrackingParameter, double> _overrides;
+
+  static const _parameters = [
+    TrackingParameter.minMovement,
+    TrackingParameter.maxSpeed,
+    TrackingParameter.jumpTolerance,
+    TrackingParameter.stationarySpeed,
+    TrackingParameter.movingSpeed,
+    TrackingParameter.stopDrift,
+    TrackingParameter.courseSpeed,
+  ];
+
+  double _valueFor(TrackingParameter parameter) =>
+      _overrides[parameter] ?? parameter.defaultValue;
+}
+
 /// The tracking preferences that change how a trip is recorded.
 ///
 /// Values are cached after the first read so the recording pipeline can ask
@@ -60,6 +109,35 @@ class TrackingSettingsService {
 
   double cachedTuning(TrackingParameter parameter) =>
       _tuning[parameter] ?? parameter.defaultValue;
+
+  /// A preset matches the current values even when they were set by hand.
+  TrackingPreset? get cachedPreset {
+    for (final preset in TrackingPreset.values) {
+      if (_activityType == preset._activity &&
+          TrackingPreset._parameters.every(
+            (parameter) =>
+                (cachedTuning(parameter) - preset._valueFor(parameter)).abs() <
+                0.000001,
+          )) {
+        return preset;
+      }
+    }
+    return null;
+  }
+
+  /// Updates the recording cache together and persists it as one batch.
+  Future<void> applyPreset(TrackingPreset preset) async {
+    final tuning = {
+      for (final parameter in TrackingPreset._parameters)
+        parameter: parameter.normalize(preset._valueFor(parameter)),
+    };
+    _tuning = {..._tuning, ...tuning};
+    _activityType = preset._activity;
+    await _writeValues({
+      for (final entry in tuning.entries) entry.key.key: entry.value.toString(),
+      _activityKey: _activityType.name,
+    });
+  }
 
   /// Last known threshold without touching the database.
   ///
@@ -255,16 +333,22 @@ class TrackingSettingsService {
   /// Writes a setting. The in-memory cache is already updated by the caller,
   /// so a store that is unavailable costs the preference at next launch
   /// rather than taking down the screen that changed it.
-  Future<void> _write(String key, String value) async {
+  Future<void> _write(String key, String value) => _writeValues({key: value});
+
+  Future<void> _writeValues(Map<String, String> values) async {
     try {
       final database = await DatabaseHelper.instance.database;
-      await database.insert(
-        DatabaseConstants.appSettingsTable,
-        {'settingKey': key, 'settingValue': value},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      final batch = database.batch();
+      for (final entry in values.entries) {
+        batch.insert(
+          DatabaseConstants.appSettingsTable,
+          {'settingKey': entry.key, 'settingValue': entry.value},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
     } catch (e) {
-      debugPrint('Could not save tracking setting $key: $e');
+      debugPrint('Could not save tracking settings: $e');
     }
   }
 }

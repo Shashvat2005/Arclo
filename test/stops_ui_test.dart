@@ -223,6 +223,38 @@ void main() {
     });
   });
 
+  testWidgets('tracking settings can apply either preset and fine-tune it', (
+    tester,
+  ) async {
+    final settings = TrackingSettingsService.instance;
+    addTearDown(() => settings.applyPreset(TrackingPreset.car));
+    await pump(tester, const TrackingSection());
+    await tester.pumpAndSettle();
+
+    final row = find.text('Tracking Preset');
+    final movement = find.byKey(TrackingSection.minMovementSliderKey);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Walk'));
+    await tester.pumpAndSettle();
+    expect(find.text('Walk'), findsOneWidget);
+    expect(tester.widget<Slider>(movement).value, 3);
+
+    await tester.ensureVisible(movement);
+    await tester.drag(movement, const Offset(100, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Custom'), findsOneWidget);
+
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Car'));
+    await tester.pumpAndSettle();
+    expect(find.text('Car'), findsOneWidget);
+    expect(tester.widget<Slider>(movement).value, 5);
+  });
+
   group('the stop threshold slider', () {
     testWidgets('shows the current value beside a slider', (tester) async {
       await pump(tester, const TrackingSection());
