@@ -9,6 +9,7 @@ import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
 import 'package:car_tracker/screens/home/widgets/save_trip_dialog.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_tuning_screen.dart';
+import 'package:car_tracker/screens/settings/widgets/tracking_section.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
@@ -321,7 +322,7 @@ void main() {
     expect(settings.cachedActivityType, ActivityType.fitness);
 
     await settings.saveTuning(TrackingParameter.courseSpeed, 1);
-    expect(settings.cachedPreset, isNull);
+    expect(settings.cachedPreset, TrackingPreset.custom);
 
     await settings.applyPreset(TrackingPreset.car);
     final car = await settings.loadFilterSettings();
@@ -331,6 +332,88 @@ void main() {
     expect(car.maxAccuracy, 42);
     expect(await settings.loadAccuracyMode(), LocationAccuracyMode.balanced);
     expect(await settings.loadStopThreshold(), stopThreshold);
+  });
+
+  test('every tracking edit marks the preset Custom and persists it', () async {
+    final settings = TrackingSettingsService.instance;
+    final accuracy = settings.cachedAccuracyMode;
+    final threshold = settings.cachedStopThreshold;
+    final maxAccuracy = settings.cachedFilterSettings.maxAccuracy;
+    addTearDown(() async {
+      await settings.saveAccuracyMode(accuracy);
+      await settings.saveStopThreshold(threshold);
+      await settings.saveFilterSettings(maxAccuracy: maxAccuracy);
+      await settings.applyPreset(TrackingPreset.car);
+    });
+
+    for (final edit in <Future<void> Function()>[
+      () => settings.saveAccuracyMode(
+        settings.cachedAccuracyMode == LocationAccuracyMode.balanced
+            ? LocationAccuracyMode.defaultMode
+            : LocationAccuracyMode.balanced,
+      ),
+      () => settings.saveStopThreshold(
+        settings.cachedStopThreshold + const Duration(minutes: 1),
+      ),
+      () => settings.saveFilterSettings(maxAccuracy: maxAccuracy + 1),
+      () => settings.saveActivityType(ActivityType.fitness),
+    ]) {
+      await settings.applyPreset(TrackingPreset.car);
+      await edit();
+      expect(settings.cachedPreset, TrackingPreset.custom);
+      await settings.loadFilterSettings();
+      expect(settings.cachedPreset, TrackingPreset.custom);
+    }
+
+    await settings.applyPreset(TrackingPreset.walk);
+    await settings.saveTuning(TrackingParameter.minMovement, 3);
+    expect(settings.cachedPreset, TrackingPreset.walk);
+    await settings.applyPreset(TrackingPreset.custom);
+    final tuning = await settings.loadFilterSettings();
+    expect(settings.cachedPreset, TrackingPreset.custom);
+    expect(tuning.minMovementDistance, 3);
+    expect(settings.cachedActivityType, ActivityType.fitness);
+  });
+
+  testWidgets('tracking preset offers Custom and updates after a filter edit', (
+    tester,
+  ) async {
+    final settings = TrackingSettingsService.instance;
+    final originalAccuracy = settings.cachedFilterSettings.maxAccuracy;
+    await tester.runAsync(() => settings.applyPreset(TrackingPreset.walk));
+    addTearDown(() async {
+      await settings.saveFilterSettings(maxAccuracy: originalAccuracy);
+      await settings.applyPreset(TrackingPreset.car);
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: TrackingSection())),
+      ),
+    );
+    expect(find.text('Walk'), findsOneWidget);
+    final slider = tester.widget<Slider>(
+      find.byKey(TrackingSection.maxAccuracySliderKey),
+    );
+    await tester.runAsync(() async {
+      slider.onChangeEnd!(originalAccuracy + 1);
+      await settings.loadFilterSettings();
+    });
+    await tester.pump();
+    expect(find.text('Custom'), findsOneWidget);
+
+    await tester.tap(find.text('Tracking Preset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Car'), findsOneWidget);
+    expect(find.text('Walk'), findsOneWidget);
+    final customOption = find.text('Keep your current tracking settings.');
+    await tester.runAsync(() async {
+      await tester.tap(customOption);
+      await settings.loadFilterSettings();
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Custom'), findsOneWidget);
+    expect(settings.cachedFilterSettings.maxAccuracy, originalAccuracy + 1);
   });
 
   group('choosing which route to look at', () {

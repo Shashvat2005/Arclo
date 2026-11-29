@@ -6,6 +6,7 @@ import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/stop_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
+import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/core/navigation/trip_type.dart';
 import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'package:car_tracker/models/location_point.dart';
@@ -16,6 +17,8 @@ import 'package:car_tracker/repository/location_repository.dart';
 import 'package:car_tracker/repository/stop_repository.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/services/export/gpx_exporter.dart';
+import 'package:car_tracker/services/export/trip_csv_columns.dart';
+import 'package:car_tracker/services/export/trip_export_files.dart';
 import 'package:car_tracker/services/export/json_exporter.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/stop_detector.dart';
@@ -687,10 +690,10 @@ class TripService {
     await _tripRepository.deleteAllTrips();
   }
 
-  /// Exports all trips as GPX and CSV files.
+  /// Exports completed trips as JSON backups, GPX tracks and a CSV summary.
   /// Returns the directory path where files were saved.
   Future<String> exportAllTrips() async {
-    final trips = await _tripRepository.getAllTrips();
+    final trips = await getTrips();
 
     if (trips.isEmpty) {
       throw Exception('No trips to export');
@@ -705,39 +708,36 @@ class TripService {
       await exportDirectory.create(recursive: true);
     }
 
-    // Export each trip
+    final vehicles = {
+      for (final vehicle in await VehicleDao().getAll()) vehicle.id: vehicle,
+    };
     for (final trip in trips) {
-      // The route, not the raw record. An exported GPX is a track someone
-      // will open in another tool and measure; the rejected fixes belong to
-      // the app's own diagnostics, not to a track log.
-      final route = (await _locationRepository.getTripRoute(trip.id!)).onRoute;
+      final points = await _locationRepository.getTripRoute(trip.id!);
+      final route = trip.savedRoute == RouteView.original
+          ? points
+          : points.onRoute;
+      final name = trip.name.isNotEmpty ? trip.name : 'Trip ${trip.id}';
+      final tripDir = await Directory(
+        '${exportDirectory.path}/Trip_${trip.id}',
+      ).create();
 
       if (route.isNotEmpty) {
-        final safeName = trip.name.isNotEmpty
-            ? trip.name.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_')
-            : 'Trip_${trip.id}';
-
-        final tripDir = Directory('${exportDirectory.path}/$safeName');
-        if (!await tripDir.exists()) {
-          await tripDir.create(recursive: true);
-        }
-
-        // Export GPX
         final gpxContent = await GPXExporter().export(
-          tripName: trip.name.isNotEmpty ? trip.name : 'Trip ${trip.id}',
+          tripName: name,
           points: route,
         );
-        final gpxFile = File('${tripDir.path}/trip.gpx');
+        final gpxFile = File('${tripDir.path}/${TripExportFiles.gpx}');
         await gpxFile.writeAsString(gpxContent);
-
-        // Export JSON
-        final jsonContent = await JsonExporter().export(
-          tripName: trip.name.isNotEmpty ? trip.name : 'Trip ${trip.id}',
-          points: route,
-        );
-        final jsonFile = File('${tripDir.path}/trip.json');
-        await jsonFile.writeAsString(jsonContent);
       }
+      final jsonContent = await JsonExporter().export(
+        tripName: name,
+        points: points,
+        trip: trip,
+        vehicle: vehicles[trip.vehicleId],
+        stops: await _stopRepository.forTrip(trip.id!),
+      );
+      final jsonFile = File('${tripDir.path}/${TripExportFiles.backup}');
+      await jsonFile.writeAsString(jsonContent);
     }
 
     // Create a combined CSV file
@@ -747,12 +747,12 @@ class TripService {
   }
 
   Future<void> _createCombinedCsv(Directory exportDir, List<Trip> trips) async {
-    final csvFile = File('${exportDir.path}/all_trips.csv');
+    final csvFile = File('${exportDir.path}/${TripExportFiles.summary}');
     final buffer = StringBuffer();
 
     // CSV Header
     buffer.writeln(
-      'Trip ID,Trip Name,Start Time,End Time,Distance (km),Duration (min),Moving Duration (min),Stop Duration (min),Avg Speed (km/h),Max Speed (km/h),Max Elevation (m),Min Elevation (m),Points Count',
+      TripCsvColumn.values.map((column) => column.header).join(','),
     );
 
     for (final trip in trips) {

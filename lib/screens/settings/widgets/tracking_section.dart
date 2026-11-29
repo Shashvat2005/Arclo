@@ -73,9 +73,11 @@ class _TrackingSectionState extends State<TrackingSection> {
   }
 
   Future<void> _commitThreshold(double index) async {
-    await _settings.saveStopThreshold(
+    final save = _settings.saveStopThreshold(
       TrackingSettingsService.options[index.round()],
     );
+    setState(() => _threshold = _settings.cachedStopThreshold);
+    await save;
   }
 
   Future<void> _editPreset() async {
@@ -114,6 +116,12 @@ class _TrackingSectionState extends State<TrackingSection> {
     await save;
   }
 
+  Future<void> _commitMaxAccuracy(double value) async {
+    final save = _settings.saveFilterSettings(maxAccuracy: value);
+    setState(() => _filter = _settings.cachedFilterSettings);
+    await save;
+  }
+
   Future<void> _openAdvancedTracking() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => const TrackingTuningScreen()),
@@ -133,21 +141,21 @@ class _TrackingSectionState extends State<TrackingSection> {
 
     if (chosen == null || !mounted) return;
 
-    await _settings.saveAccuracyMode(chosen);
-    if (!mounted) return;
+    final save = _settings.saveAccuracyMode(chosen);
     setState(() => _accuracy = chosen);
+    await save;
   }
 
   @override
   Widget build(BuildContext context) {
-    final presetLabel = _settings.cachedPreset?.label ?? 'Custom';
+    final presetLabel = _settings.cachedPreset.label;
     return SettingsSection(
       title: 'Tracking',
       children: [
         SettingsTile(
           icon: Icons.directions_rounded,
           title: 'Tracking Preset',
-          subtitle: 'Apply settings for walking or driving',
+          subtitle: 'Choose Walk, Car, or your own settings',
           semanticValue: _loading ? null : presetLabel,
           trailing: _Value(text: _loading ? '—' : presetLabel),
           onTap: _loading ? null : _editPreset,
@@ -227,8 +235,7 @@ class _TrackingSectionState extends State<TrackingSection> {
                     onChanged: (value) => setState(
                       () => _filter = _filter.copyWith(maxAccuracy: value),
                     ),
-                    onChangeEnd: (value) =>
-                        _settings.saveFilterSettings(maxAccuracy: value),
+                    onChangeEnd: _commitMaxAccuracy,
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   _FilterSlider(

@@ -89,6 +89,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.7"
+  csv:
+    dependency: "direct main"
+    description:
+      name: csv
+      sha256: "2e0a52fb729f2faacd19c9c0c954ff450bba37aa8ab999410309e2342e7013a2"
+      url: "https://pub.dev"
+    source: hosted
+    version: "8.0.0"
   cupertino_icons:
     dependency: "direct main"
     description:
@@ -214,14 +222,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  flutter_compass:
+  flutter_device_compass:
     dependency: "direct main"
     description:
-      name: flutter_compass
-      sha256: "1b4d7e6c95a675ec8482b5c9c9ccf1ebf0ced3dbec59dce28ad609da953de850"
+      name: flutter_device_compass
+      sha256: "39820e627728c470b494596c04da6d5102eef8c1cbb60d3b54c829b0c0fabef6"
       url: "https://pub.dev"
     source: hosted
-    version: "0.8.1"
+    version: "2.2.0"
   flutter_lints:
     dependency: "direct dev"
     description:
@@ -958,7 +966,7 @@ packages:
     source: hosted
     version: "1.1.0"
   xml:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: xml
       sha256: "971043b3a0d3da28727e40ed3e0b5d18b742fa5a68665cca88e74b7876d5e025"

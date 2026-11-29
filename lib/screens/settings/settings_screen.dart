@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:car_tracker/core/navigation/navigation_availability.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/design/brand/arclo_brand.dart';
@@ -19,7 +22,12 @@ import 'package:car_tracker/screens/settings/widgets/tracking_section.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_details_screen.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_editor_screen.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/services/import/trip_import_service.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -122,8 +130,12 @@ class SettingsScreen extends StatelessWidget {
                     SettingsTile(
                       icon: Icons.download_outlined,
                       title: 'Export Data',
-                      subtitle: 'Export your trips as GPX/CSV',
+                      subtitle: 'Export your trips as GPX, JSON, and CSV',
                       onTap: () => _exportData(context),
+                    ),
+                    _ImportDataTile(
+                      onMessage: (message) =>
+                          _showSnackBar(ScaffoldMessenger.of(context), message),
                     ),
                     SettingsTile(
                       icon: Icons.delete_outline_rounded,
@@ -314,6 +326,144 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
+class _ImportDataTile extends StatefulWidget {
+  const _ImportDataTile({required this.onMessage});
+
+  final ValueChanged<String> onMessage;
+
+  @override
+  State<_ImportDataTile> createState() => _ImportDataTileState();
+}
+
+class _ImportDataTileState extends State<_ImportDataTile> {
+  static const _folderPicker = MethodChannel('arclo/trip_folder');
+
+  bool _busy = false;
+
+  Future<TripImportResult?> _importFiles() async {
+    final files = await FilePicker.pickFiles(dialogTitle: 'Choose trip files');
+    if (files.isEmpty || !mounted) return null;
+    return TripImportService.instance.importFiles([
+      for (final file in files)
+        (
+          name: file.name,
+          read: () => utf8.decoder.bind(file.readAsByteStream()).join(),
+        ),
+    ]);
+  }
+
+  Future<TripImportResult?> _importFolder() async {
+    if (Platform.isAndroid) {
+      final documents = await getApplicationDocumentsDirectory();
+      final exports = await documents
+          .list(followLinks: false)
+          .where(
+            (entry) =>
+                entry is Directory &&
+                const [
+                  '${Arclo.fileCreator}_Export_',
+                  'Car Tracker_Export_',
+                ].any((prefix) => path.basename(entry.path).startsWith(prefix)),
+          )
+          .cast<Directory>()
+          .toList();
+      exports.sort((a, b) => b.path.compareTo(a.path));
+      if (!mounted) return null;
+      if (exports.isNotEmpty) {
+        final selection = await showDialog<({Directory? folder})>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('Choose Export Folder'),
+            children: [
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, (folder: null)),
+                child: const Text('Browse folders…'),
+              ),
+              for (final folder in exports)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, (folder: folder)),
+                  child: Text(path.basename(folder.path)),
+                ),
+            ],
+          ),
+        );
+        if (!mounted || selection == null) return null;
+        if (selection.folder case final folder?) {
+          return TripImportService.instance.importExportFolder(folder);
+        }
+      }
+    }
+
+    final useMobilePicker = Platform.isAndroid || Platform.isIOS;
+    final selected = useMobilePicker
+        ? await _folderPicker.invokeMethod<String>('pickExportFolder')
+        : await FilePicker.getDirectoryPath(
+            dialogTitle: 'Choose export folder',
+          );
+    if (selected == null) return null;
+    final folder = Directory(selected);
+    try {
+      if (!mounted) return null;
+      return await TripImportService.instance.importExportFolder(folder);
+    } finally {
+      if (useMobilePicker) {
+        try {
+          await folder.delete(recursive: true);
+        } on FileSystemException {
+          debugPrint('Could not remove the temporary trip import folder.');
+        }
+      }
+    }
+  }
+
+  Future<void> _import(Future<TripImportResult?> Function() pick) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await pick();
+      if (result == null || !mounted) return;
+
+      final messages = [
+        if (result.imported == 1) '1 trip imported',
+        if (result.imported > 1) '${result.imported} trips imported',
+        if (result.routesAdded == 1) '1 route added',
+        if (result.routesAdded > 1) '${result.routesAdded} routes added',
+        if (result.duplicates == 1) '1 duplicate skipped',
+        if (result.duplicates > 1) '${result.duplicates} duplicates skipped',
+        if (result.failures.length == 1) result.failures.single,
+        if (result.failures.length > 1)
+          '${result.failures.length} files could not be imported',
+      ];
+      widget.onMessage(messages.join(' · '));
+    } catch (error) {
+      debugPrint('Trip file picker failed (${error.runtimeType})');
+      if (mounted) widget.onMessage('Could not open the selected trip data.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      SettingsTile(
+        icon: Icons.upload_file_outlined,
+        title: 'Import Data',
+        subtitle: _busy
+            ? 'Importing trips…'
+            : 'Choose one or more GPX, JSON, or CSV files',
+        onTap: _busy ? null : () => _import(_importFiles),
+      ),
+      SettingsTile(
+        icon: Icons.folder_open_rounded,
+        title: 'Import Export Folder',
+        subtitle: 'Restore trips from a folder created by Export Data',
+        onTap: _busy ? null : () => _import(_importFolder),
+      ),
+    ],
+  );
+}
+
 /// Shared confirm dialog styling for Settings.
 class SettingsDialogShell extends StatelessWidget {
   const SettingsDialogShell({
@@ -384,7 +534,14 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
   @override
   void initState() {
     super.initState();
+    TripImportService.instance.addListener(_loadVehicles);
     _loadVehicles();
+  }
+
+  @override
+  void dispose() {
+    TripImportService.instance.removeListener(_loadVehicles);
+    super.dispose();
   }
 
   Future<void> _loadVehicles() async {

@@ -1,21 +1,15 @@
 PODS:
   - Flutter (1.0.0)
-  - flutter_compass (0.0.1):
-    - Flutter
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
-  - flutter_compass (from `.symlinks/plugins/flutter_compass/ios`)
 
 EXTERNAL SOURCES:
   Flutter:
     :path: Flutter
-  flutter_compass:
-    :path: ".symlinks/plugins/flutter_compass/ios"
 
 SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
-  flutter_compass: b236ab69b61545cce89fd58527f401a7587d5cc1
 
 PODFILE CHECKSUM: 2e681de92b2845322ee16369c27d783c73cb9ada
 

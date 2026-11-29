@@ -57,7 +57,8 @@ enum TrackingPreset {
     'Tuned for road speeds and driving stops.',
     ActivityType.automotiveNavigation,
     {},
-  );
+  ),
+  custom('Custom', 'Keep your current tracking settings.', null, {});
 
   const TrackingPreset(
     this.label,
@@ -68,7 +69,7 @@ enum TrackingPreset {
 
   final String label;
   final String description;
-  final ActivityType _activity;
+  final ActivityType? _activity;
   final Map<TrackingParameter, double> _overrides;
 
   static const _parameters = [
@@ -98,20 +99,23 @@ class TrackingSettingsService {
   static const String stopThresholdKey = 'stop_threshold_seconds';
   static const String accuracyModeKey = 'location_accuracy_mode';
   static const String _activityKey = 'gps_activity_hint';
+  static const String _presetKey = 'tracking_preset';
 
   Duration? _stopThreshold;
   LocationAccuracyMode? _accuracyMode;
   Map<TrackingParameter, double> _tuning = const {};
   bool _tuningLoaded = false;
   ActivityType _activityType = ActivityType.automotiveNavigation;
+  TrackingPreset? _preset;
 
   ActivityType get cachedActivityType => _activityType;
 
   double cachedTuning(TrackingParameter parameter) =>
       _tuning[parameter] ?? parameter.defaultValue;
 
-  /// A preset matches the current values even when they were set by hand.
-  TrackingPreset? get cachedPreset {
+  TrackingPreset get cachedPreset {
+    if (_preset != null) return _preset!;
+    // Older settings have no selection saved. Infer it from their tuning.
     for (final preset in TrackingPreset.values) {
       if (_activityType == preset._activity &&
           TrackingPreset._parameters.every(
@@ -122,20 +126,27 @@ class TrackingSettingsService {
         return preset;
       }
     }
-    return null;
+    return TrackingPreset.custom;
   }
 
   /// Updates the recording cache together and persists it as one batch.
   Future<void> applyPreset(TrackingPreset preset) async {
+    _preset = preset;
+    final activity = preset._activity;
+    if (activity == null) {
+      await _write(_presetKey, preset.name);
+      return;
+    }
     final tuning = {
       for (final parameter in TrackingPreset._parameters)
         parameter: parameter.normalize(preset._valueFor(parameter)),
     };
     _tuning = {..._tuning, ...tuning};
-    _activityType = preset._activity;
+    _activityType = activity;
     await _writeValues({
       for (final entry in tuning.entries) entry.key.key: entry.value.toString(),
-      _activityKey: _activityType.name,
+      _activityKey: activity.name,
+      _presetKey: preset.name,
     });
   }
 
@@ -161,7 +172,9 @@ class TrackingSettingsService {
     final values = await _readValues([
       for (final parameter in TrackingParameter.values) parameter.key,
       _activityKey,
+      _presetKey,
     ]);
+    _preset = TrackingPreset.values.asNameMap()[values[_presetKey]];
     _activityType = ActivityType.values.firstWhere(
       (type) => type.name == values[_activityKey],
       orElse: () => ActivityType.automotiveNavigation,
@@ -179,13 +192,15 @@ class TrackingSettingsService {
 
   Future<void> saveTuning(TrackingParameter parameter, double value) async {
     final normalized = parameter.normalize(value);
+    final changed = (cachedTuning(parameter) - normalized).abs() > 0.000001;
     _tuning = {..._tuning, parameter: normalized};
-    await _write(parameter.key, normalized.toString());
+    await _saveEdit(parameter.key, normalized.toString(), changed: changed);
   }
 
   Future<void> saveActivityType(ActivityType activityType) async {
+    final changed = _activityType != activityType;
     _activityType = activityType;
-    await _write(_activityKey, activityType.name);
+    await _saveEdit(_activityKey, activityType.name, changed: changed);
   }
 
   Future<void> saveFilterSettings({
@@ -227,8 +242,13 @@ class TrackingSettingsService {
 
   Future<void> saveStopThreshold(Duration threshold) async {
     final clamped = clampThreshold(threshold);
+    final changed = cachedStopThreshold.inSeconds != clamped.inSeconds;
     _stopThreshold = clamped;
-    await _write(stopThresholdKey, clamped.inSeconds.toString());
+    await _saveEdit(
+      stopThresholdKey,
+      clamped.inSeconds.toString(),
+      changed: changed,
+    );
   }
 
   Future<LocationAccuracyMode> loadAccuracyMode() async {
@@ -237,8 +257,15 @@ class TrackingSettingsService {
   }
 
   Future<void> saveAccuracyMode(LocationAccuracyMode mode) async {
+    final changed = cachedAccuracyMode != mode;
     _accuracyMode = mode;
-    await _write(accuracyModeKey, mode.name);
+    await _saveEdit(accuracyModeKey, mode.name, changed: changed);
+  }
+
+  Future<void> _saveEdit(String key, String value, {required bool changed}) {
+    if (!changed) return _write(key, value);
+    _preset = TrackingPreset.custom;
+    return _writeValues({key: value, _presetKey: TrackingPreset.custom.name});
   }
 
   /// Keeps a stored or user-entered threshold inside the supported range.

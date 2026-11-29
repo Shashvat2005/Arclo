@@ -14,6 +14,7 @@ import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/screens/trip_history/trip_grouping.dart';
 import 'package:car_tracker/screens/trip_history/widgets/month_header.dart';
 import 'package:car_tracker/screens/trip_history/widgets/trip_card.dart';
+import 'package:car_tracker/services/import/trip_import_service.dart';
 import 'package:car_tracker/services/trip/trip_management_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:car_tracker/screens/trip_history/widgets/collections_view.dart';
@@ -367,11 +368,13 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    TripImportService.instance.addListener(_loadData);
     _loadData();
   }
 
   @override
   void dispose() {
+    TripImportService.instance.removeListener(_loadData);
     _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();

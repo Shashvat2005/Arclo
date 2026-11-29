@@ -62,7 +62,9 @@ class TripAnalyzer {
       totalDuration: _totalDuration(trip, samples),
       movingDuration: _movingDuration(trip, samples),
       stoppedDuration: _stoppedDuration(trip, samples),
-      totalDistance: samples.isEmpty ? 0 : samples.last.cumulativeDistance,
+      totalDistance: samples.isEmpty
+          ? FiniteValue.doubleValue(trip.totalDistance, min: 0)
+          : samples.last.cumulativeDistance,
       speed: _analyzeSpeed(trip, samples),
       elevation: _analyzeElevation(samples),
       gradient: _analyzeGradient(samples),
@@ -194,6 +196,11 @@ class TripAnalyzer {
   /// threshold. Capped at the trip's own length, so a GPS clock that runs
   /// ahead of the session cannot claim more movement than there was time for.
   Duration _movingDuration(Trip trip, List<TripSample> samples) {
+    if (samples.isEmpty) {
+      final total = _totalDuration(trip, samples).inMilliseconds;
+      final saved = FiniteValue.doubleValue(trip.movingDuration, min: 0) * 1000;
+      return Duration(milliseconds: math.min(saved, total).round());
+    }
     if (samples.length < 2) return Duration.zero;
 
     var millis = 0;
@@ -229,7 +236,15 @@ class TripAnalyzer {
   // ───────────────────────────────────────────────────────────────
 
   SpeedAnalysis _analyzeSpeed(Trip trip, List<TripSample> samples) {
-    if (samples.isEmpty) return SpeedAnalysis.empty;
+    if (samples.isEmpty) {
+      return SpeedAnalysis(
+        average: FiniteValue.doubleValue(trip.averageSpeed, min: 0),
+        movingAverage: FiniteValue.doubleValue(trip.movingAverageSpeed, min: 0),
+        max: FiniteValue.doubleValue(trip.maxSpeed, min: 0),
+        median: 0,
+        percentile85: 0,
+      );
+    }
 
     final distance = samples.last.cumulativeDistance;
     final total = _totalDuration(trip, samples).inMilliseconds / 1000.0;

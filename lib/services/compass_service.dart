@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter_compass/flutter_compass.dart';
+import 'package:flutter_device_compass/flutter_device_compass.dart';
 
 class CompassService {
   CompassService._();
