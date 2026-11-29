@@ -38,6 +38,14 @@ class DatabaseMigrations {
     await step(11, _migrationV11);
     await step(12, _migrationV12);
     await step(13, _migrationV13);
+    await step(14, _migrationV14);
+  }
+
+  static Future<void> _migrationV14(Database db) async {
+    await db.execute('''
+      ALTER TABLE ${DatabaseConstants.tripsTable}
+      ADD COLUMN ${DatabaseConstants.tripSavedRoute} TEXT;
+    ''');
   }
 
   /// Preserves the historical segment schema when upgrading an older installation.

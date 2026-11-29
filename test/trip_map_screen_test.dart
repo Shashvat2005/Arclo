@@ -111,15 +111,15 @@ void main() {
       expect(find.byIcon(Icons.close_fullscreen_rounded), findsOneWidget);
     });
 
-    testWidgets('omits the title chip when no name is supplied', (
+    testWidgets('shows a single saved track without a layer selector', (
       tester,
     ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: TripMapScreen(
             rawPoints: route,
-            filteredPoints: route,
-            layer: RouteLayer.filtered,
+            filteredPoints: const [],
+            layer: RouteLayer.raw,
           ),
         ),
       );
@@ -127,6 +127,11 @@ void main() {
 
       expect(find.byType(FlutterMap), findsOneWidget);
       expect(find.bySemanticsLabel('Close full-screen map'), findsOneWidget);
+      expect(find.text('Both'), findsNothing);
+      expect(
+        tester.widget<PolylineLayer>(find.byType(PolylineLayer)).polylines,
+        hasLength(1),
+      );
     });
   });
 
@@ -215,6 +220,50 @@ void main() {
   });
 
   group('full-screen framing and stats card', () {
+    testWidgets('switches between saved tracks and frames visible points', (
+      tester,
+    ) async {
+      final detour = point(9, 15);
+      final original = [...route.take(2), detour, ...route.skip(2)];
+      RouteLayer? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TripMapScreen(
+            rawPoints: original,
+            filteredPoints: route,
+            layer: RouteLayer.filtered,
+            onLayerChanged: (layer) => selected = layer,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final map = find.byType(TripRouteMap);
+      final state = tester.state<TripRouteMapState>(map);
+      bool detourIsVisible() =>
+          state.mapController.camera.visibleBounds.contains(detour.latLng);
+
+      expect(detourIsVisible(), isFalse);
+
+      await tester.tap(find.text('Original'));
+      await tester.pumpAndSettle();
+      expect(selected, RouteLayer.raw);
+      expect(detourIsVisible(), isTrue);
+      expect(
+        tester.widget<PolylineLayer>(find.byType(PolylineLayer)).polylines,
+        hasLength(1),
+      );
+
+      await tester.tap(find.text('Both'));
+      await tester.pumpAndSettle();
+      expect(selected, RouteLayer.both);
+      expect(detourIsVisible(), isTrue);
+      expect(
+        tester.widget<PolylineLayer>(find.byType(PolylineLayer)).polylines,
+        hasLength(2),
+      );
+    });
+
     testWidgets('initial camera frames both the start and the end', (
       tester,
     ) async {

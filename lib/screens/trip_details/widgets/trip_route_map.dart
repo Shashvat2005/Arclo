@@ -1,3 +1,4 @@
+import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/shadows.dart';
@@ -16,7 +17,18 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 /// Which polylines the route map draws.
-enum RouteLayer { filtered, raw, both }
+enum RouteLayer {
+  filtered(RouteView.filtered),
+  raw(RouteView.original),
+  both(RouteView.both);
+
+  const RouteLayer(this.view);
+
+  final RouteView view;
+
+  static RouteLayer fromView(RouteView view) =>
+      values.firstWhere((layer) => layer.view == view);
+}
 
 /// Overrides the map's single corner control.
 ///
@@ -53,10 +65,10 @@ class TripRouteMap extends StatefulWidget {
     this.fitPadding = const EdgeInsets.all(AppSpacing.xl),
   });
 
-  /// Every stored point for the trip, in order.
+  /// The original track when it was saved, in order.
   final List<LocationPoint> rawPoints;
 
-  /// The subset the location filter accepted.
+  /// The accepted track when it was saved.
   final List<LocationPoint> filteredPoints;
 
   final RouteLayer layer;
@@ -99,12 +111,6 @@ class TripRouteMapState extends State<TripRouteMap> {
   /// The live map camera, for hosts and tests that need to inspect framing.
   MapController get mapController => _controller;
 
-  List<LatLng> get _rawLatLngs =>
-      widget.rawPoints.map((p) => p.latLng).toList(growable: false);
-
-  List<LatLng> get _filteredLatLngs =>
-      widget.filteredPoints.map((p) => p.latLng).toList(growable: false);
-
   /// The route broken at any interval the recording could not account for, so
   /// an outage or an interruption reads as a gap rather than a straight line
   /// drawn through country the vehicle may never have crossed.
@@ -113,12 +119,18 @@ class TripRouteMapState extends State<TripRouteMap> {
   List<List<LatLng>> get _filteredSegments =>
       splitRouteAtGaps(widget.filteredPoints);
 
-  /// Prefers the filtered track for framing; falls back to raw.
-  List<LatLng> get _framingPoints =>
-      _filteredLatLngs.isNotEmpty ? _filteredLatLngs : _rawLatLngs;
+  List<LocationPoint> get _endpointTrack =>
+      widget.layer.view.showsFiltered && widget.filteredPoints.isNotEmpty
+      ? widget.filteredPoints
+      : widget.rawPoints;
 
   LatLngBounds? get _bounds {
-    final points = _framingPoints;
+    final points = [
+      if (widget.layer.view.showsOriginal)
+        for (final point in widget.rawPoints) point.latLng,
+      if (widget.layer.view.showsFiltered)
+        for (final point in widget.filteredPoints) point.latLng,
+    ];
     if (points.isEmpty) return null;
     if (points.length == 1) {
       return LatLngBounds(points.first, points.first);
@@ -142,7 +154,9 @@ class TripRouteMapState extends State<TripRouteMap> {
     // Re-frame when the visible track changes, so switching to Raw still
     // shows the whole thing.
     if (oldWidget.layer != widget.layer) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => fitRoute());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) fitRoute();
+      });
     }
   }
 
@@ -151,13 +165,12 @@ class TripRouteMapState extends State<TripRouteMap> {
     final colors = AppColors.of(context);
     final bounds = _bounds;
 
-    final showRaw =
-        widget.layer == RouteLayer.raw || widget.layer == RouteLayer.both;
-    final showFiltered =
-        widget.layer == RouteLayer.filtered || widget.layer == RouteLayer.both;
+    final showRaw = widget.layer.view.showsOriginal;
+    final showFiltered = widget.layer.view.showsFiltered;
 
-    final start = _framingPoints.isNotEmpty ? _framingPoints.first : null;
-    final end = _framingPoints.length > 1 ? _framingPoints.last : null;
+    final endpoints = _endpointTrack;
+    final start = endpoints.firstOrNull?.latLng;
+    final end = endpoints.length > 1 ? endpoints.last.latLng : null;
     final action = widget.cornerAction;
 
     // The corner control and the attribution float over these tiles too, so
@@ -378,9 +391,9 @@ class RouteMapLegend extends StatelessWidget {
         spacing: AppSpacing.md,
         runSpacing: AppSpacing.tight,
         children: [
-          if (layer != RouteLayer.filtered)
-            _LegendItem(color: colors.mapPolylineRaw, label: 'Raw'),
-          if (layer != RouteLayer.raw)
+          if (layer.view.showsOriginal)
+            _LegendItem(color: colors.mapPolylineRaw, label: 'Original'),
+          if (layer.view.showsFiltered)
             _LegendItem(color: colors.mapPolylineFiltered, label: 'Filtered'),
           _LegendItem(color: colors.success, label: 'Start'),
           _LegendItem(color: colors.error, label: 'End'),

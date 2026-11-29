@@ -68,6 +68,8 @@ class TripsTable {
 
       ${DatabaseConstants.tripRerouteCount} INTEGER,
 
+      ${DatabaseConstants.tripSavedRoute} TEXT,
+
       FOREIGN KEY (${DatabaseConstants.tripVehicleId})
       REFERENCES ${DatabaseConstants.vehiclesTable}(${DatabaseConstants.vehicleId})
       ON DELETE RESTRICT

@@ -1,3 +1,4 @@
+import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
@@ -13,6 +14,7 @@ import 'package:car_tracker/models/trip_analysis.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
+import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
 import 'package:car_tracker/screens/trip_details/trip_map_screen.dart';
 import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_action_sheets.dart';
@@ -71,6 +73,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   /// statistics run during build.
   TripAnalysis? _analysis;
   List<LocationPoint> _route = const [];
+  List<LocationPoint> _filteredRoute = const [];
 
   bool _loading = true;
   Object? _error;
@@ -124,10 +127,11 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
       if (!mounted) return;
       setState(() {
         _route = route;
+        _filteredRoute = route.onRoute;
         _collectionIds = collectionIds.toSet();
         _analysis = const TripAnalyzer().analyze(
           trip: _trip,
-          route: route,
+          route: _filteredRoute,
           vehicle: vehicle,
           vehicleTrips: vehicleTrips,
           recordedStops: stops,
@@ -199,7 +203,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         // is context for every number above it.
         if (_trip.isNavigation) _buildNavigationSection(),
         _buildNotesSection(),
-        if (analysis.hasRoute) _buildMap(analysis),
+        if (_route.isNotEmpty) _buildMap(analysis),
         if (analysis.hasChartableData) _buildSpeedSection(analysis),
         if (analysis.hasChartableData) _buildElevationSection(analysis),
         _buildClimbSection(analysis),
@@ -519,9 +523,8 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   // Map
   // ───────────────────────────────────────────────────────────────
 
-  /// Opens the route full screen. Passes the already-loaded points and the
-  /// currently selected layer straight through, so nothing is recalculated.
   void _openFullScreenMap({
+    required List<LocationPoint> original,
     required List<LocationPoint> filtered,
     required RouteLayer layer,
     required TripAnalysis analysis,
@@ -531,9 +534,12 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TripMapScreen(
-          rawPoints: _route,
+          rawPoints: original,
           filteredPoints: filtered,
           layer: layer,
+          onLayerChanged: (value) {
+            if (mounted) setState(() => _routeLayer = value);
+          },
           analysis: analysis,
           title: _trip.name.trim().isNotEmpty ? _trip.name.trim() : null,
         ),
@@ -542,41 +548,42 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   }
 
   Widget _buildMap(TripAnalysis analysis) {
-    final filtered = _route.onRoute;
-
-    // Recording now stores every usable fix, carrying the filter's verdict,
-    // so for anything recorded by the current pipeline the two tracks really
-    // do differ and this control has something to switch between. Trips
-    // recorded before that change hold only accepted fixes, and there the
-    // sets are identical — offering the switch would imply a comparison the
-    // data cannot make, so it stays hidden.
-    final hasDistinctTracks =
-        filtered.isNotEmpty && filtered.length != _route.length;
-    final layer = hasDistinctTracks ? _routeLayer : RouteLayer.filtered;
+    // Older trips have no explicit selection. Rejected fixes are the evidence
+    // that the original track is available for those trips.
+    final savedRoute =
+        _trip.savedRoute ??
+        (_filteredRoute.length < _route.length
+            ? RouteView.both
+            : RouteView.filtered);
+    final original = savedRoute.showsOriginal
+        ? _route
+        : const <LocationPoint>[];
+    final filtered = savedRoute.showsFiltered
+        ? _filteredRoute
+        : const <LocationPoint>[];
+    final canCompare = original.isNotEmpty && filtered.isNotEmpty;
+    final layer = canCompare
+        ? _routeLayer
+        : (original.isNotEmpty ? RouteLayer.raw : RouteLayer.filtered);
 
     return DetailSection(
       title: 'Route',
       padded: false,
-      trailing: hasDistinctTracks
-          ? DetailSegmentedControl<RouteLayer>(
-              values: const [
-                RouteLayer.filtered,
-                RouteLayer.raw,
-                RouteLayer.both,
-              ],
-              labels: const ['Filtered', 'Raw', 'Both'],
-              selected: _routeLayer,
-              onChanged: (value) {
-                triggerHaptic(HapticType.selectionClick);
-                setState(() => _routeLayer = value);
-              },
-            )
-          : null,
       child: Column(
         children: [
+          if (canCompare)
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.tight),
+              child: RouteViewSelector(
+                view: layer.view,
+                onChanged: (value) {
+                  setState(() => _routeLayer = RouteLayer.fromView(value));
+                },
+              ),
+            ),
           TripRouteMap(
-            rawPoints: _route,
-            filteredPoints: filtered.isEmpty ? _route : filtered,
+            rawPoints: original,
+            filteredPoints: filtered,
             layer: layer,
             // The same stops the section below lists, pinned on the route.
             stops: analysis.stops.stops,
@@ -585,27 +592,14 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
               tooltip: 'Open full-screen map',
               semanticLabel: 'Open full-screen map',
               onPressed: () => _openFullScreenMap(
-                filtered: filtered.isEmpty ? _route : filtered,
+                original: original,
+                filtered: filtered,
                 layer: layer,
                 analysis: analysis,
               ),
             ),
           ),
           RouteMapLegend(layer: layer),
-          if (!hasDistinctTracks)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.buttonCardGap,
-                0,
-                AppSpacing.buttonCardGap,
-                AppSpacing.buttonCardGap,
-              ),
-              child: DetailUnavailable(
-                message:
-                    'Raw and filtered tracks are identical: only accepted fixes '
-                    'are stored, so there are no rejected points to compare.',
-              ),
-            ),
         ],
       ),
     );
@@ -1028,10 +1022,12 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
     final observed = _trip.observedPointCount;
 
     if (gps.storedPoints == 0) {
-      return const DetailSection(
+      return DetailSection(
         title: 'GPS quality',
         child: DetailUnavailable(
-          message: 'No points were stored for this trip.',
+          message: _route.isEmpty
+              ? 'No points were stored for this trip.'
+              : 'No GPS fixes were accepted for trip statistics.',
         ),
       );
     }

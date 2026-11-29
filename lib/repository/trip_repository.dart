@@ -14,13 +14,10 @@ class TripRepository {
 
   /// Finishes an existing trip.
   Future<bool> finishTrip(Trip trip) async {
-    return await _tripDao.update(trip);
+    return await _tripDao.finish(trip);
   }
 
   /// Persists changes to an existing trip.
-  ///
-  /// Same write as [finishTrip], named for metadata edits so callers do not
-  /// have to pretend they are ending a recording.
   Future<bool> updateTrip(Trip trip) async {
     return await _tripDao.update(trip);
   }

@@ -3,8 +3,10 @@ import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_route_map.dart';
 import 'package:car_tracker/screens/trip_details/widgets/trip_stats_card.dart';
 import 'package:flutter/material.dart';
@@ -13,14 +15,14 @@ import 'package:flutter/material.dart';
 ///
 /// Renders the same [TripRouteMap] as the embedded card with its height
 /// released, so route drawing, markers, framing and interaction all come from
-/// one implementation. Nothing is recomputed: the caller passes the points,
-/// the layer, and the already-built [TripAnalysis].
-class TripMapScreen extends StatelessWidget {
+/// one implementation. The caller passes the saved tracks and [TripAnalysis].
+class TripMapScreen extends StatefulWidget {
   const TripMapScreen({
     super.key,
     required this.rawPoints,
     required this.filteredPoints,
     required this.layer,
+    this.onLayerChanged,
     this.analysis,
     this.title,
   });
@@ -28,13 +30,21 @@ class TripMapScreen extends StatelessWidget {
   final List<LocationPoint> rawPoints;
   final List<LocationPoint> filteredPoints;
 
-  /// The layer the embedded map was showing, carried over unchanged.
+  /// The initial layer from Trip Details.
   final RouteLayer layer;
+  final ValueChanged<RouteLayer>? onLayerChanged;
 
   /// Statistics for this trip. Null hides the stats card.
   final TripAnalysis? analysis;
 
   final String? title;
+
+  @override
+  State<TripMapScreen> createState() => _TripMapScreenState();
+}
+
+class _TripMapScreenState extends State<TripMapScreen> {
+  late RouteLayer _layer = widget.layer;
 
   /// Roughly the collapsed stats card. Used only to keep the framed route clear
   /// of it; the card itself sizes to its content.
@@ -45,15 +55,22 @@ class TripMapScreen extends StatelessWidget {
     final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final safeArea = MediaQuery.paddingOf(context);
-    final name = title?.trim();
-    final tripAnalysis = analysis;
+    final name = widget.title?.trim();
+    final hasTitle = name != null && name.isNotEmpty;
+    final tripAnalysis = widget.analysis;
+    final canCompare =
+        widget.rawPoints.isNotEmpty && widget.filteredPoints.isNotEmpty;
 
     // Frame the route inside the region the overlays leave visible, so the
     // start and end pins are never tucked under the control or the card.
     final fitPadding = EdgeInsets.only(
       left: AppSpacing.lg,
       right: AppSpacing.lg,
-      top: safeArea.top + AppSpacing.xxl,
+      top:
+          safeArea.top +
+          (canCompare
+              ? AppSpacing.xxxl + (hasTitle ? AppSpacing.xxl : 0)
+              : AppSpacing.xxl),
       bottom:
           safeArea.bottom +
           (tripAnalysis != null ? _collapsedCardExtent : AppSpacing.lg),
@@ -70,10 +87,10 @@ class TripMapScreen extends StatelessWidget {
           // Edge to edge and under the status bar; only the overlays are inset.
           Positioned.fill(
             child: TripRouteMap(
-              rawPoints: rawPoints,
-              filteredPoints: filteredPoints,
-              layer: layer,
-              stops: analysis?.stops.stops ?? const [],
+              rawPoints: widget.rawPoints,
+              filteredPoints: widget.filteredPoints,
+              layer: _layer,
+              stops: tripAnalysis?.stops.stops ?? const [],
               height: null,
               fitPadding: fitPadding,
               // Clears the status bar and notch.
@@ -92,7 +109,7 @@ class TripMapScreen extends StatelessWidget {
               ),
             ),
           ),
-          if (name != null && name.isNotEmpty)
+          if (hasTitle || canCompare)
             Positioned(
               top: 0,
               left: 0,
@@ -102,9 +119,24 @@ class TripMapScreen extends StatelessWidget {
                 bottom: false,
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.buttonCardGap),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _MapTitle(text: name),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (hasTitle) _MapTitle(text: name),
+                      if (hasTitle && canCompare)
+                        const SizedBox(height: AppSpacing.tight),
+                      if (canCompare)
+                        MapContrastScope(
+                          child: RouteViewSelector(
+                            view: _layer.view,
+                            onChanged: (value) {
+                              final layer = RouteLayer.fromView(value);
+                              setState(() => _layer = layer);
+                              widget.onLayerChanged?.call(layer);
+                            },
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),

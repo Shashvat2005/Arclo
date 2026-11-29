@@ -2,14 +2,9 @@ import 'package:flutter/material.dart';
 
 /// Which version of a recorded route is drawn.
 ///
-/// A trip now holds two tracks rather than one. Every usable fix is stored,
-/// carrying the filter's verdict, so there is the route the filter accepted —
-/// what distance and speed are measured from — and there is everything the
-/// sensor actually reported, drift and all.
-///
-/// Neither is "the" route. The filtered one answers "where did I go"; the
-/// original answers "what did the GPS see", which is the only way to tell a
-/// genuine detour from a bad fix. So the choice belongs to the user.
+/// The original track contains every usable GPS fix. The filtered track
+/// contains the fixes accepted for trip statistics. This choice is used both
+/// for display and for saving a finished recording.
 enum RouteView {
   /// Only the fixes that joined the route.
   filtered,

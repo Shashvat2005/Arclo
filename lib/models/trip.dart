@@ -1,3 +1,4 @@
+import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/core/navigation/trip_type.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:car_tracker/database/database_constants.dart';
@@ -82,6 +83,9 @@ class Trip {
   /// the same as zero.
   final int? observedPointCount;
 
+  /// The route versions selected at save time. Null for older or imported trips.
+  final RouteView? savedRoute;
+
   // ---------------------------------------------------------------------------
   // User Metadata
   // ---------------------------------------------------------------------------
@@ -162,6 +166,7 @@ class Trip {
 
     this.pointCount,
     this.observedPointCount,
+    this.savedRoute,
 
     this.isFavorite = false,
     this.notes,
@@ -200,6 +205,7 @@ class Trip {
       DatabaseConstants.tripMinElevation: minElevation,
       DatabaseConstants.tripPointCount: pointCount,
       DatabaseConstants.tripObservedPointCount: observedPointCount,
+      DatabaseConstants.tripSavedRoute: savedRoute?.name,
       DatabaseConstants.tripIsFavorite: isFavorite ? 1 : 0,
       DatabaseConstants.tripNotes: notes,
       DatabaseConstants.tripType: type.name,
@@ -253,6 +259,8 @@ class Trip {
       pointCount: map[DatabaseConstants.tripPointCount] as int?,
       // Null on rows written before the v8 migration.
       observedPointCount: map[DatabaseConstants.tripObservedPointCount] as int?,
+      savedRoute: RouteView.values
+          .asNameMap()[map[DatabaseConstants.tripSavedRoute]],
       // Rows written before the v4 migration have no value for these.
       isFavorite: (map[DatabaseConstants.tripIsFavorite] as int? ?? 0) == 1,
       notes: map[DatabaseConstants.tripNotes] as String?,
@@ -308,6 +316,7 @@ class Trip {
     double? minElevation,
     int? pointCount,
     int? observedPointCount,
+    RouteView? savedRoute,
     bool? isFavorite,
     String? notes,
     TripType? type,
@@ -346,6 +355,7 @@ class Trip {
       minElevation: minElevation ?? this.minElevation,
       pointCount: pointCount ?? this.pointCount,
       observedPointCount: observedPointCount ?? this.observedPointCount,
+      savedRoute: savedRoute ?? this.savedRoute,
       isFavorite: isFavorite ?? this.isFavorite,
       notes: clearNotes ? null : (notes ?? this.notes),
       type: type ?? this.type,

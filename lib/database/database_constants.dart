@@ -3,7 +3,7 @@ class DatabaseConstants {
 
   // Database
   static const String databaseName = "car_tracker.db";
-  static const int databaseVersion = 13;
+  static const int databaseVersion = 14;
 
   // ===========================
   // Table Names
@@ -72,6 +72,7 @@ class DatabaseConstants {
   /// [tripPointCount] counts only the stored route points, so the two together
   /// give an honest retention figure.
   static const String tripObservedPointCount = "observedPointCount";
+  static const String tripSavedRoute = "savedRoute";
 
   /// 0 or 1. Not null with a default so pre-existing rows migrate cleanly.
   static const String tripIsFavorite = "isFavorite";

@@ -23,6 +23,7 @@ import 'package:car_tracker/screens/home/widgets/home_bottom_card.dart';
 import 'package:car_tracker/screens/home/widgets/home_mode_selector.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/home/widgets/record_button.dart';
+import 'package:car_tracker/screens/home/widgets/save_trip_dialog.dart';
 import 'package:car_tracker/screens/home/widgets/trip_recovery_sheet.dart';
 import 'package:car_tracker/screens/home/widgets/vehicle/vehicle_select_dialog.dart';
 import 'package:car_tracker/services/location_service.dart';
@@ -100,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _starting = false;
   bool _paused = false;
   bool _stopping = false;
+  bool _choosingSaveRoute = false;
 
   DateTime? _tripStartTime;
 
@@ -108,8 +110,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// Tracker or Navigation. Presentation only — see [HomeMode].
   HomeMode _mode = HomeMode.tracker;
 
-  /// Which version of the route the map draws. A view, never a recording
-  /// decision: both tracks are stored whatever this says.
+  /// Which version of the route the live map draws.
   RouteView _routeView = RouteView.defaultView;
 
   StreamSubscription<double>? _compassSubscription;
@@ -455,6 +456,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (choice == _NavigationEnding.save) {
       await _stopAndSaveTracking(navigation: _navigation.outcome.toMetadata());
+      if (TripService.instance.isRecording) return;
     } else {
       // Straight through the existing lifecycle. Navigation has no discard
       // logic of its own: a trip is a trip, and duplicating the deletion path
@@ -935,7 +937,23 @@ class _HomeScreenState extends State<HomeScreen>
           await _resumeInterrupted(trip, route);
           return;
         case TripRecoveryChoice.finish:
-          await TripService.instance.finishInterruptedTrip(trip);
+          final selection = await showSaveTripDialog(
+            context,
+            allowNaming: false,
+          );
+          if (!mounted || selection == null) return;
+          try {
+            await TripService.instance.finishInterruptedTrip(
+              trip,
+              savedRoute: selection.route,
+            );
+          } catch (_) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Unable to save recovered trip')),
+            );
+            return;
+          }
         case TripRecoveryChoice.discard:
           await TripService.instance.discardInterruptedTrip(trip.id!);
         case null:
@@ -1056,35 +1074,31 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _stopAndSaveTracking({NavigationMetadata? navigation}) async {
-    if (!_tracking || _stopping) return;
+    if (!_tracking || _stopping || _choosingSaveRoute) return;
 
-    // The trip ends when STOP is pressed, not when the naming dialog is
-    // dismissed. Capture the end fix now; the stream stays live behind the
-    // dialog and would otherwise push the end time minutes later.
-    final endPoint = _currentPoint;
+    // Keep recording while the dialog is open so Cancel leaves a continuous
+    // track. Once Save is confirmed, stop accepting fixes before flushing.
+    _choosingSaveRoute = true;
+    final selection = await showSaveTripDialog(context).whenComplete(() {
+      _choosingSaveRoute = false;
+    });
+    if (!mounted || selection == null) return;
 
-    // Show dialog to get trip name before saving
-    final tripName = await _showTripNameDialog();
-    if (!mounted) return;
+    final end = _currentPoint ?? _currentLocation;
+    if (end == null) return;
 
     setState(() {
       _stopping = true;
       _statusMessage = 'Saving trip';
     });
 
-    // Fall back to the opening fix rather than skipping the save: leaving the
-    // trip unfinished would strand it in the database with no end time and
-    // leave TripService holding it, which then refuses the next start.
-    final end = endPoint ?? _currentLocation;
-
     try {
-      if (end != null) {
-        await TripService.instance.finishTrip(
-          endPoint: end,
-          tripName: tripName,
-          navigation: navigation,
-        );
-      }
+      await TripService.instance.finishTrip(
+        endPoint: end,
+        tripName: selection.name,
+        navigation: navigation,
+        savedRoute: selection.route,
+      );
     } catch (_) {
       if (!mounted) return;
       // The trip is still open in TripService and still holds its points, so
@@ -1169,35 +1183,6 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   double _toRadians(double degrees) => degrees * 3.141592653589793 / 180;
-
-  Future<String?> _showTripNameDialog() async {
-    final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Save Trip'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: 'Trip Name (optional)',
-            hintText: 'Morning commute…',
-          ),
-          textCapitalization: TextCapitalization.words,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, ''),
-            child: const Text('Skip'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
 
   List<List<LatLng>> get _filteredSegments =>
       _filteredSegmentsCache ??= splitRouteAtGaps(_filteredPoints);

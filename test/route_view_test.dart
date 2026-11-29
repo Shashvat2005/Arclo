@@ -7,6 +7,7 @@ import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
+import 'package:car_tracker/screens/home/widgets/save_trip_dialog.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_tuning_screen.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
@@ -155,6 +156,61 @@ void main() {
       expect(trip!.totalDistance, greaterThan(800));
       expect(trip.totalDistance, lessThan(1300));
     });
+  });
+
+  for (final savedRoute in RouteView.values) {
+    test('saving ${savedRoute.label} persists the choice and points', () async {
+      final id = await startTrip();
+      await service.savePoint(fix(second: 1));
+      await service.savePoint(
+        fix(second: 2, north: 100).copyWith(isFiltered: 1),
+      );
+      await service.savePoint(fix(second: 3, north: 25));
+
+      await service.finishTrip(
+        endPoint: fix(second: 3, north: 25),
+        savedRoute: savedRoute,
+      );
+
+      final trip = (await TripDao().getById(id))!;
+      final points = await LocationPointDao().getByTripId(id);
+      expect(trip.savedRoute, savedRoute);
+      expect(points.onRoute.length, 2);
+      expect(points.offRoute.length, savedRoute.showsOriginal ? 1 : 0);
+      expect(trip.totalDistance, closeTo(25, 1));
+      expect(trip.copyWith(name: 'Renamed').savedRoute, savedRoute);
+    });
+  }
+
+  testWidgets('save dialog returns the selected route and optional name', (
+    tester,
+  ) async {
+    ({String name, RouteView route})? selection;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async =>
+                  selection = await showSaveTripDialog(context),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Filtered'), findsOneWidget);
+    expect(find.text('Original'), findsOneWidget);
+    expect(find.text('Both'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' Morning drive ');
+    await tester.tap(find.text('Original'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(selection, (name: 'Morning drive', route: RouteView.original));
   });
 
   group('the route filter is a stated preference', () {

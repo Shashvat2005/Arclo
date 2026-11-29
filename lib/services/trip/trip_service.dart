@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/stop_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
@@ -64,6 +65,7 @@ class TripService {
   final StopRepository _stopRepository = StopRepository(StopDao());
 
   final List<LocationPoint> _pendingPoints = [];
+  Future<void>? _pointWrite;
 
   Timer? _flushTimer;
 
@@ -113,10 +115,24 @@ class TripService {
   }
 
   Future<void> _flushBuffer() async {
-    if (_pendingPoints.isEmpty) {
-      return;
-    }
+    while (_pointWrite != null || _pendingPoints.isNotEmpty) {
+      final inFlight = _pointWrite;
+      if (inFlight != null) {
+        await inFlight;
+        continue;
+      }
 
+      final write = _writePendingPoints();
+      _pointWrite = write;
+      try {
+        await write;
+      } finally {
+        _pointWrite = null;
+      }
+    }
+  }
+
+  Future<void> _writePendingPoints() async {
     final points = List<LocationPoint>.from(_pendingPoints);
 
     _pendingPoints.clear();
@@ -214,10 +230,8 @@ class TripService {
 
     final result = filter.process(point);
 
-    // Every usable fix is stored, and the filter's verdict is recorded on the
-    // row rather than deciding whether a row exists at all. The user asked to
-    // keep what the sensor actually reported; discarding it was losing the
-    // only copy.
+    // Buffer every usable fix with its filter verdict so the user can choose
+    // which route to keep when the recording ends.
     //
     // `savedPoint` deliberately keeps its old meaning — the fix that joined
     // the route — because the map, the distance and every statistic are built
@@ -325,6 +339,7 @@ class TripService {
     required LocationPoint endPoint,
     String? tripName,
     NavigationMetadata? navigation,
+    RouteView savedRoute = RouteView.both,
   }) async {
     //----------------------------------------------------------
     // Flush any remaining buffered points
@@ -405,6 +420,7 @@ class TripService {
       stopDuration: durations.stoppedSeconds,
       pausedDuration: durations.pausedSeconds,
       pointCount: statistics.pointCount,
+      savedRoute: savedRoute,
       // Unknown for a recovered trip: the observations from before the
       // interruption were never stored, so any figure here would be made up.
       observedPointCount: _isRecoveredTrip ? null : _observedPoints,
@@ -436,7 +452,9 @@ class TripService {
     // The single atomic commit. Everything above is either idempotent or a
     // read; if this throws, the trip stays open in the database and in this
     // service, which is what makes a failed save retryable instead of lost.
-    await _tripRepository.finishTrip(finishedTrip);
+    if (!await _tripRepository.finishTrip(finishedTrip)) {
+      throw StateError('Trip no longer exists.');
+    }
 
     //----------------------------------------------------------
     // Cleanup, only now that the trip is safely on disk
@@ -529,7 +547,10 @@ class TripService {
   /// The end point is the last stored route point, so the trip ends where the
   /// recording really stopped. Nothing is invented to bridge the interruption.
   /// Returns false when there is nothing to close it with.
-  Future<bool> finishInterruptedTrip(Trip trip) async {
+  Future<bool> finishInterruptedTrip(
+    Trip trip, {
+    RouteView savedRoute = RouteView.both,
+  }) async {
     if (isRecording) {
       throw StateError('A trip is already being recorded.');
     }
@@ -553,7 +574,12 @@ class TripService {
     _observedPoints = 0;
     _pendingPoints.clear();
 
-    await finishTrip(endPoint: route.last);
+    try {
+      await finishTrip(endPoint: route.last, savedRoute: savedRoute);
+    } catch (_) {
+      _currentTripId = null;
+      rethrow;
+    }
     return true;
   }
 
