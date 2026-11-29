@@ -1,5 +1,6 @@
 import 'dart:ui' show SemanticsAction;
 
+import 'package:car_tracker/design/widgets/value_wheel.dart';
 import 'package:car_tracker/core/location/accuracy_mode.dart';
 import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/core/location/route_view.dart';
@@ -292,47 +293,58 @@ void main() {
     );
   });
 
-  test('tracking presets persist movement settings together', () async {
-    final settings = TrackingSettingsService.instance;
-    final originalAccuracy = settings.cachedAccuracyMode;
-    final originalThreshold = settings.cachedStopThreshold;
-    final originalMaxAccuracy = settings.cachedFilterSettings.maxAccuracy;
-    addTearDown(() async {
+  test(
+    'tracking presets persist GPS, stops, and advanced settings together',
+    () async {
+      final settings = TrackingSettingsService.instance;
+      final originalAccuracy = settings.cachedAccuracyMode;
+      final originalThreshold = settings.cachedStopThreshold;
+      final originalMaxAccuracy = settings.cachedFilterSettings.maxAccuracy;
+      addTearDown(() async {
+        await settings.applyPreset(TrackingPreset.car);
+        await settings.saveAccuracyMode(originalAccuracy);
+        await settings.saveStopThreshold(originalThreshold);
+        await settings.saveFilterSettings(maxAccuracy: originalMaxAccuracy);
+      });
+
+      const stopThreshold = Duration(minutes: 4);
+      await settings.saveAccuracyMode(LocationAccuracyMode.maximum);
+      await settings.saveStopThreshold(stopThreshold);
+      await settings.saveFilterSettings(maxAccuracy: 42);
+      final previousFilterRead = settings.loadFilterSettings();
+      await settings.applyPreset(TrackingPreset.walk);
+      expect((await previousFilterRead).minMovementDistance, 3);
+
+      final walk = await settings.loadFilterSettings();
+      expect(settings.cachedPreset, TrackingPreset.walk);
+      expect(walk.minMovementDistance, 3);
+      expect(walk.maxAccuracy, 15);
+      expect(walk.maxSpeed, 8);
+      expect(walk.impliedSpeedSlack, 1.5);
+      expect(settings.cachedTuning(TrackingParameter.stationarySpeed), 0.3);
+      expect(settings.cachedTuning(TrackingParameter.movingSpeed), 0.8);
+      expect(settings.cachedTuning(TrackingParameter.stopDrift), 10);
+      expect(settings.cachedTuning(TrackingParameter.courseSpeed), 0.7);
+      expect(settings.cachedActivityType, ActivityType.fitness);
+      expect(await settings.loadAccuracyMode(), LocationAccuracyMode.balanced);
+      expect(await settings.loadStopThreshold(), const Duration(minutes: 1));
+
+      await settings.saveTuning(TrackingParameter.courseSpeed, 1);
+      expect(settings.cachedPreset, TrackingPreset.custom);
+
       await settings.applyPreset(TrackingPreset.car);
-      await settings.saveAccuracyMode(originalAccuracy);
-      await settings.saveStopThreshold(originalThreshold);
-      await settings.saveFilterSettings(maxAccuracy: originalMaxAccuracy);
-    });
-
-    const stopThreshold = Duration(minutes: 4);
-    await settings.saveAccuracyMode(LocationAccuracyMode.balanced);
-    await settings.saveStopThreshold(stopThreshold);
-    await settings.saveFilterSettings(maxAccuracy: 42);
-    await settings.applyPreset(TrackingPreset.walk);
-
-    final walk = await settings.loadFilterSettings();
-    expect(settings.cachedPreset, TrackingPreset.walk);
-    expect(walk.minMovementDistance, 3);
-    expect(walk.maxSpeed, 8);
-    expect(walk.impliedSpeedSlack, 1.5);
-    expect(settings.cachedTuning(TrackingParameter.stationarySpeed), 0.3);
-    expect(settings.cachedTuning(TrackingParameter.movingSpeed), 0.8);
-    expect(settings.cachedTuning(TrackingParameter.stopDrift), 10);
-    expect(settings.cachedTuning(TrackingParameter.courseSpeed), 0.7);
-    expect(settings.cachedActivityType, ActivityType.fitness);
-
-    await settings.saveTuning(TrackingParameter.courseSpeed, 1);
-    expect(settings.cachedPreset, TrackingPreset.custom);
-
-    await settings.applyPreset(TrackingPreset.car);
-    final car = await settings.loadFilterSettings();
-    expect(settings.cachedPreset, TrackingPreset.car);
-    expect(car.minMovementDistance, 5);
-    expect(car.maxSpeed, 70);
-    expect(car.maxAccuracy, 42);
-    expect(await settings.loadAccuracyMode(), LocationAccuracyMode.balanced);
-    expect(await settings.loadStopThreshold(), stopThreshold);
-  });
+      final car = await settings.loadFilterSettings();
+      expect(settings.cachedPreset, TrackingPreset.car);
+      expect(car.minMovementDistance, 5);
+      expect(car.maxSpeed, 70);
+      expect(car.maxAccuracy, 20);
+      expect(
+        await settings.loadAccuracyMode(),
+        LocationAccuracyMode.navigation,
+      );
+      expect(await settings.loadStopThreshold(), const Duration(minutes: 2));
+    },
+  );
 
   test('every tracking edit marks the preset Custom and persists it', () async {
     final settings = TrackingSettingsService.instance;
@@ -340,10 +352,10 @@ void main() {
     final threshold = settings.cachedStopThreshold;
     final maxAccuracy = settings.cachedFilterSettings.maxAccuracy;
     addTearDown(() async {
+      await settings.applyPreset(TrackingPreset.car);
       await settings.saveAccuracyMode(accuracy);
       await settings.saveStopThreshold(threshold);
       await settings.saveFilterSettings(maxAccuracy: maxAccuracy);
-      await settings.applyPreset(TrackingPreset.car);
     });
 
     for (final edit in <Future<void> Function()>[
@@ -355,7 +367,9 @@ void main() {
       () => settings.saveStopThreshold(
         settings.cachedStopThreshold + const Duration(minutes: 1),
       ),
-      () => settings.saveFilterSettings(maxAccuracy: maxAccuracy + 1),
+      () => settings.saveFilterSettings(
+        maxAccuracy: settings.cachedFilterSettings.maxAccuracy + 1,
+      ),
       () => settings.saveActivityType(ActivityType.fitness),
     ]) {
       await settings.applyPreset(TrackingPreset.car);
@@ -379,12 +393,9 @@ void main() {
     tester,
   ) async {
     final settings = TrackingSettingsService.instance;
-    final originalAccuracy = settings.cachedFilterSettings.maxAccuracy;
     await tester.runAsync(() => settings.applyPreset(TrackingPreset.walk));
-    addTearDown(() async {
-      await settings.saveFilterSettings(maxAccuracy: originalAccuracy);
-      await settings.applyPreset(TrackingPreset.car);
-    });
+    final originalAccuracy = settings.cachedFilterSettings.maxAccuracy;
+    addTearDown(() => settings.applyPreset(TrackingPreset.car));
 
     await tester.pumpWidget(
       const MaterialApp(
@@ -392,7 +403,7 @@ void main() {
       ),
     );
     expect(find.text('Walk'), findsOneWidget);
-    final slider = tester.widget<Slider>(
+    final slider = tester.widget<ValueWheel>(
       find.byKey(TrackingSection.maxAccuracySliderKey),
     );
     await tester.runAsync(() async {
@@ -414,6 +425,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Custom'), findsOneWidget);
     expect(settings.cachedFilterSettings.maxAccuracy, originalAccuracy + 1);
+  });
+
+  testWidgets('an open Advanced Tracking wheel follows a preset change', (
+    tester,
+  ) async {
+    final settings = TrackingSettingsService.instance;
+    await tester.runAsync(() => settings.applyPreset(TrackingPreset.car));
+    addTearDown(() => settings.applyPreset(TrackingPreset.car));
+    await tester.pumpWidget(const MaterialApp(home: TrackingTuningScreen()));
+
+    final wheel = find.byKey(ValueKey(TrackingParameter.maxSpeed.key));
+    Finder speedLabel(String value) =>
+        find.descendant(of: wheel, matching: find.text(value));
+    expect(speedLabel('252 km/h'), findsOneWidget);
+
+    await tester.runAsync(() => settings.applyPreset(TrackingPreset.walk));
+    await tester.pumpAndSettle();
+    expect(speedLabel('29 km/h'), findsOneWidget);
+    expect(
+      tester.getCenter(speedLabel('29 km/h')).dx,
+      closeTo(tester.getCenter(wheel).dx, 2),
+    );
   });
 
   group('choosing which route to look at', () {
@@ -489,8 +522,28 @@ void main() {
       await tester.scrollUntilVisible(find.text('Minimum Heading Speed'), 250);
       expect(find.text('Minimum Heading Speed'), findsOneWidget);
       if (platform == TargetPlatform.iOS) {
-        await tester.scrollUntilVisible(find.text('GPS Activity Hint'), 150);
-        expect(find.text('GPS Activity Hint'), findsOneWidget);
+        final activity = find.text('GPS Activity Hint');
+        await tester.scrollUntilVisible(
+          activity,
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(activity);
+        await tester.tap(activity);
+        await tester.pumpAndSettle();
+        final settings = TrackingSettingsService.instance;
+        final previous = settings.cachedActivityType;
+        addTearDown(() => settings.saveActivityType(previous));
+        final airborne = find.text('Airborne');
+        await tester.ensureVisible(airborne);
+        expect(airborne.hitTestable(), findsOneWidget);
+        await tester.runAsync(() async {
+          await tester.tap(airborne);
+          await settings.loadFilterSettings();
+        });
+        await tester.pumpAndSettle();
+        expect(settings.cachedActivityType, ActivityType.airborne);
+        expect(find.text('Airborne'), findsOneWidget);
       } else {
         expect(find.text('GPS Activity Hint'), findsNothing);
       }

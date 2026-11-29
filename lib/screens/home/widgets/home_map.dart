@@ -3,6 +3,7 @@ import 'package:car_tracker/screens/home/navigation/navigation_route_layer.dart'
 import 'package:car_tracker/screens/shared/app_tile_layer.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/core/location/route_view.dart';
+import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
@@ -184,16 +185,7 @@ class HomeMap extends StatelessWidget {
                 point: markerPoint,
                 width: 48,
                 height: 48,
-                child: safeBearing == null
-                    ? const _UnknownHeadingMarker()
-                    : Transform.rotate(
-                        angle: MapOrientationController.toRadians(safeBearing),
-                        child: const Icon(
-                          Icons.navigation_rounded,
-                          color: Color(0xFF2563EB),
-                          size: 32,
-                        ),
-                      ),
+                child: _VehicleMarker(bearing: safeBearing),
               ),
             ],
           ),
@@ -218,21 +210,46 @@ class HomeMap extends StatelessWidget {
 /// be read as pointing anywhere, which is the point. It becomes the arrow the
 /// moment a course is trustworthy — at a walking pace on foot, at road speed
 /// in a car — and goes back to a dot at a standstill outside a recording.
-class _UnknownHeadingMarker extends StatelessWidget {
-  const _UnknownHeadingMarker();
+class _VehicleMarker extends StatelessWidget {
+  const _VehicleMarker({required this.bearing});
 
-  static const Color _brand = Color(0xFF2563EB);
+  final double? bearing;
 
   @override
   Widget build(BuildContext context) {
+    final fill = MapContrastScope.vehicleMarkerColorOf(context);
+    final outline = fill.computeLuminance() > 0.179
+        ? Colors.black
+        : Colors.white;
+    final heading = bearing;
+    if (heading != null) {
+      return Transform.rotate(
+        angle: MapOrientationController.toRadians(heading),
+        child: Icon(
+          Icons.navigation_rounded,
+          color: fill,
+          size: 32,
+          shadows: [
+            for (final offset in const [
+              Offset(-1, 0),
+              Offset(1, 0),
+              Offset(0, -1),
+              Offset(0, 1),
+            ])
+              Shadow(color: outline, offset: offset),
+          ],
+        ),
+      );
+    }
+
     return Center(
       child: Container(
         width: 18,
         height: 18,
         decoration: BoxDecoration(
-          color: _brand,
+          color: fill,
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 3),
+          border: Border.all(color: outline, width: 3),
           boxShadow: const [
             BoxShadow(color: Color(0x33000000), blurRadius: 4, spreadRadius: 1),
           ],

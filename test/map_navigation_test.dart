@@ -1,11 +1,16 @@
 import 'dart:math' as math;
 
 import 'package:car_tracker/core/orientation/map_orientation.dart';
+import 'package:car_tracker/core/map/map_provider.dart';
+import 'package:car_tracker/design/map_contrast.dart';
+import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/home/home_screen.dart';
 import 'package:car_tracker/screens/home/widgets/compass_widget.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
+import 'package:car_tracker/services/map_settings_service.dart';
+import 'package:car_tracker/services/settings_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -51,6 +56,47 @@ void main() {
   // Lets a map actually build: the default provider now draws, and
   // flutter_map's tile cache asks path_provider for a directory.
   stubTileCache('map_navigation');
+
+  testWidgets('the vehicle follows tile contrast and honors a custom color', (
+    tester,
+  ) async {
+    final settings = MapSettingsService.withStore(InMemorySettingsStore());
+    await settings.load();
+    await settings.setMapTilerKey('test-key');
+    await settings.setKind(MapProviderKind.maptiler);
+    final point = here();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MapContrastScope(
+            settings: settings,
+            child: HomeMap(
+              mapController: MapController(),
+              rawSegments: const [],
+              filteredSegments: const [],
+              currentPoint: point,
+              initialLocation: point,
+              markerBearing: 90,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Icon marker() => tester.widget<Icon>(find.byIcon(Icons.navigation_rounded));
+    expect(marker().color, AppMapColors.vehicleMarkerOnLight);
+    await settings.setStyle(MapStyle.dark);
+    await tester.pump();
+    expect(marker().color, AppMapColors.vehicleMarkerOnDark);
+
+    await settings.setVehicleMarkerColor(const Color(0xFF111111));
+    await tester.pump();
+    expect(marker().color, const Color(0xFF111111));
+    expect(marker().shadows?.first.color, Colors.white);
+    await settings.setVehicleMarkerColor(null);
+    await tester.pump();
+    expect(marker().color, AppMapColors.vehicleMarkerOnDark);
+  });
 
   group('the camera convention, measured rather than assumed', () {
     late MapController controller;

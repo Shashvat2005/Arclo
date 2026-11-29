@@ -123,6 +123,33 @@ void main() {
     });
   });
 
+  testWidgets('a custom vehicle marker color is saved and can be reset', (
+    tester,
+  ) async {
+    final store = InMemorySettingsStore();
+    settings = MapSettingsService.withStore(store);
+    await settings.load();
+    await pumpMaps(tester);
+
+    final row = find.text('Vehicle Marker Color');
+    await tapAndSettle(tester, row);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Hex color'),
+      '#D45119',
+    );
+    await tapAndSettle(tester, find.text('Save'));
+
+    final reloaded = MapSettingsService.withStore(store);
+    await reloaded.load();
+    expect(reloaded.vehicleMarkerColor, const Color(0xFFD45119));
+    expect(find.text('Custom'), findsOneWidget);
+
+    await tapAndSettle(tester, row);
+    await tapAndSettle(tester, find.text('Automatic').last);
+    await reloaded.load();
+    expect(reloaded.vehicleMarkerColor, isNull);
+  });
+
   group('an existing installation keeps what it chose', () {
     test(
       'a stored MapTiler selection is not replaced by the default',

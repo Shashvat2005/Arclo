@@ -1,7 +1,9 @@
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
+import 'package:car_tracker/design/widgets/value_wheel.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
+import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -33,14 +35,14 @@ class TrackingTuningScreen extends StatelessWidget {
                 const SettingsSection(
                   title: 'Route Filter',
                   children: [
-                    _TuningSlider(
+                    _TuningWheel(
                       parameter: TrackingParameter.maxSpeed,
                       title: 'Maximum Plausible Speed',
                       description:
                           'Exclude fixes that imply a speed above this limit.',
                       speed: true,
                     ),
-                    _TuningSlider(
+                    _TuningWheel(
                       parameter: TrackingParameter.jumpTolerance,
                       title: 'GPS Jump Tolerance',
                       description:
@@ -52,20 +54,20 @@ class TrackingTuningScreen extends StatelessWidget {
                 const SettingsSection(
                   title: 'Stop Detection',
                   children: [
-                    _TuningSlider(
+                    _TuningWheel(
                       parameter: TrackingParameter.stationarySpeed,
                       title: 'Stationary Speed',
                       description:
                           'A fix at or below this speed can start a stop.',
                       speed: true,
                     ),
-                    _TuningSlider(
+                    _TuningWheel(
                       parameter: TrackingParameter.movingSpeed,
                       title: 'Moving Speed',
                       description: 'A fix above this speed ends a stop.',
                       speed: true,
                     ),
-                    _TuningSlider(
+                    _TuningWheel(
                       parameter: TrackingParameter.stopDrift,
                       title: 'Minimum Drift Tolerance',
                       description:
@@ -76,7 +78,7 @@ class TrackingTuningScreen extends StatelessWidget {
                 const SettingsSection(
                   title: 'Map Heading',
                   children: [
-                    _TuningSlider(
+                    _TuningWheel(
                       parameter: TrackingParameter.courseSpeed,
                       title: 'Minimum Heading Speed',
                       description:
@@ -99,8 +101,8 @@ class TrackingTuningScreen extends StatelessWidget {
   }
 }
 
-class _TuningSlider extends StatefulWidget {
-  const _TuningSlider({
+class _TuningWheel extends StatefulWidget {
+  const _TuningWheel({
     required this.parameter,
     required this.title,
     required this.description,
@@ -113,18 +115,35 @@ class _TuningSlider extends StatefulWidget {
   final bool speed;
 
   @override
-  State<_TuningSlider> createState() => _TuningSliderState();
+  State<_TuningWheel> createState() => _TuningWheelState();
 }
 
-class _TuningSliderState extends State<_TuningSlider> {
+class _TuningWheelState extends State<_TuningWheel> {
   final _settings = TrackingSettingsService.instance;
   late double _value = _settings.cachedTuning(widget.parameter);
+
+  @override
+  void initState() {
+    super.initState();
+    _settings.addListener(_syncValue);
+  }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_syncValue);
+    super.dispose();
+  }
+
+  void _syncValue() {
+    final value = _settings.cachedTuning(widget.parameter);
+    if (_value != value) setState(() => _value = value);
+  }
 
   String _format(double value) {
     final locale = MaterialLocalizations.of(context);
     if (!widget.speed) return '${locale.formatDecimal(value.round())} m';
     final kmh = value * 3.6;
-    return kmh >= 10
+    return kmh >= 10 && widget.parameter.step * 3.6 >= 1
         ? '${locale.formatDecimal(kmh.round())} km/h'
         : '${kmh.toStringAsFixed(1)} km/h';
   }
@@ -146,7 +165,8 @@ class _TuningSliderState extends State<_TuningSlider> {
               color: colors.textSecondary,
             ),
           ),
-          Slider(
+          const SizedBox(height: AppSpacing.tight),
+          ValueWheel(
             key: ValueKey(parameter.key),
             value: _value,
             min: parameter.minimum,
@@ -154,20 +174,10 @@ class _TuningSliderState extends State<_TuningSlider> {
             divisions:
                 ((parameter.maximum - parameter.minimum) / parameter.step)
                     .round(),
-            label: _format(_value),
-            semanticFormatterCallback: (value) =>
-                '${widget.title}, ${_format(value)}',
+            label: widget.title,
+            formatValue: _format,
             onChanged: (value) => setState(() => _value = value),
             onChangeEnd: (value) => _settings.saveTuning(parameter, value),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: ExcludeSemantics(
-              child: Text(
-                _format(_value),
-                style: AppTypography.labelMedium.copyWith(color: colors.brand),
-              ),
-            ),
           ),
           const SizedBox(height: AppSpacing.sm),
         ],
@@ -179,6 +189,7 @@ class _TuningSliderState extends State<_TuningSlider> {
 class _ActivityPicker extends StatelessWidget {
   const _ActivityPicker();
 
+  static final _settings = TrackingSettingsService.instance;
   static const _labels = {
     ActivityType.automotiveNavigation: 'Automotive Navigation',
     ActivityType.fitness: 'Fitness',
@@ -187,34 +198,56 @@ class _ActivityPicker extends StatelessWidget {
     ActivityType.airborne: 'Airborne',
   };
 
+  Future<void> _chooseActivity(BuildContext context) async {
+    final selected = await showDialog<ActivityType>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('GPS Activity Hint'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: Text('Helps iOS manage location updates during recording.'),
+          ),
+          RadioGroup<ActivityType>(
+            groupValue: _settings.cachedActivityType,
+            onChanged: (type) => Navigator.pop(context, type),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in _labels.entries)
+                  RadioListTile<ActivityType>(
+                    value: entry.key,
+                    title: Text(entry.value),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || selected == null) return;
+    await _settings.saveActivityType(selected);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final settings = TrackingSettingsService.instance;
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: DropdownButtonFormField<ActivityType>(
-        initialValue: settings.cachedActivityType,
-        isExpanded: true,
-        itemHeight: null,
-        decoration: const InputDecoration(
-          labelText: 'GPS Activity Hint',
-          helperText: 'Helps iOS manage location updates during recording.',
-          helperMaxLines: 3,
-        ),
-        items: [
-          for (final entry in _labels.entries)
-            DropdownMenuItem(
-              value: entry.key,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                child: Text(entry.value),
-              ),
-            ),
-        ],
-        onChanged: (type) {
-          if (type != null) settings.saveActivityType(type);
-        },
-      ),
+    return ListenableBuilder(
+      listenable: _settings,
+      builder: (context, _) {
+        final selected = _labels[_settings.cachedActivityType]!;
+        return SettingsTile(
+          icon: Icons.gps_fixed_rounded,
+          title: 'GPS Activity Hint',
+          subtitle: selected,
+          semanticValue: selected,
+          onTap: () => _chooseActivity(context),
+        );
+      },
     );
   }
 }

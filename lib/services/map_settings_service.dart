@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:car_tracker/core/map/map_provider.dart';
 import 'package:car_tracker/core/offline/offline_map_selection.dart';
@@ -36,6 +37,7 @@ class MapSettingsService extends ChangeNotifier {
   static const String customKeyKey = 'map_custom_api_key';
   static const String customNameKey = 'map_custom_name';
   static const String customAttributionKey = 'map_custom_attribution';
+  static const String vehicleMarkerColorKey = 'map_vehicle_marker_color';
 
   /// Whether the one-time "you can add a MapTiler key" offer has been made.
   static const String introSeenKey = 'map_provider_intro_seen';
@@ -70,6 +72,7 @@ class MapSettingsService extends ChangeNotifier {
   int? _zoom;
   String _maptilerKey = '';
   CustomProviderSettings _custom = const CustomProviderSettings();
+  Color? _vehicleMarkerColor;
   bool _loaded = false;
 
   bool _introSeen = false;
@@ -107,6 +110,7 @@ class MapSettingsService extends ChangeNotifier {
   List<MapStyle> get availableStyles => _kind.supportedStyles;
 
   CustomProviderSettings get custom => _custom;
+  Color? get vehicleMarkerColor => _vehicleMarkerColor;
 
   /// Whether the first-launch MapTiler offer has already been shown.
   ///
@@ -292,6 +296,14 @@ class MapSettingsService extends ChangeNotifier {
     _sourceMode = MapSourceMode.fromName(await _read(sourceModeKey));
     _offlineMapId = int.tryParse(await _read(offlineMapKey) ?? '');
     _maptilerKey = await _read(maptilerKeyKey) ?? '';
+    final markerColor = int.tryParse(
+      await _read(vehicleMarkerColorKey) ?? '',
+      radix: 16,
+    );
+    _vehicleMarkerColor =
+        markerColor != null && markerColor >= 0 && markerColor <= 0xffffff
+        ? Color(0xff000000 | markerColor)
+        : null;
     _custom = CustomProviderSettings(
       tileUrl: await _read(customUrlKey) ?? '',
       apiKey: await _read(customKeyKey) ?? '',
@@ -386,6 +398,22 @@ class MapSettingsService extends ChangeNotifier {
     await _write(styleKey, style.name);
   }
 
+  /// Null follows the active map style. Custom marker colours are opaque.
+  Future<void> setVehicleMarkerColor(Color? color) async {
+    final opaque = color == null
+        ? null
+        : Color(0xff000000 | (color.toARGB32() & 0xffffff));
+    if (_vehicleMarkerColor == opaque) return;
+    _vehicleMarkerColor = opaque;
+    notifyListeners();
+    await _write(
+      vehicleMarkerColorKey,
+      opaque == null
+          ? ''
+          : (opaque.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0'),
+    );
+  }
+
   /// Stores a MapTiler key, or clears it when [key] is blank.
   Future<void> setMapTilerKey(String key) async {
     _maptilerKey = key.trim();
@@ -410,6 +438,7 @@ class MapSettingsService extends ChangeNotifier {
     _style = MapStyle.standard;
     _maptilerKey = '';
     _custom = const CustomProviderSettings();
+    _vehicleMarkerColor = null;
     _introSeen = false;
     _sourceMode = MapSourceMode.automatic;
     _offlineMapId = null;

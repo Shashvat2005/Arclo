@@ -9,6 +9,7 @@ import 'package:car_tracker/screens/settings/offline/offline_maps_screen.dart';
 import 'package:car_tracker/screens/settings/widgets/maptiler_key_dialog.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
+import 'package:car_tracker/screens/settings/widgets/vehicle_marker_color_dialog.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:flutter/material.dart';
@@ -155,6 +156,16 @@ class _MapsSectionState extends State<MapsSection> {
 
   Future<void> _editMapTilerKey() => showMapTilerKeyDialog(context, _settings);
 
+  Future<void> _editVehicleMarkerColor() async {
+    final selected = await showDialog<VehicleMarkerColorChoice>(
+      context: context,
+      builder: (_) =>
+          VehicleMarkerColorDialog(initialColor: _settings.vehicleMarkerColor),
+    );
+    if (!mounted || selected == null) return;
+    await _settings.setVehicleMarkerColor(selected.color);
+  }
+
   Future<void> _editCustomProvider() async {
     final updated = await showModalBottomSheet<CustomProviderSettings>(
       context: context,
@@ -175,6 +186,9 @@ class _MapsSectionState extends State<MapsSection> {
       builder: (context, _) {
         final config = _settings.config;
         final kind = _settings.kind;
+        final markerMode = _settings.vehicleMarkerColor == null
+            ? 'Automatic'
+            : 'Custom';
 
         return SettingsSection(
           title: 'Maps',
@@ -208,6 +222,15 @@ class _MapsSectionState extends State<MapsSection> {
                 trailing: _Value(text: _settings.style.label),
                 onTap: _chooseStyle,
               ),
+
+            SettingsTile(
+              icon: Icons.navigation_outlined,
+              title: 'Vehicle Marker Color',
+              subtitle: 'Choose the color of your position on the map',
+              semanticValue: markerMode,
+              trailing: _Value(text: markerMode),
+              onTap: _editVehicleMarkerColor,
+            ),
 
             if (kind.requiresApiKey)
               SettingsTile(

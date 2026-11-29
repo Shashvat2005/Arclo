@@ -5,6 +5,7 @@ import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
+import 'package:car_tracker/design/widgets/value_wheel.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_tuning_screen.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
@@ -15,7 +16,7 @@ import 'package:flutter/material.dart';
 class TrackingSection extends StatefulWidget {
   const TrackingSection({super.key});
 
-  /// Keys for the three sliders in this section, so a test can address one
+  /// Keys for the three wheels in this section, so a test can address one
   /// without depending on the order they happen to be built in.
   static const Key stopThresholdSliderKey = ValueKey('stop-threshold-slider');
   static const Key maxAccuracySliderKey = ValueKey(
@@ -47,21 +48,33 @@ class _TrackingSectionState extends State<TrackingSection> {
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_syncFromSettings);
     if (_loading) _load();
   }
 
-  Future<void> _load() async {
-    final threshold = await _settings.loadStopThreshold();
-    final accuracy = await _settings.loadAccuracyMode();
-    final filter = await _settings.loadFilterSettings();
+  @override
+  void dispose() {
+    _settings.removeListener(_syncFromSettings);
+    super.dispose();
+  }
 
-    if (!mounted) return;
+  void _syncFromSettings() {
     setState(() {
-      _threshold = threshold;
-      _accuracy = accuracy;
-      _filter = filter;
-      _loading = false;
+      _threshold = _settings.cachedStopThreshold;
+      _accuracy = _settings.cachedAccuracyMode;
+      _filter = _settings.cachedFilterSettings;
     });
+  }
+
+  Future<void> _load() async {
+    await Future.wait([
+      _settings.loadStopThreshold(),
+      _settings.loadAccuracyMode(),
+      _settings.loadFilterSettings(),
+    ]);
+    if (!mounted) return;
+    _loading = false;
+    _syncFromSettings();
   }
 
   /// Slides without touching the database; the value is written once the
@@ -72,13 +85,9 @@ class _TrackingSectionState extends State<TrackingSection> {
     setState(() => _threshold = option);
   }
 
-  Future<void> _commitThreshold(double index) async {
-    final save = _settings.saveStopThreshold(
-      TrackingSettingsService.options[index.round()],
-    );
-    setState(() => _threshold = _settings.cachedStopThreshold);
-    await save;
-  }
+  Future<void> _commitThreshold(double index) => _settings.saveStopThreshold(
+    TrackingSettingsService.options[index.round()],
+  );
 
   Future<void> _editPreset() async {
     final selected = _settings.cachedPreset;
@@ -90,7 +99,7 @@ class _TrackingSectionState extends State<TrackingSection> {
       builder: (sheetContext) => _SheetShell(
         title: 'Tracking Preset',
         subtitle:
-            'Sets movement, speed, stop sensitivity, and GPS heading for the next recording.',
+            'Applies GPS accuracy, automatic stops, route filtering, and advanced tracking settings.',
         children: [
           for (final preset in TrackingPreset.values)
             _OptionRow(
@@ -104,30 +113,19 @@ class _TrackingSectionState extends State<TrackingSection> {
     );
 
     if (chosen == null || !mounted) return;
-    final save = _settings.applyPreset(chosen);
-    setState(() => _filter = _settings.cachedFilterSettings);
-    await save;
+    await _settings.applyPreset(chosen);
   }
 
-  Future<void> _commitMinimumMovement(double value) async {
-    final save = _settings.saveFilterSettings(minMovementDistance: value);
-    final distance = _settings.cachedTuning(TrackingParameter.minMovement);
-    setState(() => _filter = _filter.copyWith(minMovementDistance: distance));
-    await save;
-  }
+  Future<void> _commitMinimumMovement(double value) =>
+      _settings.saveFilterSettings(minMovementDistance: value);
 
-  Future<void> _commitMaxAccuracy(double value) async {
-    final save = _settings.saveFilterSettings(maxAccuracy: value);
-    setState(() => _filter = _settings.cachedFilterSettings);
-    await save;
-  }
+  Future<void> _commitMaxAccuracy(double value) =>
+      _settings.saveFilterSettings(maxAccuracy: value);
 
   Future<void> _openAdvancedTracking() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => const TrackingTuningScreen()),
     );
-    if (!mounted) return;
-    setState(() => _filter = _settings.cachedFilterSettings);
   }
 
   Future<void> _editAccuracy() async {
@@ -141,9 +139,7 @@ class _TrackingSectionState extends State<TrackingSection> {
 
     if (chosen == null || !mounted) return;
 
-    final save = _settings.saveAccuracyMode(chosen);
-    setState(() => _accuracy = chosen);
-    await save;
+    await _settings.saveAccuracyMode(chosen);
   }
 
   @override
@@ -160,7 +156,7 @@ class _TrackingSectionState extends State<TrackingSection> {
           trailing: _Value(text: _loading ? '—' : presetLabel),
           onTap: _loading ? null : _editPreset,
         ),
-        // One control, so the row and its slider stay in a single Column
+        // One control, so the row and its wheel stay in a single Column
         // rather than being split by a divider.
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,7 +180,7 @@ class _TrackingSectionState extends State<TrackingSection> {
                 AppSpacing.md,
                 AppSpacing.md,
               ),
-              child: _ThresholdSlider(
+              child: _ThresholdWheel(
                 threshold: _threshold,
                 enabled: !_loading,
                 onChanged: _previewThreshold,
@@ -225,8 +221,8 @@ class _TrackingSectionState extends State<TrackingSection> {
               ),
               child: Column(
                 children: [
-                  _FilterSlider(
-                    sliderKey: TrackingSection.maxAccuracySliderKey,
+                  _FilterWheel(
+                    wheelKey: TrackingSection.maxAccuracySliderKey,
                     label: 'Ignore fixes less accurate than',
                     value: _filter.maxAccuracy,
                     min: TrackingParameter.maxAccuracy.minimum,
@@ -238,8 +234,8 @@ class _TrackingSectionState extends State<TrackingSection> {
                     onChangeEnd: _commitMaxAccuracy,
                   ),
                   const SizedBox(height: AppSpacing.sm),
-                  _FilterSlider(
-                    sliderKey: TrackingSection.minMovementSliderKey,
+                  _FilterWheel(
+                    wheelKey: TrackingSection.minMovementSliderKey,
                     label: 'Minimum movement between points',
                     value: _filter.minMovementDistance,
                     min: TrackingParameter.minMovement.minimum,
@@ -268,13 +264,13 @@ class _TrackingSectionState extends State<TrackingSection> {
   }
 }
 
-/// The stop threshold, as a slider over [TrackingSettingsService.options].
+/// The stop threshold, as a wheel over [TrackingSettingsService.options].
 ///
 /// Index-based rather than seconds-based: the steps are deliberately uneven,
 /// so a linear slider over seconds would give a third of its travel to the
 /// half-minute that matters and squeeze the rest.
-class _ThresholdSlider extends StatelessWidget {
-  const _ThresholdSlider({
+class _ThresholdWheel extends StatelessWidget {
+  const _ThresholdWheel({
     required this.threshold,
     required this.enabled,
     required this.onChanged,
@@ -299,31 +295,19 @@ class _ThresholdSlider extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            activeTrackColor: colors.brand,
-            inactiveTrackColor: colors.brand.withValues(alpha: 0.18),
-            thumbColor: Colors.white,
-            overlayColor: colors.brand.withValues(alpha: 0.12),
-            // The steps are close together; tick marks would read as noise.
-            showValueIndicator: ShowValueIndicator.never,
-            trackHeight: 4,
-          ),
-          child: Slider(
-            key: TrackingSection.stopThresholdSliderKey,
-            value: index,
-            min: 0,
-            max: (options.length - 1).toDouble(),
-            divisions: options.length - 1,
-            onChanged: enabled ? onChanged : null,
-            onChangeEnd: enabled ? onChangeEnd : null,
-            semanticFormatterCallback: (value) =>
-                'Automatic stop threshold, '
-                '${TrackingSettingsService.describe(options[value.round()])}',
-          ),
+        ValueWheel(
+          key: TrackingSection.stopThresholdSliderKey,
+          value: index,
+          min: 0,
+          max: (options.length - 1).toDouble(),
+          divisions: options.length - 1,
+          label: 'Automatic stop threshold',
+          formatValue: (value) =>
+              TrackingSettingsService.describe(options[value.round()]),
+          onChanged: enabled ? onChanged : null,
+          onChangeEnd: enabled ? onChangeEnd : null,
         ),
-        // The ends of the range, so the slider says what it spans without a
-        // tick under every step.
+        const SizedBox(height: AppSpacing.xs),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -344,7 +328,7 @@ class _ThresholdSlider extends StatelessWidget {
 
 /// The current value, with the chevron a tappable row would have shown.
 ///
-/// The stops row sets [showChevron] false: its control is the slider directly
+/// The stops row sets [showChevron] false: its control is the wheel directly
 /// underneath, so a chevron would promise a screen that does not exist.
 class _Value extends StatelessWidget {
   const _Value({required this.text, this.showChevron = true});
@@ -575,9 +559,9 @@ class _OptionRow extends StatelessWidget {
 }
 
 /// One route-filter knob, in metres.
-class _FilterSlider extends StatelessWidget {
-  const _FilterSlider({
-    required this.sliderKey,
+class _FilterWheel extends StatelessWidget {
+  const _FilterWheel({
+    required this.wheelKey,
     required this.label,
     required this.value,
     required this.min,
@@ -587,7 +571,7 @@ class _FilterSlider extends StatelessWidget {
     required this.onChangeEnd,
   });
 
-  final Key sliderKey;
+  final Key wheelKey;
   final String label;
   final double value;
   final double min;
@@ -603,36 +587,19 @@ class _FilterSlider extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
-                label,
-                style: AppTypography.labelSmall.copyWith(
-                  color: colors.textSecondary,
-                ),
-              ),
-            ),
-            Text(
-              '${value.round()} m',
-              style: AppTypography.labelSmall.copyWith(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
+        Text(
+          label,
+          style: AppTypography.labelSmall.copyWith(color: colors.textSecondary),
         ),
-        Slider(
-          key: sliderKey,
+        const SizedBox(height: AppSpacing.tight),
+        ValueWheel(
+          key: wheelKey,
           value: value.clamp(min, max),
           min: min,
           max: max,
-          // One stop per metre: the values are small integers and a
-          // continuous slider would store 17.43 m for no benefit.
           divisions: (max - min).round(),
-          label: '${value.round()} m',
-          semanticFormatterCallback: (value) => '$label, ${value.round()} m',
+          label: label,
+          formatValue: (value) => '${value.round()} m',
           onChanged: enabled ? onChanged : null,
           onChangeEnd: enabled ? onChangeEnd : null,
         ),

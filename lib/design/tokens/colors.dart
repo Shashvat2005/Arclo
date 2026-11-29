@@ -215,6 +215,10 @@ abstract final class AppMapColors {
 
   static const Color controlShadow = Color(0x291E3A5F);
   static const Color controlShadowStrong = Color(0x66000000);
+
+  static const Color vehicleMarkerOnLight = Color(0xFF1D4ED8);
+  static const Color vehicleMarkerOnDark = Color(0xFF93C5FD);
+  static const Color vehicleMarkerOnImagery = Color(0xFF60A5FA);
 }
 
 /// Public accessor for semantic colors.

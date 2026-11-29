@@ -52,6 +52,12 @@ class MapControlPalette {
   /// needs a real backing rather than a hint of one.
   final bool isOverImagery;
 
+  Color get vehicleMarkerColor => switch (surface) {
+    MapSurface.light => AppMapColors.vehicleMarkerOnLight,
+    MapSurface.dark => AppMapColors.vehicleMarkerOnDark,
+    MapSurface.imagery => AppMapColors.vehicleMarkerOnImagery,
+  };
+
   /// Resolves the treatment for one map surface.
   ///
   /// The rule in one line: content colour is chosen to contrast with the map,
@@ -165,6 +171,12 @@ class MapContrastScope extends StatelessWidget {
   /// Overridable for tests; production uses the singleton.
   final MapSettingsService? settings;
 
+  static Color vehicleMarkerColorOf(BuildContext context) {
+    final data = context.dependOnInheritedWidgetOfExactType<_MapContrastData>();
+    return data?.vehicleMarkerColor ??
+        MapControlPalette.of(context).vehicleMarkerColor;
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = settings ?? MapSettingsService.instance;
@@ -173,13 +185,16 @@ class MapContrastScope extends StatelessWidget {
       listenable: service,
       builder: (context, _) {
         final surface = service.config.surface;
+        final palette = surface == null
+            ? MapControlPalette.forTheme(Theme.of(context).brightness)
+            : MapControlPalette.forSurface(surface);
 
         return _MapContrastData(
           // No tiles means no map surface, so the app's own background is what
           // the controls actually sit on and the theme is right after all.
-          palette: surface == null
-              ? MapControlPalette.forTheme(Theme.of(context).brightness)
-              : MapControlPalette.forSurface(surface),
+          palette: palette,
+          vehicleMarkerColor:
+              service.vehicleMarkerColor ?? palette.vehicleMarkerColor,
           child: child,
         );
       },
@@ -188,11 +203,17 @@ class MapContrastScope extends StatelessWidget {
 }
 
 class _MapContrastData extends InheritedWidget {
-  const _MapContrastData({required this.palette, required super.child});
+  const _MapContrastData({
+    required this.palette,
+    required this.vehicleMarkerColor,
+    required super.child,
+  });
 
   final MapControlPalette palette;
+  final Color vehicleMarkerColor;
 
   @override
   bool updateShouldNotify(_MapContrastData oldWidget) =>
-      oldWidget.palette != palette;
+      oldWidget.palette != palette ||
+      oldWidget.vehicleMarkerColor != vehicleMarkerColor;
 }

@@ -1,3 +1,6 @@
+import 'dart:ui' show SemanticsAction;
+
+import 'package:car_tracker/design/widgets/value_wheel.dart';
 import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
@@ -7,6 +10,7 @@ import 'package:car_tracker/screens/trip_details/widgets/stop_list.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/stop_detector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final DateTime t0 = DateTime.utc(2026, 8, 14, 14, 0, 0);
@@ -233,16 +237,30 @@ void main() {
 
     final row = find.text('Tracking Preset');
     final movement = find.byKey(TrackingSection.minMovementSliderKey);
+    final accuracy = find.byKey(TrackingSection.maxAccuracySliderKey);
+    final threshold = find.byKey(TrackingSection.stopThresholdSliderKey);
+
+    void expectCentered(Finder wheel, String value) {
+      final label = find.descendant(of: wheel, matching: find.text(value));
+      expect(label, findsOneWidget);
+      expect(
+        tester.getCenter(label).dx,
+        closeTo(tester.getCenter(wheel).dx, 2),
+      );
+    }
 
     await tester.tap(row);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Walk'));
     await tester.pumpAndSettle();
     expect(find.text('Walk'), findsOneWidget);
-    expect(tester.widget<Slider>(movement).value, 3);
+    expect(find.text('Balanced'), findsOneWidget);
+    expectCentered(movement, '3 m');
+    expectCentered(accuracy, '15 m');
+    expectCentered(threshold, '1 min');
 
     await tester.ensureVisible(movement);
-    await tester.drag(movement, const Offset(100, 0));
+    await tester.drag(movement, const Offset(-100, 0));
     await tester.pumpAndSettle();
     expect(find.text('Custom'), findsOneWidget);
 
@@ -252,11 +270,92 @@ void main() {
     await tester.tap(find.text('Car'));
     await tester.pumpAndSettle();
     expect(find.text('Car'), findsOneWidget);
-    expect(tester.widget<Slider>(movement).value, 5);
+    expect(find.text('Navigation'), findsOneWidget);
+    expectCentered(movement, '5 m');
+    expectCentered(accuracy, '20 m');
+    expectCentered(threshold, '2 min');
   });
 
-  group('the stop threshold slider', () {
-    testWidgets('shows the current value beside a slider', (tester) async {
+  group('the stop threshold wheel', () {
+    testWidgets('ticks during a swipe and commits once after settling', (
+      tester,
+    ) async {
+      final calls = <MethodCall>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final changes = <double>[];
+      final commits = <double>[];
+      var value = 5.0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => ValueWheel(
+                label: 'Test detents',
+                value: value,
+                min: 0,
+                max: 10,
+                divisions: 10,
+                formatValue: (value) => '${value.round()} m',
+                onChanged: (next) {
+                  changes.add(next);
+                  setState(() => value = next);
+                },
+                onChangeEnd: commits.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      final wheel = find.byType(ValueWheel);
+      final gesture = await tester.startGesture(tester.getCenter(wheel));
+      await gesture.moveBy(const Offset(-32, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      await gesture.moveBy(const Offset(-180, 0));
+      await tester.pump();
+      expect(changes, isNotEmpty);
+      expect(commits, isEmpty);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(commits, [changes.last]);
+      expect(
+        calls.where(
+          (call) => call.arguments == 'HapticFeedbackType.selectionClick',
+        ),
+        hasLength(changes.length),
+      );
+      expect(
+        calls.where((call) => call.arguments == 'SystemSoundType.click'),
+        hasLength(changes.length),
+      );
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pump();
+        final node = tester.getSemantics(find.bySemanticsLabel('Test detents'));
+        expect(node.value, '${commits.single.round()} m');
+        expect(
+          node.getSemanticsData().hasAction(SemanticsAction.decrease),
+          isTrue,
+        );
+      } finally {
+        semantics.dispose();
+      }
+
+      final adjacent = (commits.single - 1).round();
+      await tester.tap(find.text('$adjacent m'));
+      await tester.pumpAndSettle();
+      expect(commits.last, adjacent.toDouble());
+    });
+
+    testWidgets('shows the current value beside a wheel', (tester) async {
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
@@ -271,22 +370,22 @@ void main() {
         find.byKey(TrackingSection.stopThresholdSliderKey),
         findsOneWidget,
       );
-      expect(find.text('2 min'), findsOneWidget);
+      expect(find.text('2 min'), findsWidgets);
     });
 
     testWidgets('labels the ends of the range', (tester) async {
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      expect(find.text('30 sec'), findsOneWidget);
-      expect(find.text('1 hr'), findsOneWidget);
+      expect(find.text('30 sec'), findsWidgets);
+      expect(find.text('1 hr'), findsWidgets);
     });
 
     testWidgets('spans 30 seconds to an hour', (tester) async {
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      final slider = tester.widget<Slider>(
+      final slider = tester.widget<ValueWheel>(
         find.byKey(TrackingSection.stopThresholdSliderKey),
       );
       final options = TrackingSettingsService.options;
@@ -296,7 +395,7 @@ void main() {
       expect(slider.divisions, options.length - 1);
       expect(options.first, const Duration(seconds: 30));
       expect(options.last, const Duration(hours: 1));
-      // The default sits on a step, so the slider opens exactly on it.
+      // The default sits on a step, so the wheel opens exactly on it.
       expect(
         options[slider.value.round()],
         StopDetector.defaultMinimumStopDuration,
@@ -315,20 +414,19 @@ void main() {
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      expect(find.text('2 min'), findsOneWidget);
+      expect(find.text('2 min'), findsWidgets);
 
       await tester.drag(
         find.byKey(TrackingSection.stopThresholdSliderKey),
-        const Offset(400, 0),
+        const Offset(-400, 0),
       );
       await tester.pumpAndSettle();
 
-      // Dragged right, so the threshold went up, and the row now shows it.
+      // Swiping left advances to longer durations.
       final chosen = settings.cachedStopThreshold;
       expect(chosen, greaterThan(StopDetector.defaultMinimumStopDuration));
       expect(chosen, lessThanOrEqualTo(StopDetector.maximumConfigurable));
-      expect(find.text('2 min'), findsNothing);
-      // Once at the value, and possibly again as the upper bound label.
+
       expect(find.text(TrackingSettingsService.describe(chosen)), findsWidgets);
     });
 
@@ -346,12 +444,12 @@ void main() {
 
       await tester.drag(
         find.byKey(TrackingSection.stopThresholdSliderKey),
-        const Offset(5000, 0),
+        const Offset(-5000, 0),
       );
       await tester.pumpAndSettle();
 
       expect(settings.cachedStopThreshold, const Duration(hours: 1));
-      expect(find.text('1 hr'), findsNWidgets(2)); // the value and the bound
+      expect(find.text('1 hr'), findsWidgets); // the value and the bound
     });
 
     testWidgets('dragging to the near end selects 30 seconds, not zero', (
@@ -368,35 +466,29 @@ void main() {
 
       await tester.drag(
         find.byKey(TrackingSection.stopThresholdSliderKey),
-        const Offset(-5000, 0),
+        const Offset(5000, 0),
       );
       await tester.pumpAndSettle();
 
       expect(settings.cachedStopThreshold, const Duration(seconds: 30));
-      expect(find.text('30 sec'), findsNWidgets(2));
+      expect(find.text('30 sec'), findsWidgets);
     });
 
     testWidgets('announces itself with its value', (tester) async {
       await pump(tester, const TrackingSection());
       await tester.pumpAndSettle();
 
-      final slider = tester.widget<Slider>(
+      final slider = tester.widget<ValueWheel>(
         find.byKey(TrackingSection.stopThresholdSliderKey),
       );
 
+      expect(slider.formatValue(slider.value), '2 min');
+      expect(slider.formatValue(0), '30 sec');
       expect(
-        slider.semanticFormatterCallback!(slider.value),
-        'Automatic stop threshold, 2 min',
-      );
-      expect(
-        slider.semanticFormatterCallback!(0),
-        'Automatic stop threshold, 30 sec',
-      );
-      expect(
-        slider.semanticFormatterCallback!(
+        slider.formatValue(
           (TrackingSettingsService.options.length - 1).toDouble(),
         ),
-        'Automatic stop threshold, 1 hr',
+        '1 hr',
       );
     });
 
@@ -411,7 +503,7 @@ void main() {
           findsOneWidget,
         );
         // The value stays readable, not clipped away.
-        expect(find.text('2 min'), findsOneWidget);
+        expect(find.text('2 min'), findsWidgets);
       });
     }
 

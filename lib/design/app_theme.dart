@@ -378,21 +378,6 @@ class AppTheme {
         circularTrackColor: dividerColor,
       ),
 
-      // Slider theme
-      sliderTheme: SliderThemeData(
-        activeTrackColor: colors.brand,
-        inactiveTrackColor: dividerColor,
-        thumbColor: colors.brand,
-        overlayColor: colors.brand.withValues(alpha: 0.15),
-        valueIndicatorColor: colors.brand,
-        valueIndicatorTextStyle: AppTypography.labelSmall.copyWith(
-          color: colors.textOnBrand,
-        ),
-        trackHeight: 4,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
-      ),
-
       // Switch theme
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
