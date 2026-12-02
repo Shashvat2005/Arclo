@@ -28,6 +28,7 @@ class LocationService {
       StreamController<LocationPoint>.broadcast();
 
   LocationPurpose? _purpose;
+  Future<void> _streamChange = Future.value();
 
   /// Stream of location updates.
   Stream<LocationPoint> get stream => _controller.stream;
@@ -43,7 +44,11 @@ class LocationService {
   /// to choose between GPS, GLONASS, Galileo and the rest.
   ///
   /// Exactly one stream, for the life of the app.
-  Future<void> startTracking() => _open(LocationPurpose.recording);
+  Future<void> startTracking() =>
+      _changeStream(() => _open(LocationPurpose.recording));
+
+  Future<void> reconnectTracking() =>
+      _changeStream(() => _open(LocationPurpose.recording, reconnect: true));
 
   /// Starts, or drops back to, the idle configuration.
   ///
@@ -51,7 +56,17 @@ class LocationService {
   /// trip running. Safe to call while recording is in progress only in the
   /// sense that it will genuinely downgrade the sensor — callers decide
   /// whether that is what they want.
-  Future<void> startLiveUpdates() => _open(LocationPurpose.live);
+  Future<void> startLiveUpdates() =>
+      _changeStream(() => _open(LocationPurpose.live));
+
+  Future<void> _changeStream(Future<void> Function() change) {
+    final operation = _streamChange.then((_) => change());
+    _streamChange = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return operation;
+  }
 
   /// Opens the platform stream, replacing one already open if the
   /// configuration has changed.
@@ -61,8 +76,8 @@ class LocationService {
   /// fixes for the same journey and twice the drain. The consumer-facing
   /// broadcast stream is untouched by the swap, so nobody has to resubscribe
   /// when a recording starts or ends.
-  Future<void> _open(LocationPurpose purpose) async {
-    if (_positionSubscription != null && _purpose == purpose) {
+  Future<void> _open(LocationPurpose purpose, {bool reconnect = false}) async {
+    if (!reconnect && _positionSubscription != null && _purpose == purpose) {
       return;
     }
 
@@ -89,23 +104,31 @@ class LocationService {
 
     final stream = Geolocator.getPositionStream(locationSettings: settings);
 
-    _positionSubscription = stream.listen(
+    late final StreamSubscription<Position> subscription;
+    subscription = stream.listen(
       _onPositionReceived,
       onError: (Object error, StackTrace stackTrace) {
         _controller.addError(error, stackTrace);
       },
+      onDone: () {
+        if (!identical(_positionSubscription, subscription)) return;
+        _positionSubscription = null;
+        _purpose = null;
+        _controller.addError(StateError('Location stream closed'));
+      },
     );
+    _positionSubscription = subscription;
 
     // Recorded only once there is something to record.
     _purpose = purpose;
   }
 
   /// Stops listening to GPS updates.
-  Future<void> stopTracking() async {
+  Future<void> stopTracking() => _changeStream(() async {
     await _positionSubscription?.cancel();
     _positionSubscription = null;
     _purpose = null;
-  }
+  });
 
   /// Releases resources.
   Future<void> dispose() async {

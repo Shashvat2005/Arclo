@@ -117,8 +117,18 @@ enum SettingsSearchEntry {
     'Data',
     'restore trips|restore backup|bulk import|import all trips',
   ),
+  shareBackup(
+    'Share Library Backup',
+    'Data',
+    'move data to new phone|copy entire library|full backup|save all data',
+  ),
+  restoreBackup(
+    'Restore Library Backup',
+    'Data',
+    'recover complete backup|restore all data|import full backup',
+  ),
   clearTrips(
-    'Clear All Trips',
+    'Clear Completed Trips',
     'Data',
     'delete history|remove all trips|erase recordings',
   );

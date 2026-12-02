@@ -436,8 +436,7 @@ abstract final class MetricDefinitions {
       title: 'Time stopped at stops',
       unit: 'hh:mm:ss',
       source: MetricSource.calculated,
-      description:
-          'Combined length of the stops listed here.',
+      description: 'Combined length of the stops listed here.',
       caveat:
           'Smaller than the trip\'s stopped duration, which also counts every '
           'short wait that never became a stop.',
@@ -454,8 +453,7 @@ abstract final class MetricDefinitions {
       title: 'Average stop',
       unit: 'hh:mm:ss',
       source: MetricSource.calculated,
-      description:
-          'Combined stop time divided by the number of stops.',
+      description: 'Combined stop time divided by the number of stops.',
     ),
     MetricId.stopDuration: MetricDefinition(
       id: MetricId.stopDuration,
@@ -663,8 +661,7 @@ abstract final class MetricDefinitions {
       title: 'Highest elevation',
       unit: 'm',
       source: MetricSource.recorded,
-      description:
-          'Highest elevation reached on any trip with this vehicle.',
+      description: 'Highest elevation reached on any trip with this vehicle.',
     ),
 
     // ── Fuel ─────────────────────────────────────────────────────
@@ -677,8 +674,7 @@ abstract final class MetricDefinitions {
           'a measurement, and is stored as litres per 100 km whichever unit '
           'you enter it in.',
       caveat:
-          'Nothing measures this yet. Logging full-tank fill-ups is what will '
-          'allow real economy to be calculated later.',
+          'Measured economy is calculated separately from full-tank fill-ups.',
     ),
     MetricId.configuredFuelPrice: MetricDefinition(
       id: MetricId.configuredFuelPrice,
@@ -724,8 +720,7 @@ abstract final class MetricDefinitions {
       description:
           'The vehicle\'s latest odometer reading, from either a manual edit '
           'or a logged fill-up. It only ever moves forward.',
-      caveat:
-          'Kept separate from GPS trip distance; the two are never mixed.',
+      caveat: 'Kept separate from GPS trip distance; the two are never mixed.',
     ),
   };
 

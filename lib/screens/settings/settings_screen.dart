@@ -27,6 +27,7 @@ import 'package:car_tracker/screens/vehicles/vehicle_details_screen.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_editor_screen.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:car_tracker/services/export/trip_export_files.dart';
+import 'package:car_tracker/services/export/library_backup_service.dart';
 import 'package:car_tracker/services/import/trip_import_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -34,6 +35,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -234,10 +236,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       SettingsTile(
+                        key: _anchors[SettingsSearchEntry.shareBackup],
+                        icon: Icons.ios_share_rounded,
+                        title: 'Share Library Backup',
+                        subtitle:
+                            'Save trips, collections, vehicles, and fuel history in one file',
+                        onTap: _shareBackup,
+                      ),
+                      SettingsTile(
+                        key: _anchors[SettingsSearchEntry.restoreBackup],
+                        icon: Icons.settings_backup_restore_rounded,
+                        title: 'Restore Library Backup',
+                        subtitle:
+                            'Replace the trip and vehicle library from a backup file',
+                        onTap: _restoreBackup,
+                      ),
+                      SettingsTile(
                         key: _anchors[SettingsSearchEntry.clearTrips],
                         icon: Icons.delete_outline_rounded,
-                        title: 'Clear All Trips',
-                        subtitle: 'Permanently delete all trip history',
+                        title: 'Clear Completed Trips',
+                        subtitle: 'Permanently delete finished trips',
                         titleColor: colors.error,
                         iconColor: colors.error,
                         onTap: () => _showClearTripsDialog(context),
@@ -340,9 +358,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (dialogContext) => SettingsDialogShell(
-        title: 'Clear All Trips',
+        title: 'Clear Completed Trips',
         message:
-            'This will permanently delete all your trip history. This action cannot be undone.',
+            'Permanently delete finished trips and their routes? Active and interrupted trips can still be resumed.',
         confirmLabel: 'Delete',
         isDestructive: true,
         onConfirm: () {
@@ -358,10 +376,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showProgress(context);
 
     try {
-      await TripService.instance.clearAllTrips();
+      final deleted = await TripService.instance.clearAllTrips();
       if (!context.mounted) return;
       Navigator.pop(context);
-      _showSnackBar(messenger, 'All trips cleared successfully');
+      _showSnackBar(
+        messenger,
+        deleted == 0
+            ? 'No completed trips to clear'
+            : 'Completed trips cleared',
+      );
     } catch (e) {
       if (!context.mounted) return;
       Navigator.pop(context);
@@ -385,21 +408,116 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<T?> _runBackup<T>(Future<T> Function() operation) async {
+    _showProgress(context);
+    try {
+      return await operation();
+    } catch (error) {
+      if (mounted) {
+        _showSnackBar(ScaffoldMessenger.of(context), switch (error) {
+          StateError(:final message) => message.toString(),
+          FormatException(:final message) => message,
+          _ => 'Could not complete the library backup operation.',
+        });
+      }
+      return null;
+    } finally {
+      if (mounted) Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _shareBackup() async {
+    final file = await _runBackup(const LibraryBackupService().exportBackup);
+    if (!mounted || file == null) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box != null && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        _showSnackBar(
+          ScaffoldMessenger.of(context),
+          'Backup saved. Could not open sharing.',
+        );
+      }
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    if (TripService.instance.isRecording) {
+      _showSnackBar(
+        ScaffoldMessenger.of(context),
+        'Save or discard the current trip first.',
+      );
+      return;
+    }
+    final List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        dialogTitle: 'Choose an Arclo library backup',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+    } catch (_) {
+      if (mounted) {
+        _showSnackBar(
+          ScaffoldMessenger.of(context),
+          'Could not open the backup picker.',
+        );
+      }
+      return;
+    }
+    if (!mounted || files.isEmpty) return;
+    final selected = files.single;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => SettingsDialogShell(
+        title: 'Replace Library?',
+        message:
+            'Restoring this backup replaces the trips, collections, vehicles, and fuel history on this device.',
+        confirmLabel: 'Replace Library',
+        isDestructive: true,
+        onConfirm: () => Navigator.pop(dialogContext, true),
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final restored = await _runBackup(() async {
+      final contents = await utf8.decoder
+          .bind(selected.readAsByteStream())
+          .join();
+      await TripImportService.instance.restoreLibraryBackup(contents);
+      return true;
+    });
+    if (mounted && restored == true) {
+      _showSnackBar(ScaffoldMessenger.of(context), 'Library restored');
+    }
+  }
+
   /// Blocking progress overlay. Uses the translucent material because it sits
   /// over the content it is acting on.
   void _showProgress(BuildContext context) {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => Center(
-        child: TranslucentSurface(
-          material: TranslucentMaterial.thick,
-          borderRadius: AppRadii.cardBR,
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: const SizedBox(
-            width: AppSpacing.xl,
-            height: AppSpacing.xl,
-            child: CircularProgressIndicator(strokeWidth: 3),
+      builder: (context) => PopScope(
+        canPop: false,
+        child: Center(
+          child: TranslucentSurface(
+            material: TranslucentMaterial.thick,
+            borderRadius: AppRadii.cardBR,
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: const SizedBox(
+              width: AppSpacing.xl,
+              height: AppSpacing.xl,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
           ),
         ),
       ),

@@ -19,12 +19,9 @@ enum FuelValidationError {
   unknownVehicle;
 
   String get message => switch (this) {
-    FuelValidationError.litresNotPositive =>
-      'Enter how many litres you added.',
-    FuelValidationError.odometerNegative =>
-      'Odometer cannot be negative.',
-    FuelValidationError.priceNegative =>
-      'Price per litre cannot be negative.',
+    FuelValidationError.litresNotPositive => 'Enter how many litres you added.',
+    FuelValidationError.odometerNegative => 'Odometer cannot be negative.',
+    FuelValidationError.priceNegative => 'Price per litre cannot be negative.',
     FuelValidationError.totalCostNegative => 'Total cost cannot be negative.',
     FuelValidationError.odometerBelowCurrent =>
       'Odometer is lower than this vehicle\'s current reading.',
@@ -73,6 +70,58 @@ class FuelService {
   }) => _fuel.getOdometerReadings(vehicleId, limit: limit);
 
   Future<bool> deleteFuelEntry(int id) => _fuel.deleteFuelEntry(id);
+
+  Future<double?> measuredEconomy(
+    int vehicleId,
+    List<FuelEntry> newestFirst,
+  ) async {
+    final correctedAt = await _fuel.latestCorrection(vehicleId);
+    return economyBetweenFullTanks(
+      newestFirst.reversed.where(
+        (entry) => correctedAt == null || entry.recordedAt.isAfter(correctedAt),
+      ),
+    );
+  }
+
+  /// Litres per 100 km for the latest complete tank interval. The opening
+  /// fill establishes the baseline, and partial fills count toward the total.
+  static double? economyBetweenFullTanks(Iterable<FuelEntry> chronological) {
+    double? start;
+    double? previous;
+    double? latest;
+    var litres = 0.0;
+    for (final entry in chronological) {
+      final reading = entry.odometer;
+      if (!reading.isFinite ||
+          reading < 0 ||
+          !entry.litres.isFinite ||
+          entry.litres <= 0) {
+        start = null;
+        continue;
+      }
+      if (previous != null && reading < previous) start = null;
+      previous = reading;
+      if (start != null) litres += entry.litres;
+      if (!entry.isFullTank) continue;
+      if (start != null && reading > start) {
+        final value = litres * 100 / (reading - start);
+        if (value.isFinite) latest = value;
+      }
+      start = reading;
+      litres = 0;
+    }
+    return latest;
+  }
+
+  Future<FuelSaveResult> correctOdometer(int vehicleId, double reading) async {
+    if (!reading.isFinite || reading < 0) {
+      return const FuelSaveResult.failure(FuelValidationError.odometerNegative);
+    }
+    final id = await _fuel.correctOdometer(vehicleId, reading);
+    return id == null
+        ? const FuelSaveResult.failure(FuelValidationError.unknownVehicle)
+        : FuelSaveResult.success(id);
+  }
 
   /// The reading a new entry must not fall below: the higher of the vehicle's
   /// current odometer and the highest reading in its history.
@@ -152,9 +201,7 @@ class FuelService {
     final when = recordedAt ?? DateTime.now();
 
     if (!reading.isFinite || reading < 0) {
-      return const FuelSaveResult.failure(
-        FuelValidationError.odometerNegative,
-      );
+      return const FuelSaveResult.failure(FuelValidationError.odometerNegative);
     }
 
     final vehicle = await _vehicles.getVehicle(vehicleId);

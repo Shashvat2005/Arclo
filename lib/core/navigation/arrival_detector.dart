@@ -42,12 +42,10 @@ class ArrivalDetector {
     if (_arrived) return false;
 
     final nearby = distanceToDestination <= radius;
-    final settled = speed.isFinite && speed <= stoppedSpeed;
+    final settled = speed.isFinite && speed >= 0 && speed <= stoppedSpeed;
 
     if (!nearby || !settled) {
-      // Leaving the radius again resets it: a car that drove through the
-      // circle without stopping has not arrived.
-      if (!nearby) _consecutive = 0;
+      _consecutive = 0;
       return false;
     }
 

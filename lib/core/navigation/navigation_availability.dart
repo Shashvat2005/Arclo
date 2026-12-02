@@ -13,16 +13,18 @@ import 'package:flutter/foundation.dart';
 ///
 /// TODO(navigation): re-enable by flipping [_enabled] to true, once the
 /// navigation implementation has completed real-device validation. What is
-/// outstanding is behavioural rather than structural: a real Valhalla
-/// server's response shape, off-route thresholds measured while driving, and
-/// arrival detection at destinations set back from the road.
+/// outstanding is off-route behavior while driving and arrival detection at
+/// destinations set back from the road. A debug-only field-test flag makes
+/// those scenarios available without exposing them in release builds.
 ///
 /// Deliberately a mutable field read through a getter rather than a `const`.
 /// A `const false` would let the compiler treat every navigation branch as
 /// dead code, and the point of a freeze is that the branches stay compiled,
 /// analysed and reachable by the tests that prove they still work.
 abstract final class NavigationAvailability {
-  static bool _enabled = false;
+  static const _fieldTestEnabled =
+      kDebugMode && bool.fromEnvironment('ARCLO_NAVIGATION_FIELD_TEST');
+  static bool _enabled = _fieldTestEnabled;
 
   /// Whether the user may reach Navigation.
   static bool get isEnabled => _enabled;
@@ -34,5 +36,5 @@ abstract final class NavigationAvailability {
 
   /// Returns to the shipped V1.0 state.
   @visibleForTesting
-  static void reset() => _enabled = false;
+  static void reset() => _enabled = _fieldTestEnabled;
 }

@@ -117,6 +117,46 @@ class FuelDao extends Dao {
     });
   }
 
+  Future<int?> correctOdometer(int vehicleId, double reading) async {
+    final database = await db;
+    return database.transaction((txn) async {
+      final updated = await txn.update(
+        DatabaseConstants.vehiclesTable,
+        {DatabaseConstants.vehicleOdometer: reading},
+        where: '${DatabaseConstants.vehicleId} = ?',
+        whereArgs: [vehicleId],
+      );
+      if (updated == 0) return null;
+      return txn.insert(
+        DatabaseConstants.odometerReadingsTable,
+        OdometerReading(
+          vehicleId: vehicleId,
+          reading: reading,
+          recordedAt: DateTime.now(),
+          source: OdometerSource.correction,
+        ).toMap()..remove(DatabaseConstants.odometerReadingId),
+      );
+    });
+  }
+
+  Future<DateTime?> latestCorrection(int vehicleId) async {
+    final database = await db;
+    final rows = await database.query(
+      DatabaseConstants.odometerReadingsTable,
+      columns: [DatabaseConstants.odometerReadingRecordedAt],
+      where:
+          '${DatabaseConstants.odometerReadingVehicleId} = ? '
+          'AND ${DatabaseConstants.odometerReadingSource} = ?',
+      whereArgs: [vehicleId, OdometerSource.correction.name],
+      orderBy: '${DatabaseConstants.odometerReadingId} DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return DateTime.fromMillisecondsSinceEpoch(
+      rows.single[DatabaseConstants.odometerReadingRecordedAt] as int,
+    );
+  }
+
   /// Odometer history for a vehicle, newest first.
   Future<List<OdometerReading>> getOdometerReadings(
     int vehicleId, {
@@ -137,7 +177,7 @@ class FuelDao extends Dao {
     return rows.map(OdometerReading.fromMap).toList();
   }
 
-  /// Highest reading ever recorded for a vehicle, from either source.
+  /// Highest reading for a vehicle since its most recent correction.
   ///
   /// Used for validation, so a fill cannot be logged below a reading the
   /// vehicle has already passed.
@@ -149,8 +189,14 @@ class FuelDao extends Dao {
       SELECT MAX(${DatabaseConstants.odometerReadingValue}) AS peak
       FROM ${DatabaseConstants.odometerReadingsTable}
       WHERE ${DatabaseConstants.odometerReadingVehicleId} = ?
+        AND ${DatabaseConstants.odometerReadingId} >= COALESCE((
+          SELECT MAX(${DatabaseConstants.odometerReadingId})
+          FROM ${DatabaseConstants.odometerReadingsTable}
+          WHERE ${DatabaseConstants.odometerReadingVehicleId} = ?
+            AND ${DatabaseConstants.odometerReadingSource} = ?
+        ), 0)
       ''',
-      [vehicleId],
+      [vehicleId, vehicleId, OdometerSource.correction.name],
     );
 
     final peak = rows.first['peak'];

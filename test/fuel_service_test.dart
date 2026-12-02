@@ -1,3 +1,4 @@
+import 'package:car_tracker/models/fuel_entry.dart';
 import 'package:car_tracker/services/vehicle/fuel_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,6 +21,25 @@ FuelValidationError? validate({
 }
 
 void main() {
+  test(
+    'full-tank economy includes partial fills and excludes the opening fill',
+    () {
+      FuelEntry fill(int km, double litres, {bool full = false}) => FuelEntry(
+        vehicleId: 1,
+        recordedAt: DateTime(2026, 1, 1),
+        odometer: km.toDouble(),
+        litres: litres,
+        isFullTank: full,
+      );
+      final entries = [
+        fill(1000, 39, full: true),
+        fill(1250, 10),
+        fill(1500, 30, full: true),
+      ];
+      expect(FuelService.economyBetweenFullTanks(entries.take(2)), isNull);
+      expect(FuelService.economyBetweenFullTanks(entries), 8);
+    },
+  );
   group('litres', () {
     test('a positive amount is accepted', () {
       expect(validate(litres: 42.3), isNull);
@@ -76,10 +96,7 @@ void main() {
     });
 
     test('negative total is rejected', () {
-      expect(
-        validate(totalCost: -1),
-        FuelValidationError.totalCostNegative,
-      );
+      expect(validate(totalCost: -1), FuelValidationError.totalCostNegative);
     });
 
     test('non-finite price is rejected', () {

@@ -49,9 +49,9 @@ Future<void> waitFor(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> tap(WidgetTester tester, Finder finder) async {
-  final target = finder.hitTestable().first;
-  await waitFor(tester, target);
-  await tester.tap(target);
+  final targets = finder.hitTestable();
+  await waitFor(tester, targets);
+  await tester.tap(targets.first);
   await tester.pumpAndSettle();
 }
 
@@ -230,6 +230,7 @@ void main() {
       await tap(tester, addVehicle);
       await tester.enterText(textFieldWithHint('Required'), vehicleName);
       FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       final saveVehicle = find.text('Save Vehicle');
       await reveal(tester, saveVehicle, VehicleEditorScreen);
       await tap(tester, saveVehicle);
@@ -257,6 +258,12 @@ void main() {
       await tap(tester, find.text('Start'));
       await waitFor(tester, find.text('Stop & Save'));
       expect(gps.isStreaming, isTrue);
+      final activeTrip = TripService.instance.currentTripId;
+      gps.emitError(const LocationServiceDisabledException());
+      await waitFor(tester, find.text('GPS connection lost'));
+      await tap(tester, find.text('Reconnect GPS'));
+      expect(TripService.instance.currentTripId, activeTrip);
+      expect(gps.activeListeners, 1);
       final now = DateTime.now();
       for (var index = 0; index < 4; index++) {
         gps.emit(
@@ -275,14 +282,18 @@ void main() {
       );
       await waitFor(tester, marker);
       expect(tester.widget<Icon>(marker).color, const Color(0xFFF08030));
+      expect(find.text('Recording'), findsOneWidget);
 
+      gps.failNextStream = true;
       await tap(tester, find.text('Pause'));
+      expect(find.text('Paused'), findsOneWidget);
       await tap(tester, find.text('Resume'));
       await tap(tester, find.text('Stop & Save'));
       await tester.enterText(
         find.widgetWithText(TextField, 'Trip name (optional)'),
         'Android walk',
       );
+      gps.failNextStream = true;
       await tap(tester, find.text('Save'));
       await waitFor(tester, find.text('Start Drive'));
       final recorded = (await TripService.instance.getTrips()).single;

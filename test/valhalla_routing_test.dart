@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:car_tracker/core/navigation/polyline_codec.dart';
 import 'package:car_tracker/core/navigation/route_models.dart';
@@ -95,6 +96,30 @@ ValhallaRoutingProvider providerReturning(
 }
 
 void main() {
+  final liveEndpoint = Platform.environment['ARCLO_VALHALLA_TEST_ENDPOINT'];
+  test(
+    'decodes a live Valhalla driving route and its arrival maneuver',
+    () async {
+      final provider = ValhallaRoutingProvider(endpoint: liveEndpoint!);
+      addTearDown(provider.dispose);
+      const origin = LatLng(52.5163, 13.3777);
+      const destination = LatLng(52.5207, 13.4094);
+      final route = (await provider.calculateRoute(
+        RouteRequest(origin: origin, destination: destination),
+      )).best;
+      expect(route.distance, inInclusiveRange(1000, 15000));
+      expect(route.duration, greaterThan(0));
+      expect(route.geometry, hasLength(greaterThan(2)));
+      const distance = Distance();
+      expect(distance(route.geometry.first, origin), lessThan(250));
+      expect(distance(route.geometry.last, destination), lessThan(250));
+      expect(route.maneuvers.last.type, ManeuverType.destination);
+    },
+    skip: liveEndpoint == null
+        ? 'Set ARCLO_VALHALLA_TEST_ENDPOINT to exercise a real server.'
+        : false,
+  );
+
   group('encoded polyline', () {
     test('round-trips a known Valhalla shape', () {
       final points = PolylineCodec.decode(

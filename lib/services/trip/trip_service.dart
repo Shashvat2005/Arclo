@@ -683,11 +683,9 @@ class TripService {
     await _tripRepository.deleteTrip(tripId);
   }
 
-  /// Deletes all trips and their associated location points.
-  Future<void> clearAllTrips() async {
-    await _locationRepository.deleteAllPoints();
-    await _tripRepository.deleteAllTrips();
-  }
+  /// Clears completed history while preserving recoverable and active trips.
+  Future<int> clearAllTrips() =>
+      _tripRepository.deleteCompletedTrips(protectedTripId: _currentTripId);
 
   /// Exports completed trips as JSON backups, GPX tracks and a CSV summary.
   /// Returns the directory path where files were saved.

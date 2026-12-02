@@ -400,6 +400,15 @@ void main() {
       expect(controller.phase, NavigationPhase.arrived);
     });
 
+    test('arrival needs consecutive stopped fixes with known speed', () {
+      for (final speed in [0.0, 0.0, 12.0, 0.0, 0.0, -1.0, 0.0, 0.0]) {
+        controller.onLocation(fixAt(line.last, speed: speed));
+        expect(controller.phase, NavigationPhase.navigating);
+      }
+      controller.onLocation(fixAt(line.last, speed: 0));
+      expect(controller.phase, NavigationPhase.arrived);
+    });
+
     test('arrival does not stop the recording', () {
       driveTo(19);
       for (var i = 0; i < 6; i++) {
@@ -513,6 +522,13 @@ void main() {
   });
 
   group('the tuning that keeps it sane', () {
+    test('invalid deviations and accuracy cannot trigger rerouting', () {
+      final detector = OffRouteDetector(sustainedFixes: 2);
+      expect(detector.update(deviation: double.nan, accuracy: 5), isFalse);
+      expect(detector.update(deviation: 300, accuracy: double.nan), isFalse);
+      expect(detector.update(deviation: 300, accuracy: -1), isFalse);
+      expect(detector.consecutiveOffRoute, 0);
+    });
     test('the thresholds are internal, not user settings', () {
       // Deliberately constants: a five-metre tolerance produces a reroute
       // every thirty seconds, and a user who set it would conclude the app

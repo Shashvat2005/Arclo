@@ -2,6 +2,7 @@ import 'package:car_tracker/design/brand/arclo_brand.dart';
 
 abstract final class TripExportFiles {
   static const singleTripDirectory = 'Trips';
+  static const libraryBackupDirectory = 'Library Backups';
   static const bulkDirectoryPrefix = '${Arclo.fileCreator}_Export_';
 
   static bool isBulkDirectoryName(String name) =>

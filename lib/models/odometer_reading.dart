@@ -8,7 +8,10 @@ enum OdometerSource {
   manual('Manual'),
 
   /// Captured alongside a refuelling entry.
-  fuelFill('Fuel');
+  fuelFill('Fuel'),
+
+  /// An explicit replacement for a mistaken current reading.
+  correction('Correction');
 
   const OdometerSource(this.label);
 

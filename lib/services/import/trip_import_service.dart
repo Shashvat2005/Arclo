@@ -6,6 +6,7 @@ import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/vehicle.dart';
+import 'package:car_tracker/services/export/library_backup_service.dart';
 import 'package:car_tracker/services/export/trip_export_files.dart';
 import 'package:car_tracker/services/import/trip_import_file.dart';
 import 'package:flutter/foundation.dart';
@@ -29,6 +30,11 @@ Future<List<TripImportEntry>> _parseInBackground(
 
 /// Imports completed trips without involving the live recording pipeline.
 class TripImportService extends ChangeNotifier {
+  Future<void> restoreLibraryBackup(String contents) async {
+    await const LibraryBackupService().restoreBackup(contents);
+    notifyListeners();
+  }
+
   TripImportService._();
 
   static final instance = TripImportService._();

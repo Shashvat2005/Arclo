@@ -23,11 +23,7 @@ import 'package:flutter/material.dart';
 /// Reuses the Trip Details section widgets so it sits naturally beside Trip
 /// History and Trip Details rather than introducing a new visual language.
 class VehicleDetailsScreen extends StatefulWidget {
-  const VehicleDetailsScreen({
-    super.key,
-    required this.vehicle,
-    this.analysis,
-  });
+  const VehicleDetailsScreen({super.key, required this.vehicle, this.analysis});
 
   final Vehicle vehicle;
 
@@ -51,6 +47,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   List<FuelEntry> _fuelEntries = const [];
   List<OdometerReading> _odometerReadings = const [];
   double? _odometerFloor;
+  double? _measuredEconomy;
 
   /// How many rows each history section shows before it gets noisy.
   static const int _historyLimit = 5;
@@ -79,7 +76,10 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       final fuel = FuelService.instance;
       final entries = id == null
           ? <FuelEntry>[]
-          : await fuel.getFuelEntries(id, limit: _historyLimit);
+          : await fuel.getFuelEntries(id);
+      final measured = id == null
+          ? null
+          : await fuel.measuredEconomy(id, entries);
       final readings = id == null
           ? <OdometerReading>[]
           : await fuel.getOdometerReadings(id, limit: _historyLimit);
@@ -89,7 +89,8 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       setState(() {
         _vehicle = refreshed;
         _analysis = analysis;
-        _fuelEntries = entries;
+        _fuelEntries = entries.take(_historyLimit).toList();
+        _measuredEconomy = measured;
         _odometerReadings = readings;
         _odometerFloor = floor;
         _error = null;
@@ -107,9 +108,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   Future<void> _edit() async {
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => VehicleEditorScreen(vehicle: _vehicle),
-      ),
+      MaterialPageRoute(builder: (_) => VehicleEditorScreen(vehicle: _vehicle)),
     );
     if (saved != true || !mounted) return;
 
@@ -324,6 +323,10 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   Widget _buildFuelAndEfficiency(VehicleAnalysis a) {
     final v = _vehicle;
     final economy = v.displayFuelEconomy;
+    final measured = Vehicle.convertEconomyFromStorage(
+      _measuredEconomy,
+      v.fuelEconomyUnit,
+    );
     final isElectric = v.fuelType == FuelType.electric;
 
     if (isElectric) {
@@ -338,29 +341,39 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       );
     }
 
-    if (economy == null) {
+    if (economy == null && measured == null) {
       return const DetailSection(
         title: 'Fuel & efficiency',
         child: DetailUnavailable(
           icon: Icons.local_gas_station_outlined,
           message:
               'Fuel economy not configured. Add one in Edit to see estimated '
-              'consumption and cost.',
+              'consumption and cost, or log two full-tank fill-ups to measure it.',
         ),
       );
     }
 
     return DetailSection(
       title: 'Fuel & efficiency',
-      subtitle: 'Estimates are inferred from your settings, not measured',
+      subtitle: measured == null
+          ? 'Consumption and cost use your configured economy'
+          : 'Measured economy uses the latest complete tank interval',
       child: VehicleStatGrid(
         stats: [
-          VehicleStat(
-            value: economy.toStringAsFixed(1),
-            unit: v.fuelEconomyUnit.label,
-            label: 'Configured economy',
-            metric: MetricId.configuredEconomy,
-          ),
+          if (measured != null)
+            VehicleStat(
+              value: measured.toStringAsFixed(1),
+              unit: v.fuelEconomyUnit.label,
+              label: 'Measured economy',
+              source: MetricSource.recorded,
+            ),
+          if (economy != null)
+            VehicleStat(
+              value: economy.toStringAsFixed(1),
+              unit: v.fuelEconomyUnit.label,
+              label: 'Configured economy',
+              metric: MetricId.configuredEconomy,
+            ),
           if (v.tankCapacity != null)
             VehicleStat(
               value: TripDetailFormat.metres(v.tankCapacity!, decimals: 0),
@@ -455,12 +468,95 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   // Odometer
   // ───────────────────────────────────────────────────────────────
 
+  Future<void> _correctOdometer() async {
+    final id = _vehicle.id;
+    final current = _vehicle.odometer;
+    if (id == null || current == null) return;
+    final form = GlobalKey<FormState>();
+    var value = '';
+    double? parse(String input) =>
+        double.tryParse(input.trim().replaceAll(',', '.'));
+    final reading = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Correct Odometer'),
+        scrollable: true,
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'A correction is added to the history. Measured economy will use fill-ups logged after it.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Correct reading',
+                  suffixText: 'km',
+                ),
+                onChanged: (text) => value = text,
+                validator: (text) {
+                  final number = parse(text ?? '');
+                  return number == null || !number.isFinite || number < 0
+                      ? 'Enter a valid odometer reading.'
+                      : null;
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              if (form.currentState!.validate()) {
+                Navigator.pop(dialogContext, parse(value));
+              }
+            },
+            child: const Text('Save Correction'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || reading == null || reading == current) return;
+    try {
+      final result = await FuelService.instance.correctOdometer(id, reading);
+      if (!mounted) return;
+      if (!result.isSuccess) throw StateError(result.error!.message);
+      _changed = true;
+      await _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save the correction. Try again.'),
+          ),
+        );
+      }
+    }
+  }
+
   Widget _buildOdometer() {
     final current = _vehicle.odometer;
     final colors = AppColors.of(context);
 
     return DetailSection(
       title: 'Odometer',
+      trailing: current == null || _vehicle.id == null
+          ? null
+          : SpringIconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Correct odometer',
+              onPressed: _correctOdometer,
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

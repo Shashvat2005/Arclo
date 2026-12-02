@@ -79,6 +79,7 @@ class AppStorageService {
       if (entry is! Directory) continue;
       final name = path.basename(entry.path);
       if (name == TripExportFiles.singleTripDirectory ||
+          name == TripExportFiles.libraryBackupDirectory ||
           TripExportFiles.isBulkDirectoryName(name)) {
         bytes += await _directoryBytes(entry);
       }

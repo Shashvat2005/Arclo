@@ -50,6 +50,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:car_tracker/services/compass_service.dart';
 
+enum _RecordingGps { waiting, receiving, stale, interrupted }
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -111,6 +113,10 @@ class _HomeScreenState extends State<HomeScreen>
   DateTime? _tripStartTime;
 
   String _statusMessage = 'Ready';
+  static const _gpsTimeout = Duration(seconds: 30);
+  Timer? _gpsTimer;
+  _RecordingGps _gps = _RecordingGps.waiting;
+  bool _reconnectingGps = false;
 
   /// Tracker or Navigation. Presentation only — see [HomeMode].
   HomeMode _mode = HomeMode.tracker;
@@ -236,6 +242,7 @@ class _HomeScreenState extends State<HomeScreen>
       _paused = paused;
 
       if (!recording) {
+        _gpsTimer?.cancel();
         // The recorder has no trip, so neither has the screen.
         _starting = false;
         _stopping = false;
@@ -244,6 +251,11 @@ class _HomeScreenState extends State<HomeScreen>
         _statusMessage = 'Ready';
       } else {
         _statusMessage = paused ? 'Paused' : 'Tracking';
+        if (paused) {
+          _gpsTimer?.cancel();
+        } else {
+          _waitForGps();
+        }
       }
     });
   }
@@ -257,6 +269,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _gpsTimer?.cancel();
     _subscription?.cancel();
     _compassSubscription?.cancel();
     _cameraAnimation?.dispose();
@@ -550,14 +563,46 @@ class _HomeScreenState extends State<HomeScreen>
   /// What the card's Status field says.
   String get _recordingStatus {
     if (!_tracking || _paused || _stopping) return _statusMessage;
+    if (_reconnectingGps) return 'Reconnecting GPS';
+    return switch (_gps) {
+      _RecordingGps.waiting => 'Waiting for GPS',
+      _RecordingGps.receiving => 'Recording',
+      _RecordingGps.stale => 'No recent GPS fix',
+      _RecordingGps.interrupted => 'GPS connection lost',
+    };
+  }
 
-    // A recording with no sensor behind it must not present as healthy. This
-    // field displaces `_statusMessage` during a trip, so without this guard a
-    // journey whose stream failed to reopen would go on reading "Recording".
-    // Pause and resume is the way back, and both call startTracking again.
-    if (_locationService.purpose == null) return 'GPS unavailable';
+  void _watchForGps() {
+    _gpsTimer?.cancel();
+    _gpsTimer = Timer(_gpsTimeout, () {
+      if (mounted && _tracking && !_paused && !_stopping) {
+        setState(() => _gps = _RecordingGps.stale);
+      }
+    });
+  }
 
-    return 'Recording';
+  void _waitForGps() {
+    _gps = _RecordingGps.waiting;
+    _watchForGps();
+  }
+
+  Future<void> _reconnectGps() async {
+    if (_reconnectingGps || !_tracking || _paused || _stopping) return;
+    setState(() {
+      _reconnectingGps = true;
+      _waitForGps();
+    });
+    try {
+      final granted = await _permissionService.prepareForTracking();
+      if (!mounted || !_tracking || _stopping) return;
+      if (!granted) throw StateError('Location permission unavailable');
+      await _locationService.reconnectTracking();
+    } catch (_) {
+      _gpsTimer?.cancel();
+      _gps = _RecordingGps.interrupted;
+    } finally {
+      if (mounted) setState(() => _reconnectingGps = false);
+    }
   }
 
   /// The user took hold of the map, so the camera stops chasing the vehicle
@@ -671,7 +716,12 @@ class _HomeScreenState extends State<HomeScreen>
     _subscription = _locationService.stream.listen(
       _onLocationReceived,
       onError: (_) {
-        if (mounted) setState(() => _statusMessage = 'GPS connection lost');
+        if (!mounted) return;
+        _gpsTimer?.cancel();
+        setState(() {
+          _gps = _RecordingGps.interrupted;
+          if (!_tracking) _statusMessage = 'GPS connection lost';
+        });
       },
     );
   }
@@ -697,6 +747,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (TripService.instance.isRecording) return;
 
     _listenForLocationUpdates();
+    await _startIdleGps();
+  }
+
+  Future<void> _startIdleGps() async {
     try {
       await _locationService.startLiveUpdates();
     } catch (e) {
@@ -713,12 +767,21 @@ class _HomeScreenState extends State<HomeScreen>
     // user has said so, and its own time is already being counted as paused.
     final recording =
         TripService.instance.isRecording && !_paused && !_stopping;
+    final freshFix =
+        recording &&
+        _locationService.purpose == LocationPurpose.recording &&
+        _safeLatLng(point) != null &&
+        point.accuracy.isFinite &&
+        point.accuracy >= 0 &&
+        DateTime.now().difference(point.timestamp) < _gpsTimeout;
+    if (freshFix) _watchForGps();
 
     //----------------------------------------------------------
     // Update UI with raw point
     //----------------------------------------------------------
 
     setState(() {
+      if (freshFix) _gps = _RecordingGps.receiving;
       _currentPoint = point;
       // Kept in step so the recentre control and the map's fallback centre
       // follow the user rather than the position Home was built at.
@@ -804,11 +867,10 @@ class _HomeScreenState extends State<HomeScreen>
       debugPrint('Failed to discard trip: $e');
     }
 
-    await _locationService.startLiveUpdates();
-
-    _orientation.setTracking(false);
+    await _startIdleGps();
 
     if (!mounted) return;
+    _orientation.setTracking(false);
     setState(() {
       _tracking = false;
       _stopping = false;
@@ -911,6 +973,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     _listenForLocationUpdates();
 
+    _waitForGps();
     try {
       _orientation.setMinimumBearingSpeed(
         TrackingSettingsService.instance.cachedTuning(
@@ -920,18 +983,8 @@ class _HomeScreenState extends State<HomeScreen>
       await _locationService.startTracking();
     } catch (e) {
       debugPrint('Failed to start tracking: $e');
-
-      await _subscription?.cancel();
-      _subscription = null;
-
-      if (!mounted) return;
-
-      setState(() {
-        _starting = false;
-        _statusMessage = 'Unable to start GPS';
-      });
-
-      return;
+      _gpsTimer?.cancel();
+      _gps = _RecordingGps.interrupted;
     }
 
     //----------------------------------------------------------
@@ -1027,6 +1080,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     _listenForLocationUpdates();
+    _waitForGps();
     try {
       _orientation.setMinimumBearingSpeed(
         TrackingSettingsService.instance.cachedTuning(
@@ -1035,11 +1089,8 @@ class _HomeScreenState extends State<HomeScreen>
       );
       await _locationService.startTracking();
     } catch (e) {
-      await _subscription?.cancel();
-      _subscription = null;
-      if (!mounted) return;
-      setState(() => _statusMessage = 'Unable to start GPS');
-      return;
+      _gpsTimer?.cancel();
+      _gps = _RecordingGps.interrupted;
     }
 
     if (!mounted) return;
@@ -1051,6 +1102,7 @@ class _HomeScreenState extends State<HomeScreen>
       // stays on the map; the gap is drawn as a gap, not bridged.
       _clearLiveRoute();
       _rawPoints.addAll(route);
+      _currentPoint ??= route.lastOrNull;
       for (final point in route.where((point) => point.isOnRoute)) {
         _appendFilteredPoint(point);
       }
@@ -1090,16 +1142,16 @@ class _HomeScreenState extends State<HomeScreen>
       // Recorded before the stream is torn down, so the paused interval
       // covers exactly the time the user was paused.
       TripService.instance.pauseTrip();
-      // Dropped to the idle configuration rather than closed. Nothing is
-      // recorded while paused — `_onLocationReceived` gates on it — but the
-      // user can still see where they are, which is the whole reason a pause
-      // is not a stop.
-      await _locationService.startLiveUpdates();
-      if (!mounted) return;
+      _gpsTimer?.cancel();
       setState(() {
         _paused = true;
         _statusMessage = 'Paused';
       });
+      // Dropped to the idle configuration rather than closed. Nothing is
+      // recorded while paused — `_onLocationReceived` gates on it — but the
+      // user can still see where they are, which is the whole reason a pause
+      // is not a stop.
+      await _startIdleGps();
       return;
     }
 
@@ -1119,6 +1171,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     setState(() {
       _paused = false;
+      _waitForGps();
       _statusMessage = 'Tracking';
     });
   }
@@ -1162,14 +1215,12 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
-    // Movement bearing is gone, so the map returns to the phone heading.
-    _orientation.setTracking(false);
-
     // Back to idle updates rather than no updates. The trip is saved; the
     // user is still somewhere, and the marker goes on saying where.
-    await _locationService.startLiveUpdates();
+    await _startIdleGps();
 
     if (!mounted) return;
+    _orientation.setTracking(false);
     // Only now that the write has succeeded: Home goes back to the state it
     // was in before Start was pressed, so nothing from the saved trip is left
     // on screen to be mistaken for a live one.
@@ -1181,6 +1232,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// Called after a trip is safely persisted, never before — the route on
   /// screen is the only copy of the recording until the database has it.
   void _resetToReady() {
+    _gpsTimer?.cancel();
     _tracking = false;
     _starting = false;
     _paused = false;
@@ -1279,7 +1331,7 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
 
-    return Row(
+    final actions = Row(
       children: [
         Expanded(
           child: TrackingActionButton(
@@ -1288,7 +1340,9 @@ class _HomeScreenState extends State<HomeScreen>
             icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
             background: colors.brandSoft,
             foreground: colors.brand,
-            onTap: _stopping ? null : _pauseOrResumeTracking,
+            onTap: _stopping || _reconnectingGps
+                ? null
+                : _pauseOrResumeTracking,
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
@@ -1302,6 +1356,23 @@ class _HomeScreenState extends State<HomeScreen>
             onTap: _stopping ? null : _stopAndSaveTracking,
           ),
         ),
+      ],
+    );
+    if (_paused ||
+        _stopping ||
+        (_gps != _RecordingGps.stale && _gps != _RecordingGps.interrupted)) {
+      return actions;
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextButton.icon(
+          onPressed: _reconnectingGps ? null : _reconnectGps,
+          icon: const Icon(Icons.gps_fixed_rounded),
+          label: const Text('Reconnect GPS'),
+        ),
+        actions,
       ],
     );
   }

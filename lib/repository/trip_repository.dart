@@ -27,10 +27,8 @@ class TripRepository {
     return await _tripDao.delete(tripId);
   }
 
-  /// Deletes all trips.
-  Future<void> deleteAllTrips() async {
-    return await _tripDao.deleteAll();
-  }
+  Future<int> deleteCompletedTrips({int? protectedTripId}) =>
+      _tripDao.deleteCompleted(protectedTripId: protectedTripId);
 
   /// Returns a trip by its ID.
   Future<Trip?> getTrip(int tripId) async {

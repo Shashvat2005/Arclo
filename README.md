@@ -104,9 +104,9 @@ substituted into a `{key}` placeholder.
 
 ### Navigation — implemented, and frozen out of V1.0
 
-**Navigation is not reachable in V1.0.** The implementation below is complete
-and under test, but it has never run against a real routing server or a moving
-vehicle, so the ways in are closed: the Home mode selector, the destination
+**Navigation is disabled in V1.0 release builds.** Automated coverage now
+includes a real routing server. Road testing is still pending, so release
+builds hide the Home mode selector, the destination
 search, the route preview, the guidance card, the speed-limit badge and the
 Settings › Navigation section are all hidden. Home offers Tracker and nothing
 else.
@@ -187,10 +187,20 @@ the trip's name — and show a NAV badge in Trips.
 **An offline map is not an offline routing graph.** Routing always needs a
 connection, and the app says so rather than implying otherwise.
 
-**Before the flag is flipped**, in order of risk: a real Valhalla server's
-response shape (every parsing test uses hand-built JSON), off-route thresholds
-measured while actually driving, and arrival detection at a destination set
-back from the road or across a dual carriageway.
+The live Valhalla smoke test checks route geometry, distance, duration, and
+the arrival maneuver against a configured server.
+
+```sh
+ARCLO_VALHALLA_TEST_ENDPOINT=https://your-valhalla-server.example \
+  flutter test test/valhalla_routing_test.dart
+```
+
+For road validation, run a debug build with
+`flutter run --dart-define=ARCLO_NAVIGATION_FIELD_TEST=true` and configure a
+routing server under Settings → Navigation. Check that GPS drift keeps the
+current route, a sustained deviation reroutes within the same recorded trip,
+and passing a destination across a divided road never ends guidance early.
+Confirm arrival while stopped at a destination set back from the road.
 
 ### Offline maps
 

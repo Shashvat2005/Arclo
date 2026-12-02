@@ -62,7 +62,11 @@ class OffRouteDetector {
     // A fix too vague to place the car within a street is not evidence.
     // Neither on nor off route — the counter simply does not move, so a
     // tunnel full of bad fixes neither triggers a reroute nor clears one.
-    if (accuracy != null && accuracy > maximumAccuracy) return false;
+    if (!deviation.isFinite || deviation < 0) return false;
+    if (accuracy != null &&
+        (!accuracy.isFinite || accuracy < 0 || accuracy > maximumAccuracy)) {
+      return false;
+    }
 
     final allowance = tolerance + (accuracy ?? 0) * accuracyAllowance;
 

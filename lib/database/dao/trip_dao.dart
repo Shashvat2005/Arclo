@@ -141,4 +141,16 @@ class TripDao extends Dao implements BaseDao<Trip> {
 
     await database.delete(DatabaseConstants.tripsTable);
   }
+
+  /// Delete completed history and let SQLite cascade its related rows.
+  Future<int> deleteCompleted({int? protectedTripId}) async {
+    final database = await db;
+    return database.delete(
+      DatabaseConstants.tripsTable,
+      where:
+          '${DatabaseConstants.tripEndTime} IS NOT NULL'
+          '${protectedTripId == null ? '' : ' AND ${DatabaseConstants.tripId} != ?'}',
+      whereArgs: [if (protectedTripId != null) protectedTripId],
+    );
+  }
 }

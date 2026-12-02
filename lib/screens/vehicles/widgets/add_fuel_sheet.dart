@@ -24,10 +24,8 @@ Future<bool?> showAddFuelSheet(
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.35),
-    builder: (_) => _AddFuelSheet(
-      vehicle: vehicle,
-      odometerFloor: odometerFloor,
-    ),
+    builder: (_) =>
+        _AddFuelSheet(vehicle: vehicle, odometerFloor: odometerFloor),
   );
 }
 
@@ -82,8 +80,7 @@ class _AddFuelSheetState extends State<_AddFuelSheet> {
     super.dispose();
   }
 
-  double? get _parsedLitres =>
-      VehicleService.parsePositive(_litres.text);
+  double? get _parsedLitres => VehicleService.parsePositive(_litres.text);
 
   double? get _parsedPrice {
     final text = _price.text.trim();
@@ -161,9 +158,7 @@ class _AddFuelSheetState extends State<_AddFuelSheet> {
     final floor = widget.odometerFloor;
 
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewInsetsOf(context).bottom,
-      ),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: TranslucentSurface(
         material: TranslucentMaterial.thick,
         borderRadius: AppRadii.sheetBR,
@@ -183,9 +178,7 @@ class _AddFuelSheetState extends State<_AddFuelSheet> {
                     ),
                     decoration: BoxDecoration(
                       color: colors.borderStrong,
-                      borderRadius: BorderRadius.circular(
-                        AppRadii.sheetHandle,
-                      ),
+                      borderRadius: BorderRadius.circular(AppRadii.sheetHandle),
                     ),
                   ),
                   Padding(
@@ -223,18 +216,13 @@ class _AddFuelSheetState extends State<_AddFuelSheet> {
                   ),
                   _Field(
                     label: 'Date',
-                    child: _DateButton(
-                      value: _when,
-                      onTap: _pickDateTime,
-                    ),
+                    child: _DateButton(value: _when, onTap: _pickDateTime),
                   ),
                   _Field(
                     label: 'Odometer',
                     suffix: 'km',
                     controller: _odometer,
-                    hint: floor == null
-                        ? '43102'
-                        : floor.toStringAsFixed(0),
+                    hint: floor == null ? '43102' : floor.toStringAsFixed(0),
                     helper: floor == null
                         ? null
                         : 'Must be at least ${floor.toStringAsFixed(0)} km',
@@ -420,10 +408,7 @@ class _Field extends StatelessWidget {
           ),
         );
 
-    final decorated = ClipRRect(
-      borderRadius: AppRadii.smBR,
-      child: input,
-    );
+    final decorated = ClipRRect(borderRadius: AppRadii.smBR, child: input);
 
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -480,8 +465,18 @@ class _DateButton extends StatelessWidget {
   final VoidCallback onTap;
 
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   String get _label {
@@ -599,7 +594,7 @@ class _FullTankRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Needed to measure real economy later',
+                  'Used to measure fuel economy between full tanks',
                   style: AppTypography.bodySmall.copyWith(
                     color: colors.textTertiary,
                   ),

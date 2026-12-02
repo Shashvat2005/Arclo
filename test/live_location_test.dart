@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'package:car_tracker/core/location/accuracy_mode.dart';
 import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/screens/home/home_screen.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,6 +79,41 @@ void main() {
 
   LocationPoint? markerPointOf(WidgetTester tester) =>
       tester.widget<HomeMap>(find.byType(HomeMap)).currentPoint;
+
+  testWidgets(
+    'a silent GPS stream shows stale status without ending the trip',
+    (tester) async {
+      await tester.runAsync(
+        () => VehicleService.instance.createVehicle(
+          const Vehicle(name: 'Test car', isDefault: true),
+        ),
+      );
+      await pumpHome(tester);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Start Drive'));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await breathe(tester);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Start'));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
+      await breathe(tester);
+      final tripId = TripService.instance.currentTripId;
+      expect(tripId, isNotNull);
+      expect(find.text('Waiting for GPS'), findsOneWidget);
+      // The start callback uses real SQLite futures, so its deadline is in the
+      // real async zone too. Pump the resulting rebuild after it expires.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 31)),
+      );
+      await tester.pump();
+      expect(find.text('No recent GPS fix'), findsOneWidget);
+      expect(find.text('Reconnect GPS'), findsOneWidget);
+      expect(TripService.instance.currentTripId, tripId);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   // -------------------------------------------------- the map without a trip
 

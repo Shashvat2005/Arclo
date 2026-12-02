@@ -85,6 +85,33 @@ void main() {
   Future<Trip> interruptedTrip({int points = 6}) =>
       crashedTrip(vehicleId: vehicleId, points: points);
 
+  test(
+    'clearing completed trips preserves interrupted and active routes',
+    () async {
+      final service = TripService.instance;
+      final completed = await interruptedTrip();
+      await TripDao().update(
+        completed.copyWith(endTime: t0.add(const Duration(minutes: 1))),
+      );
+      final interrupted = await interruptedTrip();
+      await service.startTrip(
+        name: 'Live',
+        startPoint: fix(),
+        vehicleId: vehicleId,
+      );
+      final active = service.currentTripId!;
+      await service.recordPoint(fix(second: 3, north: 45));
+
+      expect(await service.clearAllTrips(), 1);
+      expect(await TripDao().getById(completed.id!), isNull);
+      expect(await service.getRoute(completed.id!), isEmpty);
+      expect(await service.getRoute(interrupted.id!), hasLength(6));
+      expect(service.currentTripId, active);
+      await service.finishTrip(endPoint: fix(second: 7, north: 90));
+      expect(await service.getRoute(active), isNotEmpty);
+    },
+  );
+
   group('what counts as interrupted', () {
     test('a trip with no end time is offered for recovery', () async {
       final trip = await interruptedTrip();
@@ -100,7 +127,9 @@ void main() {
         vehicleId: vehicleId,
       );
       await TripService.instance.recordPoint(fix(second: 2, north: 30));
-      await TripService.instance.finishTrip(endPoint: fix(second: 4, north: 60));
+      await TripService.instance.finishTrip(
+        endPoint: fix(second: 4, north: 60),
+      );
 
       expect(await TripService.instance.interruptedTrips(), isEmpty);
     });
@@ -128,7 +157,6 @@ void main() {
       final first = await interruptedTrip();
       await Future<void>.delayed(const Duration(milliseconds: 5));
       final second = await interruptedTrip();
-
 
       final interrupted = await TripService.instance.interruptedTrips();
 
@@ -283,7 +311,9 @@ void main() {
         vehicleId: vehicleId,
       );
       await TripService.instance.recordPoint(fix(second: 2, north: 30));
-      await TripService.instance.finishTrip(endPoint: fix(second: 4, north: 60));
+      await TripService.instance.finishTrip(
+        endPoint: fix(second: 4, north: 60),
+      );
 
       final trip = await interruptedTrip();
       final id = trip.id!;
@@ -297,20 +327,23 @@ void main() {
       expect(remaining.single.name, 'Keeper');
     });
 
-    test('the live recording cannot be discarded out from under itself', () async {
-      await TripService.instance.startTrip(
-        name: 'Live',
-        startPoint: fix(),
-        vehicleId: vehicleId,
-      );
+    test(
+      'the live recording cannot be discarded out from under itself',
+      () async {
+        await TripService.instance.startTrip(
+          name: 'Live',
+          startPoint: fix(),
+          vehicleId: vehicleId,
+        );
 
-      await expectLater(
-        TripService.instance.discardInterruptedTrip(
-          TripService.instance.currentTripId!,
-        ),
-        throwsA(isA<StateError>()),
-      );
-    });
+        await expectLater(
+          TripService.instance.discardInterruptedTrip(
+            TripService.instance.currentTripId!,
+          ),
+          throwsA(isA<StateError>()),
+        );
+      },
+    );
   });
 
   group('stops across an interruption', () {
@@ -374,25 +407,30 @@ void main() {
   });
 
   group('durability and idempotency', () {
-    test('accepted points reach the database without waiting for the end', () async {
-      await TripService.instance.startTrip(
-        name: '',
-        startPoint: fix(),
-        vehicleId: vehicleId,
-      );
-      final tripId = TripService.instance.currentTripId!;
+    test(
+      'accepted points reach the database without waiting for the end',
+      () async {
+        await TripService.instance.startTrip(
+          name: '',
+          startPoint: fix(),
+          vehicleId: vehicleId,
+        );
+        final tripId = TripService.instance.currentTripId!;
 
-      // The buffer flushes on a size threshold as well as a timer, so a long
-      // drive cannot accumulate an unbounded amount of unsaved route.
-      for (var i = 1; i <= 12; i++) {
-        await TripService.instance.recordPoint(fix(second: i * 2, north: i * 30));
-      }
+        // The buffer flushes on a size threshold as well as a timer, so a long
+        // drive cannot accumulate an unbounded amount of unsaved route.
+        for (var i = 1; i <= 12; i++) {
+          await TripService.instance.recordPoint(
+            fix(second: i * 2, north: i * 30),
+          );
+        }
 
-      expect(
-        (await TripService.instance.getRoute(tripId)).length,
-        greaterThanOrEqualTo(10),
-      );
-    });
+        expect(
+          (await TripService.instance.getRoute(tripId)).length,
+          greaterThanOrEqualTo(10),
+        );
+      },
+    );
 
     test('finishing twice does not double anything', () async {
       await TripService.instance.startTrip(
@@ -402,13 +440,18 @@ void main() {
       );
       await TripService.instance.recordPoint(fix(second: 2, north: 30));
 
-      await TripService.instance.finishTrip(endPoint: fix(second: 4, north: 60));
+      await TripService.instance.finishTrip(
+        endPoint: fix(second: 4, north: 60),
+      );
       final afterFirst = (await TripService.instance.getTrips()).single;
-      final routeLength =
-          (await TripService.instance.getRoute(afterFirst.id!)).length;
+      final routeLength = (await TripService.instance.getRoute(
+        afterFirst.id!,
+      )).length;
 
       // The second call has no trip to finish and must be a no-op.
-      await TripService.instance.finishTrip(endPoint: fix(second: 9, north: 99));
+      await TripService.instance.finishTrip(
+        endPoint: fix(second: 9, north: 99),
+      );
 
       final trips = await TripService.instance.getTrips();
       expect(trips, hasLength(1));
@@ -419,26 +462,33 @@ void main() {
       );
     });
 
-    test('the same point is not stored twice when a flush is retried', () async {
-      await TripService.instance.startTrip(
-        name: '',
-        startPoint: fix(),
-        vehicleId: vehicleId,
-      );
-      final tripId = TripService.instance.currentTripId!;
+    test(
+      'the same point is not stored twice when a flush is retried',
+      () async {
+        await TripService.instance.startTrip(
+          name: '',
+          startPoint: fix(),
+          vehicleId: vehicleId,
+        );
+        final tripId = TripService.instance.currentTripId!;
 
-      for (var i = 1; i <= 3; i++) {
-        await TripService.instance.recordPoint(fix(second: i * 2, north: i * 30));
-      }
+        for (var i = 1; i <= 3; i++) {
+          await TripService.instance.recordPoint(
+            fix(second: i * 2, north: i * 30),
+          );
+        }
 
-      // Two finishes in a row exercise the flush path twice over the same
-      // buffer; the batch insert is one transaction, so a retry cannot
-      // half-apply and duplicate.
-      await TripService.instance.finishTrip(endPoint: fix(second: 8, north: 200));
-      final route = await TripService.instance.getRoute(tripId);
+        // Two finishes in a row exercise the flush path twice over the same
+        // buffer; the batch insert is one transaction, so a retry cannot
+        // half-apply and duplicate.
+        await TripService.instance.finishTrip(
+          endPoint: fix(second: 8, north: 200),
+        );
+        final route = await TripService.instance.getRoute(tripId);
 
-      final timestamps = route.map((p) => p.timestamp).toList();
-      expect(timestamps.toSet().length, timestamps.length);
-    });
+        final timestamps = route.map((p) => p.timestamp).toList();
+        expect(timestamps.toSet().length, timestamps.length);
+      },
+    );
   });
 }

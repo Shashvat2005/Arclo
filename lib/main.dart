@@ -50,12 +50,10 @@ void main() async {
   await TrackingSettingsService.instance.loadAccuracyMode();
   await TrackingSettingsService.instance.loadStopThreshold();
   await TrackingSettingsService.instance.loadFilterSettings();
+  final themeProvider = await ThemeProvider.load();
 
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => ThemeProvider(),
-      child: const MyApp(),
-    ),
+    ChangeNotifierProvider(create: (_) => themeProvider, child: const MyApp()),
   );
 }
 

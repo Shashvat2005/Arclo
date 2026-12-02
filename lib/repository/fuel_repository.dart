@@ -34,4 +34,10 @@ class FuelRepository {
 
   Future<double?> getHighestReading(int vehicleId) =>
       _dao.getHighestReading(vehicleId);
+
+  Future<int?> correctOdometer(int vehicleId, double reading) =>
+      _dao.correctOdometer(vehicleId, reading);
+
+  Future<DateTime?> latestCorrection(int vehicleId) =>
+      _dao.latestCorrection(vehicleId);
 }
