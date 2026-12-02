@@ -7,6 +7,7 @@ import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/utils/finite_value.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -24,6 +25,7 @@ class HomeMap extends StatelessWidget {
     this.isTracking = false,
     this.accuracy = 0.0,
     this.markerBearing,
+    this.markerBearingUpdates,
     this.onUserMovedMap,
     this.onMapReady,
     this.navigationLayer,
@@ -49,10 +51,12 @@ class HomeMap extends StatelessWidget {
   final bool isTracking;
   final double accuracy;
 
-  /// Direction of travel for the vehicle marker, in degrees. Null when there
-  /// is no trustworthy course — at a standstill the marker holds still rather
-  /// than spinning on GPS noise.
+  /// Resolved heading for the live marker, in degrees clockwise from north.
+  /// Null displays a dot until a heading is known.
   final double? markerBearing;
+
+  /// Animated heading from the host. Only the marker needs to repaint.
+  final ValueListenable<double?>? markerBearingUpdates;
 
   /// Fired when the user drags, pinches or rotates the map themselves, which
   /// is what ends follow mode. Programmatic camera moves do not fire it.
@@ -84,23 +88,9 @@ class HomeMap extends StatelessWidget {
     final markerPoint = _safeLatLng(currentPoint);
     final safeAccuracy = FiniteValue.doubleValue(accuracy, min: 0);
 
-    // The marker turns with the map layer, so this is the true bearing and
-    // carries no correction for the camera's own rotation.
-    //
-    // Null stays null. It used to be coerced to zero, which drew a confident
-    // arrow pointing north whenever no course was trustworthy yet — at a
-    // standstill, at the start of a trip, and for the whole of a resumed one
-    // whose travel mode had been lost. North is not "unknown"; it is a
-    // direction, and claiming it is the one lie this marker can tell.
-    final safeBearing = FiniteValue.isFiniteNumber(markerBearing)
-        ? MapOrientationController.normalizeDegrees(markerBearing!)
-        : null;
-
     return Stack(
       children: [
-        Positioned.fill(
-          child: _buildMap(center, markerPoint, safeAccuracy, safeBearing),
-        ),
+        Positioned.fill(child: _buildMap(center, markerPoint, safeAccuracy)),
         // Sits above the map, never inside it: a provider that cannot draw is
         // a map problem, and the recording underneath carries on regardless.
         const Positioned.fill(child: IgnorePointer(child: MapProviderNotice())),
@@ -118,12 +108,8 @@ class HomeMap extends StatelessWidget {
     );
   }
 
-  Widget _buildMap(
-    LatLng center,
-    LatLng? markerPoint,
-    double safeAccuracy,
-    double? safeBearing,
-  ) {
+  Widget _buildMap(LatLng center, LatLng? markerPoint, double safeAccuracy) {
+    final bearingUpdates = markerBearingUpdates;
     return FlutterMap(
       mapController: mapController,
       options: MapOptions(
@@ -185,7 +171,13 @@ class HomeMap extends StatelessWidget {
                 point: markerPoint,
                 width: 48,
                 height: 48,
-                child: _VehicleMarker(bearing: safeBearing),
+                child: bearingUpdates == null
+                    ? _VehicleMarker(bearing: markerBearing)
+                    : ValueListenableBuilder<double?>(
+                        valueListenable: bearingUpdates,
+                        builder: (context, bearing, _) =>
+                            _VehicleMarker(bearing: bearing),
+                      ),
               ),
             ],
           ),
@@ -222,9 +214,11 @@ class _VehicleMarker extends StatelessWidget {
         ? Colors.black
         : Colors.white;
     final heading = bearing;
-    if (heading != null) {
+    if (heading != null && heading.isFinite) {
       return Transform.rotate(
-        angle: MapOrientationController.toRadians(heading),
+        angle: MapOrientationController.toRadians(
+          MapOrientationController.normalizeDegrees(heading),
+        ),
         child: Icon(
           Icons.navigation_rounded,
           color: fill,

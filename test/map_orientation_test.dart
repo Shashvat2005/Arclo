@@ -1,5 +1,6 @@
 import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 
 final DateTime t0 = DateTime.utc(2026, 8, 14, 10, 0, 0);
 
@@ -225,6 +226,82 @@ void main() {
       expect(controller.movementBearing, closeTo(90, 0.001));
       // And the car on screen keeps pointing the way it was going.
       expect(controller.markerBearing, closeTo(90, 0.001));
+    });
+  });
+
+  group('confidence-aware travel heading', () {
+    void walkingFix(
+      MapOrientationController controller, {
+      required int second,
+      double north = 0,
+      double east = 0,
+      double speed = 1.4,
+      double bearing = 180,
+      double bearingAccuracy = 60,
+    }) {
+      controller.updateMovement(
+        bearingDegrees: bearing,
+        speed: speed,
+        at: t0.add(Duration(seconds: second)),
+        bearingAccuracy: bearingAccuracy,
+        position: LatLng(north / 111195, east / 111195),
+        horizontalAccuracy: 5,
+      );
+    }
+
+    test('one confident walking fix can confirm a sharp turn', () {
+      final controller = build().controller;
+      controller.setMinimumBearingSpeed(0.7);
+      controller.setTracking(true);
+      controller.updateCompass(180);
+      walkingFix(controller, second: 0, bearing: 0, bearingAccuracy: 8);
+      walkingFix(controller, second: 1, bearing: 4, bearingAccuracy: 8);
+      expect(controller.markerBearing, 0);
+
+      walkingFix(controller, second: 2, bearing: 90, bearingAccuracy: 8);
+      expect(controller.markerBearing, 90);
+      expect(controller.mapRotation, 270);
+
+      // A late fix cannot undo the confirmed turn.
+      walkingFix(controller, second: 1, bearing: 0, bearingAccuracy: 8);
+      expect(controller.markerBearing, 90);
+    });
+
+    test(
+      'uncertain bearings defer to consistent movement over three fixes',
+      () {
+        final controller = build().controller;
+        controller.setMinimumBearingSpeed(0.7);
+        controller.setTracking(true);
+
+        walkingFix(controller, second: 0, bearingAccuracy: 0);
+        walkingFix(controller, second: 2, east: 4);
+        expect(controller.markerBearing, isNull);
+
+        walkingFix(controller, second: 4, east: 8);
+        expect(controller.markerBearing, closeTo(90, 0.01));
+
+        // Stopping clears the displacement window and holds the last course.
+        walkingFix(
+          controller,
+          second: 5,
+          east: 8,
+          speed: 0,
+          bearingAccuracy: 3,
+        );
+        walkingFix(controller, second: 7, east: 8, north: -8);
+        expect(controller.markerBearing, closeTo(90, 0.01));
+      },
+    );
+
+    test('a single sideways jump cannot override a known course', () {
+      final controller = build().controller;
+      controller.setMinimumBearingSpeed(0.7);
+      controller.setTracking(true);
+      walkingFix(controller, second: 0, bearing: 0, bearingAccuracy: 8);
+      walkingFix(controller, second: 2, north: 4);
+      walkingFix(controller, second: 4, north: 4, east: 20);
+      expect(controller.markerBearing, 0);
     });
   });
 

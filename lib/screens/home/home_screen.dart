@@ -76,6 +76,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Drives the recentre glide. Null whenever the camera is at rest.
   AnimationController? _cameraAnimation;
 
+  final _displayedHeading = ValueNotifier<double?>(null);
+  late final AnimationController _headingAnimation;
+  double? _headingTarget;
+  bool _reduceMotion = false;
+
   final MapController _mapController = MapController();
 
   final LocationService _locationService = LocationService();
@@ -152,6 +157,8 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
 
+    _headingAnimation = AnimationController.unbounded(vsync: this)
+      ..addListener(_onHeadingFrame);
     WidgetsBinding.instance.addObserver(this);
     _orientation.addListener(_onOrientationChanged);
     _loadCurrentLocation();
@@ -222,11 +229,6 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (recording == _tracking && paused == _paused) return;
 
-    // The orientation controller is part of what has to agree with the
-    // recorder, not a separate opinion about it: while a trip is running the
-    // map is course-up and the marker shows the vehicle's heading, and a
-    // controller left on the wrong side of that reads the phone's compass
-    // into a drive.
     _orientation.setTracking(recording);
 
     setState(() {
@@ -247,11 +249,19 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     _compassSubscription?.cancel();
     _cameraAnimation?.dispose();
+    _headingAnimation.dispose();
+    _displayedHeading.dispose();
 
     _orientation.removeListener(_onOrientationChanged);
     _orientation.dispose();
@@ -475,14 +485,47 @@ class _HomeScreenState extends State<HomeScreen>
   void _onOrientationChanged() {
     if (!mounted) return;
 
-    final rotation = _orientation.mapRotation;
-    if (_mapReady &&
-        rotation != null &&
-        (rotation != 0 || _mapController.camera.rotation != 0)) {
-      _mapController.rotate(rotation);
+    final target = _orientation.markerBearing;
+    if (target != _headingTarget) {
+      _headingTarget = target;
+      final displayed = _displayedHeading.value;
+      if (target == null) {
+        _headingAnimation.stop();
+        _displayedHeading.value = null;
+      } else if (displayed == null ||
+          _reduceMotion ||
+          !_orientation.usesMovementHeading) {
+        _headingAnimation.value = target;
+      } else {
+        // Retarget from the rendered angle, including during an in-flight turn.
+        _headingAnimation.animateTo(
+          _headingAnimation.value +
+              MapOrientationController.angleDelta(displayed, target),
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        );
+      }
     }
 
+    _rotateToDisplayedHeading();
     setState(() {});
+  }
+
+  void _onHeadingFrame() {
+    _displayedHeading.value = MapOrientationController.normalizeDegrees(
+      _headingAnimation.value,
+    );
+    _rotateToDisplayedHeading();
+  }
+
+  void _rotateToDisplayedHeading() {
+    if (!_mapReady || !_orientation.isFollowing) return;
+    final rotation = MapOrientationController.normalizeDegrees(
+      -(_displayedHeading.value ?? 0),
+    );
+    if (_mapController.camera.rotation != rotation) {
+      _mapController.rotate(rotation);
+    }
   }
 
   /// Switches what the map is for.
@@ -691,7 +734,14 @@ class _HomeScreenState extends State<HomeScreen>
       bearingDegrees: point.bearing,
       speed: point.speed,
       at: point.timestamp,
+      bearingAccuracy: point.bearingAccuracy,
+      position: point.latLng,
+      horizontalAccuracy: point.accuracy,
     );
+    // An idle navigation course can expire even when this fix has no new heading.
+    if (_orientation.markerBearing != _headingTarget) {
+      _onOrientationChanged();
+    }
 
     //----------------------------------------------------------
     // Filtering, route storage and stop detection all live in TripService:
@@ -1315,10 +1365,12 @@ class _HomeScreenState extends State<HomeScreen>
                 initialLocation: _currentLocation,
                 isTracking: _tracking,
                 accuracy: safeAccuracy,
-                markerBearing: _orientation.markerBearing,
+                markerBearingUpdates: _displayedHeading,
                 onUserMovedMap: _onUserMovedMap,
                 onMapReady: () {
-                  if (mounted) setState(() => _mapReady = true);
+                  if (!mounted) return;
+                  setState(() => _mapReady = true);
+                  _rotateToDisplayedHeading();
                 },
                 // The planned route, as its own layer under the recorded
                 // track. Two different claims — where a router said to go,

@@ -21,6 +21,10 @@ class LocationPoint {
   /// Direction of travel in degrees (0° = North)
   final double bearing;
 
+  /// The live platform course uncertainty in degrees. Only used for map
+  /// orientation, so it is not stored with the trip.
+  final double? bearingAccuracy;
+
   /// Horizontal GPS accuracy (meters)
   final double accuracy;
 
@@ -44,6 +48,7 @@ class LocationPoint {
     required this.altitude,
     required this.speed,
     required this.bearing,
+    this.bearingAccuracy,
     required this.accuracy,
     this.verticalAccuracy,
     this.speedAccuracy,
@@ -102,6 +107,7 @@ class LocationPoint {
     double? altitude,
     double? speed,
     double? bearing,
+    double? bearingAccuracy,
     double? accuracy,
     double? verticalAccuracy,
     double? speedAccuracy,
@@ -116,6 +122,7 @@ class LocationPoint {
       altitude: altitude ?? this.altitude,
       speed: speed ?? this.speed,
       bearing: bearing ?? this.bearing,
+      bearingAccuracy: bearingAccuracy ?? this.bearingAccuracy,
       accuracy: accuracy ?? this.accuracy,
       verticalAccuracy: verticalAccuracy ?? this.verticalAccuracy,
       speedAccuracy: speedAccuracy ?? this.speedAccuracy,

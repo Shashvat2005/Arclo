@@ -1,14 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 
 /// What the map is currently oriented by.
 enum OrientationSource {
   /// North up. Where the map sits when nothing better is available.
   north,
 
-  /// The direction the phone is pointing. Used while following without a trip
-  /// in progress.
+  /// The direction the phone is pointing. Used for idle tracking.
   compass,
 
   /// The direction the vehicle is travelling. Outranks the compass: while
@@ -27,8 +27,7 @@ enum OrientationSource {
 /// this exists to make room for, and it will read the same way: another branch
 /// in [MapOrientationController.source], not another controller.
 enum MapUseMode {
-  /// Recording, or waiting to. The phone heading orients the map when no trip
-  /// is running; a running trip is oriented by its course.
+  /// Recording follows the course. Idle tracking uses the phone heading.
   tracker,
 
   /// Driving. Prefers the direction of travel whenever one is known, whether
@@ -52,19 +51,7 @@ enum MapUseMode {
 /// Owning all of it in one object is what keeps the precedence rules in a
 /// single place instead of spread across booleans in a widget.
 ///
-/// The precedence, in full:
-///
-/// | following | trip active | mode       | course usable | source   |
-/// |-----------|-------------|------------|---------------|----------|
-/// | no        | —           | —          | —             | manual   |
-/// | yes       | yes         | —          | yes           | movement |
-/// | yes       | yes         | —          | no            | movement²|
-/// | yes       | no          | navigation | yes           | movement |
-/// | yes       | no          | navigation | no            | compass¹ |
-/// | yes       | no          | tracker    | —             | compass¹ |
-///
-/// ¹ or north, when the phone has never reported a heading.
-/// ² the last course is held; a recording is never oriented by the handset.
+/// A recording holds its last known course through stops and GPS gaps.
 class MapOrientationController extends ChangeNotifier {
   /// [now] exists so bearing staleness can be tested without waiting.
   MapOrientationController({DateTime Function()? now})
@@ -80,10 +67,15 @@ class MapOrientationController extends ChangeNotifier {
   /// A course older than this is stale — the car may have turned since.
   static const Duration bearingFreshness = Duration(seconds: 5);
 
-  /// Smoothing applied to the movement bearing, as the weight given to each
-  /// new reading. Low enough to settle GPS jitter, high enough to keep up with
-  /// a real turn.
-  static const double bearingSmoothing = 0.35;
+  static const double _maxCourseUncertainty = 25;
+  static const double _courseDeadband = 5;
+  static const double _minimumDisplacement = 3;
+  static const int _maxCourseFixes = 6;
+  static const Duration _courseHistory = Duration(seconds: 10);
+  static const Distance _distance = Distance(
+    roundResult: false,
+    calculator: Haversine(),
+  );
 
   /// Smoothing for the phone heading. Lower than the bearing's: the
   /// magnetometer is noisier, and the whole map now turns with it.
@@ -96,8 +88,10 @@ class MapOrientationController extends ChangeNotifier {
   double _compassHeading = 0;
   bool _hasCompass = false;
 
-  double? _smoothedBearing;
+  double? _course;
   DateTime? _bearingAt;
+  DateTime? _lastMovementFixAt;
+  final _courseFixes = <({LatLng position, double accuracy, DateTime at})>[];
   bool _tracking = false;
 
   /// What the map is being used for.
@@ -138,28 +132,23 @@ class MapOrientationController extends ChangeNotifier {
   /// user was looking straight at it.
   bool get hasCompassHeading => _hasCompass;
 
-  /// Smoothed movement bearing in degrees, or null when there is no
-  /// trustworthy one.
-  double? get movementBearing => _isBearingUsable ? _smoothedBearing : null;
+  /// Estimated movement bearing in degrees, or null when no course is fresh.
+  double? get movementBearing => _isBearingUsable ? _course : null;
+
+  bool get usesMovementHeading => _headingSource == OrientationSource.movement;
 
   bool get isTracking => _tracking;
 
   /// What the map is following right now.
-  ///
-  /// While a trip is recording the phone heading is not a candidate at all.
-  /// The handset moves around the cabin — picked up, put in a cradle, handed
-  /// over — and none of that is the car changing direction, so letting it
-  /// steer the map would turn the road under a driver who did nothing. A
-  /// recording is course-up, or north-up before the first course arrives, and
-  /// never phone-up.
-  OrientationSource get source {
-    if (!_following) return OrientationSource.manual;
+  OrientationSource get source =>
+      _following ? _headingSource : OrientationSource.manual;
 
+  OrientationSource get _headingSource {
     if (_tracking) {
       // The last known course is held rather than expired. A GPS gap of a few
       // seconds is normal, and swinging the map to north in the middle of one
       // would be a worse lie than a slightly old bearing.
-      return _smoothedBearing == null
+      return _course == null
           ? OrientationSource.north
           : OrientationSource.movement;
     }
@@ -177,14 +166,7 @@ class MapOrientationController extends ChangeNotifier {
   }
 
   /// The bearing that should appear at the top of the screen.
-  double get headingUp => switch (source) {
-    OrientationSource.movement => _smoothedBearing!,
-    OrientationSource.compass => _compassHeading,
-    OrientationSource.north => 0,
-    // Not meaningful: the camera belongs to the user. [mapRotation] is null
-    // in this state so nothing reads this.
-    OrientationSource.manual => 0,
-  };
+  double get headingUp => _following ? (markerBearing ?? 0) : 0;
 
   /// The value to hand `MapController.rotate`, or **null to leave the camera
   /// alone** because the user has positioned it themselves.
@@ -204,17 +186,11 @@ class MapOrientationController extends ChangeNotifier {
   /// pointing at the top of the screen; once the user pans away the camera
   /// stops turning and the same value correctly shows the car angled against
   /// the map they are looking at.
-  ///
-  /// While a trip is running this is the course over ground, held through a
-  /// stop rather than dropped, so a car waiting at a light keeps pointing the
-  /// way it was going. Otherwise it is where the phone is pointing.
-  double? get markerBearing {
-    if (_tracking) return _smoothedBearing;
-    if (_useMode == MapUseMode.navigation && _isBearingUsable) {
-      return _smoothedBearing;
-    }
-    return _hasCompass ? _compassHeading : null;
-  }
+  double? get markerBearing => switch (_headingSource) {
+    OrientationSource.movement => _course,
+    OrientationSource.compass => _compassHeading,
+    _ => null,
+  };
 
   /// Ties the camera back to the vehicle.
   ///
@@ -260,29 +236,131 @@ class MapOrientationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Feeds a GPS fix's course and speed.
-  ///
-  /// A course is only taken seriously above [activeMinimumBearingSpeed]; Core
-  /// Location reports a negative course when it has none. Below that the last
-  /// good bearing is held rather than replaced, so a car waiting at a light
-  /// keeps pointing the way it was going instead of spinning.
+  /// Uses a reliable platform course or estimates one from consistent GPS
+  /// displacement. At a stop the last reliable direction is held.
   void updateMovement({
     required double bearingDegrees,
     required double speed,
     required DateTime at,
+    double? bearingAccuracy,
+    LatLng? position,
+    double? horizontalAccuracy,
   }) {
-    if (!bearingDegrees.isFinite || bearingDegrees < 0) return;
-    if (!speed.isFinite || speed < activeMinimumBearingSpeed) return;
+    final lastFixAt = _lastMovementFixAt;
+    if (lastFixAt != null && at.isBefore(lastFixAt)) return;
+    _lastMovementFixAt = at;
 
-    final incoming = normalizeDegrees(bearingDegrees);
-    final previous = _smoothedBearing;
+    final speedKnown = speed.isFinite && speed >= 0;
+    if (speedKnown && speed < activeMinimumBearingSpeed) {
+      _courseFixes.clear();
+      return;
+    }
 
-    _smoothedBearing = previous == null
-        ? incoming
-        : blendDegrees(previous, incoming, bearingSmoothing);
+    if (position != null &&
+        position.latitude.abs() <= 90 &&
+        position.longitude.abs() <= 180 &&
+        horizontalAccuracy != null &&
+        horizontalAccuracy.isFinite &&
+        horizontalAccuracy > 0) {
+      _courseFixes.removeWhere((fix) => at.difference(fix.at) > _courseHistory);
+      if (_courseFixes.isNotEmpty && _courseFixes.last.at == at) {
+        _courseFixes.removeLast();
+      }
+      _courseFixes.add((
+        position: position,
+        accuracy: horizontalAccuracy,
+        at: at,
+      ));
+      if (_courseFixes.length > _maxCourseFixes) _courseFixes.removeAt(0);
+    }
+
+    final bearingValid = bearingDegrees.isFinite && bearingDegrees >= 0;
+    final previous = _course;
+    // Geolocator also emits zero when the platform has no accuracy estimate.
+    final reliablePlatformCourse =
+        speedKnown &&
+        bearingValid &&
+        bearingAccuracy != null &&
+        bearingAccuracy > 0 &&
+        bearingAccuracy <= _maxCourseUncertainty;
+    final legacyCourse =
+        position == null &&
+        bearingAccuracy == null &&
+        speedKnown &&
+        bearingValid;
+    final double? candidate;
+    if (reliablePlatformCourse) {
+      candidate = normalizeDegrees(bearingDegrees);
+    } else if (legacyCourse) {
+      // Callers that only have a bearing and speed can still supply a course.
+      final incoming = normalizeDegrees(bearingDegrees);
+      candidate = previous == null
+          ? incoming
+          : blendDegrees(previous, incoming, 0.35);
+    } else {
+      candidate = _courseFixes.isNotEmpty && _courseFixes.last.at == at
+          ? _courseFromDisplacement()
+          : null;
+    }
+    if (candidate == null) return;
+
+    final wasFresh = _isBearingUsable;
     _bearingAt = at;
-
+    if (previous != null && !legacyCourse) {
+      final change = angleDelta(previous, candidate).abs();
+      final deadband = reliablePlatformCourse
+          ? math.max(_courseDeadband, bearingAccuracy * 0.5)
+          : _courseDeadband;
+      if (change < deadband) {
+        if (!wasFresh) notifyListeners();
+        return;
+      }
+      if (reliablePlatformCourse && change >= 40 && _courseFixes.isNotEmpty) {
+        // A known turn starts a fresh displacement window.
+        final latest = _courseFixes.last;
+        _courseFixes.clear();
+        if (latest.at == at) _courseFixes.add(latest);
+      }
+    }
+    _course = candidate;
     notifyListeners();
+  }
+
+  double? _courseFromDisplacement() {
+    final fixes = _courseFixes;
+    final end = fixes.last;
+    // Prefer the shortest recent span with enough movement. An intermediate
+    // fix must confirm the direction so a single GPS jump can't turn the map.
+    for (var i = fixes.length - 3; i >= 0; i--) {
+      final start = fixes[i];
+      final metres = _distance(start.position, end.position);
+      final uncertainty = math.sqrt(
+        start.accuracy * start.accuracy + end.accuracy * end.accuracy,
+      );
+      final seconds = end.at.difference(start.at).inMilliseconds / 1000;
+      if (metres < math.max(_minimumDisplacement, uncertainty) ||
+          seconds <= 0 ||
+          metres / seconds < activeMinimumBearingSpeed) {
+        continue;
+      }
+      final course = _distance.bearing(start.position, end.position);
+      final leg = metres * 0.2;
+      for (var j = i + 1; j < fixes.length - 1; j++) {
+        final middle = fixes[j].position;
+        if (_distance(start.position, middle) >= leg &&
+            _distance(middle, end.position) >= leg &&
+            angleDelta(
+                  course,
+                  _distance.bearing(start.position, middle),
+                ).abs() <=
+                40 &&
+            angleDelta(course, _distance.bearing(middle, end.position)).abs() <=
+                40) {
+          return normalizeDegrees(course);
+        }
+      }
+    }
+    return null;
   }
 
   /// Called when tracking starts or stops.
@@ -293,8 +371,9 @@ class MapOrientationController extends ChangeNotifier {
   void setTracking(bool tracking) {
     if (_tracking == tracking) return;
     _tracking = tracking;
+    _courseFixes.clear();
     if (!tracking) {
-      _smoothedBearing = null;
+      _course = null;
       _bearingAt = null;
     }
     notifyListeners();
@@ -302,7 +381,7 @@ class MapOrientationController extends ChangeNotifier {
 
   bool get _isBearingUsable {
     final at = _bearingAt;
-    if (_smoothedBearing == null || at == null) return false;
+    if (_course == null || at == null) return false;
     return _now().difference(at) <= bearingFreshness;
   }
 

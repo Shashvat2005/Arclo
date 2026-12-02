@@ -5,12 +5,16 @@ import 'package:car_tracker/core/map/map_provider.dart';
 import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/screens/home/home_screen.dart';
 import 'package:car_tracker/screens/home/widgets/compass_widget.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/settings_store.dart';
+import 'package:car_tracker/services/tracking_settings_service.dart';
+import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -323,18 +327,95 @@ void main() {
     tearDown(() => geolocator.close());
 
     Future<void> pumpHome(WidgetTester tester) async {
-      await tester.pumpWidget(
-        ChangeNotifierProvider(
-          create: (_) => ThemeProvider(),
-          child: const MaterialApp(home: Scaffold(body: HomeScreen())),
-        ),
-      );
+      // Home schedules real SQLite reads while mounting and after its first frame.
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          ChangeNotifierProvider(
+            create: (_) => ThemeProvider(),
+            child: const MaterialApp(home: Scaffold(body: HomeScreen())),
+          ),
+        );
+        await TripService.instance.interruptedTrips();
+      });
       await settle(tester);
     }
 
     /// The camera Home is actually driving.
     MapCamera cameraOf(WidgetTester tester) =>
         tester.widget<HomeMap>(find.byType(HomeMap)).mapController.camera;
+
+    testWidgets(
+      'a confirmed turn animates the marker and follow camera together',
+      (tester) async {
+        final trackingSettings = TrackingSettingsService.instance;
+        final recorder = TripService.instance;
+        addTearDown(() async {
+          if (recorder.isRecording) await recorder.discardCurrentTrip();
+          await trackingSettings.applyPreset(TrackingPreset.car);
+        });
+        await tester.runAsync(
+          () => trackingSettings.applyPreset(TrackingPreset.walk),
+        );
+        await pumpHome(tester);
+        await tester.runAsync(() async {
+          final vehicleId = await VehicleService.instance.createVehicle(
+            const Vehicle(name: 'Walking heading test'),
+          );
+          await recorder.startTrip(
+            name: 'Walk',
+            startPoint: here(),
+            vehicleId: vehicleId!,
+          );
+        });
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+
+        double displayedHeading() => tester
+            .widget<HomeMap>(find.byType(HomeMap))
+            .markerBearingUpdates!
+            .value!;
+
+        Future<void> emitFix(Position position) async {
+          // The subscription was opened during the real async mount.
+          await tester.runAsync(() async {
+            geolocator.emit(position);
+            await Future<void>.delayed(Duration.zero);
+          });
+        }
+
+        final at = DateTime.now();
+        await emitFix(fix(speed: 1.4, heading: 350, at: at));
+        await tester.pumpAndSettle();
+        expect(displayedHeading(), closeTo(350, 0.01));
+        expect(cameraOf(tester).rotation, closeTo(10, 0.01));
+
+        await emitFix(
+          fix(speed: 1.4, heading: 35, at: at.add(const Duration(seconds: 1))),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final partialTurn = MapOrientationController.angleDelta(
+          350,
+          displayedHeading(),
+        );
+        expect(partialTurn, greaterThan(0));
+        expect(partialTurn, lessThan(45));
+        expect(
+          MapOrientationController.angleDelta(
+            displayedHeading(),
+            -cameraOf(tester).rotation,
+          ),
+          closeTo(0, 0.01),
+        );
+        await tester.pumpAndSettle();
+        expect(displayedHeading(), closeTo(35, 0.01));
+      },
+    );
 
     testWidgets('recentring really does move the camera', (tester) async {
       await pumpHome(tester);

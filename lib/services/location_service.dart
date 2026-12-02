@@ -123,6 +123,7 @@ class LocationService {
     altitude: position.altitude,
     speed: position.speed,
     bearing: position.heading,
+    bearingAccuracy: position.headingAccuracy,
     accuracy: position.accuracy,
     verticalAccuracy: position.altitudeAccuracy,
     speedAccuracy: position.speedAccuracy,
