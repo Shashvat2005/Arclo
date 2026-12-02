@@ -13,15 +13,20 @@ import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/providers/theme_provider.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
+import 'package:car_tracker/screens/settings/app_storage_screen.dart';
+import 'package:car_tracker/screens/settings/search/settings_search_entry.dart';
+import 'package:car_tracker/screens/settings/search/settings_search_screen.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/screens/settings/widgets/theme_selector.dart';
 import 'package:car_tracker/screens/settings/widgets/maps_section.dart';
 import 'package:car_tracker/screens/settings/widgets/navigation_section.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_section.dart';
+import 'package:car_tracker/screens/settings/widgets/tracking_tuning_screen.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_details_screen.dart';
 import 'package:car_tracker/screens/vehicles/vehicle_editor_screen.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/services/export/trip_export_files.dart';
 import 'package:car_tracker/services/import/trip_import_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -30,12 +35,53 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _anchors = {
+    for (final entry in SettingsSearchEntry.values)
+      if (!entry.isAdvanced) entry: GlobalKey(),
+  };
 
   /// Bottom padding so the last section clears the floating nav bar.
   static const double _listBottomInset =
       AppSpacing.navBarBottomInset + AppSpacing.navBarHeight + AppSpacing.lg;
+
+  Future<void> _searchSettings() async {
+    final navigator = Navigator.of(context);
+    final route = MaterialPageRoute<SettingsSearchEntry>(
+      builder: (_) => const SettingsSearchScreen(),
+    );
+    final selected = await navigator.push(route);
+    await route.completed;
+    if (!mounted || !navigator.mounted || selected == null) return;
+
+    if (selected.isAdvanced) {
+      await navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) => TrackingTuningScreen(initialSetting: selected),
+        ),
+      );
+      return;
+    }
+
+    final target = _anchors[selected]?.currentContext;
+    if (target == null || !target.mounted) return;
+    await Scrollable.ensureVisible(target);
+    if (!mounted ||
+        !target.mounted ||
+        selected == SettingsSearchEntry.clearTrips) {
+      return;
+    }
+    // Open the same picker or page that tapping the visible row would open.
+    final row = target.widget;
+    if (row is SettingsTile) row.onTap?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,105 +95,157 @@ class SettingsScreen extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.only(bottom: _listBottomInset),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md + AppSpacing.xs,
-                    AppSpacing.lg,
-                    AppSpacing.md + AppSpacing.xs,
-                    0,
-                  ),
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      'Settings',
-                      style: AppTypography.displayMedium.copyWith(
-                        color: colors.textPrimary,
+              // Search needs an anchor even when its setting is offscreen.
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md + AppSpacing.xs,
+                      AppSpacing.lg,
+                      AppSpacing.md + AppSpacing.xs,
+                      0,
+                    ),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Settings',
+                        style: AppTypography.displayMedium.copyWith(
+                          color: colors.textPrimary,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const TrackingSection(),
-                const MapsSection(),
-                SettingsSection(
-                  title: 'Appearance',
-                  children: [
-                    // Single child, so no divider splits the label from its control.
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SettingsTile(
-                          icon: Icons.dark_mode_rounded,
-                          title: 'Theme',
-                          subtitle: 'Choose your preferred appearance',
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      AppSpacing.md,
+                      0,
+                    ),
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        alignment: AlignmentDirectional.centerStart,
+                        minimumSize: const Size(double.infinity, 48),
+                        backgroundColor: colors.surfaceBase,
+                        foregroundColor: colors.textSecondary,
+                        side: BorderSide(color: colors.border),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: AppRadii.inputBR,
                         ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.md,
-                            0,
-                            AppSpacing.md,
-                            AppSpacing.md,
+                      ),
+                      icon: const Icon(Icons.search_rounded),
+                      label: const Text('Search Settings'),
+                      onPressed: _searchSettings,
+                    ),
+                  ),
+                  TrackingSection(searchAnchors: _anchors),
+                  MapsSection(searchAnchors: _anchors),
+                  SettingsSection(
+                    title: 'Appearance',
+                    children: [
+                      // Single child, so no divider splits the label from its control.
+                      Column(
+                        key: _anchors[SettingsSearchEntry.theme],
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SettingsTile(
+                            icon: Icons.dark_mode_rounded,
+                            title: 'Theme',
+                            subtitle: 'Choose your preferred appearance',
                           ),
-                          child: ThemeSelector(
-                            currentMode: themeProvider.themeMode,
-                            onChanged: themeProvider.setThemeMode,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.md,
+                              0,
+                              AppSpacing.md,
+                              AppSpacing.md,
+                            ),
+                            child: ThemeSelector(
+                              currentMode: themeProvider.themeMode,
+                              onChanged: themeProvider.setThemeMode,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  SettingsSection(
+                    title: 'General',
+                    children: [
+                      SettingsTile(
+                        key: _anchors[SettingsSearchEntry.about],
+                        icon: Icons.info_outline_rounded,
+                        title: 'About',
+                        subtitle: 'Version 1.0.0',
+                        onTap: () => _showAboutDialog(context),
+                      ),
+                      // What the app actually does with the user's data, stated as
+                      // fact rather than as a link to a document that does not
+                      // exist yet. Both of these were tiles with an empty onTap.
+                      SettingsTile(
+                        key: _anchors[SettingsSearchEntry.privacy],
+                        icon: Icons.privacy_tip_outlined,
+                        title: 'Privacy',
+                        subtitle: 'Where your data goes',
+                        onTap: () => _showPrivacyDialog(context),
+                      ),
+                    ],
+                  ),
+                  _VehiclesSection(
+                    key: _anchors[SettingsSearchEntry.vehicles],
+                    addVehicleKey: _anchors[SettingsSearchEntry.addVehicle],
+                  ),
+                  // Navigation is frozen for V1.0. Its settings configure a feature
+                  // the user cannot reach, so they are hidden outright rather than
+                  // shown disabled — see NavigationAvailability.
+                  if (NavigationAvailability.isEnabled)
+                    const NavigationSection(),
+                  SettingsSection(
+                    title: 'Data',
+                    children: [
+                      SettingsTile(
+                        key: _anchors[SettingsSearchEntry.storage],
+                        icon: Icons.storage_rounded,
+                        title: 'App Storage',
+                        subtitle:
+                            'See space used by maps, trips, exports, and cache',
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => const AppStorageScreen(),
                           ),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
-                SettingsSection(
-                  title: 'General',
-                  children: [
-                    SettingsTile(
-                      icon: Icons.info_outline_rounded,
-                      title: 'About',
-                      subtitle: 'Version 1.0.0',
-                      onTap: () => _showAboutDialog(context),
-                    ),
-                    // What the app actually does with the user's data, stated as
-                    // fact rather than as a link to a document that does not
-                    // exist yet. Both of these were tiles with an empty onTap.
-                    SettingsTile(
-                      icon: Icons.privacy_tip_outlined,
-                      title: 'Privacy',
-                      subtitle: 'Where your data goes',
-                      onTap: () => _showPrivacyDialog(context),
-                    ),
-                  ],
-                ),
-                const _VehiclesSection(),
-                // Navigation is frozen for V1.0. Its settings configure a feature
-                // the user cannot reach, so they are hidden outright rather than
-                // shown disabled — see NavigationAvailability.
-                if (NavigationAvailability.isEnabled) const NavigationSection(),
-                SettingsSection(
-                  title: 'Data',
-                  children: [
-                    SettingsTile(
-                      icon: Icons.download_outlined,
-                      title: 'Export Data',
-                      subtitle: 'Export your trips as GPX, JSON, and CSV',
-                      onTap: () => _exportData(context),
-                    ),
-                    _ImportDataTile(
-                      onMessage: (message) =>
-                          _showSnackBar(ScaffoldMessenger.of(context), message),
-                    ),
-                    SettingsTile(
-                      icon: Icons.delete_outline_rounded,
-                      title: 'Clear All Trips',
-                      subtitle: 'Permanently delete all trip history',
-                      titleColor: colors.error,
-                      iconColor: colors.error,
-                      onTap: () => _showClearTripsDialog(context),
-                    ),
-                  ],
-                ),
-              ],
+                      ),
+                      SettingsTile(
+                        key: _anchors[SettingsSearchEntry.exportData],
+                        icon: Icons.download_outlined,
+                        title: 'Export Data',
+                        subtitle: 'Export your trips as GPX, JSON, and CSV',
+                        onTap: () => _exportData(context),
+                      ),
+                      _ImportDataTile(
+                        importDataKey: _anchors[SettingsSearchEntry.importData],
+                        importFolderKey:
+                            _anchors[SettingsSearchEntry.importFolder],
+                        onMessage: (message) => _showSnackBar(
+                          ScaffoldMessenger.of(context),
+                          message,
+                        ),
+                      ),
+                      SettingsTile(
+                        key: _anchors[SettingsSearchEntry.clearTrips],
+                        icon: Icons.delete_outline_rounded,
+                        title: 'Clear All Trips',
+                        subtitle: 'Permanently delete all trip history',
+                        titleColor: colors.error,
+                        iconColor: colors.error,
+                        onTap: () => _showClearTripsDialog(context),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -327,9 +425,15 @@ class SettingsScreen extends StatelessWidget {
 }
 
 class _ImportDataTile extends StatefulWidget {
-  const _ImportDataTile({required this.onMessage});
+  const _ImportDataTile({
+    required this.onMessage,
+    this.importDataKey,
+    this.importFolderKey,
+  });
 
   final ValueChanged<String> onMessage;
+  final Key? importDataKey;
+  final Key? importFolderKey;
 
   @override
   State<_ImportDataTile> createState() => _ImportDataTileState();
@@ -360,10 +464,7 @@ class _ImportDataTileState extends State<_ImportDataTile> {
           .where(
             (entry) =>
                 entry is Directory &&
-                const [
-                  '${Arclo.fileCreator}_Export_',
-                  'Car Tracker_Export_',
-                ].any((prefix) => path.basename(entry.path).startsWith(prefix)),
+                TripExportFiles.isBulkDirectoryName(path.basename(entry.path)),
           )
           .cast<Directory>()
           .toList();
@@ -447,6 +548,7 @@ class _ImportDataTileState extends State<_ImportDataTile> {
   Widget build(BuildContext context) => Column(
     children: [
       SettingsTile(
+        key: widget.importDataKey,
         icon: Icons.upload_file_outlined,
         title: 'Import Data',
         subtitle: _busy
@@ -455,6 +557,7 @@ class _ImportDataTileState extends State<_ImportDataTile> {
         onTap: _busy ? null : () => _import(_importFiles),
       ),
       SettingsTile(
+        key: widget.importFolderKey,
         icon: Icons.folder_open_rounded,
         title: 'Import Export Folder',
         subtitle: 'Restore trips from a folder created by Export Data',
@@ -521,7 +624,9 @@ class SettingsDialogShell extends StatelessWidget {
 }
 
 class _VehiclesSection extends StatefulWidget {
-  const _VehiclesSection();
+  const _VehiclesSection({super.key, this.addVehicleKey});
+
+  final Key? addVehicleKey;
 
   @override
   State<_VehiclesSection> createState() => _VehiclesSectionState();
@@ -606,6 +711,7 @@ class _VehiclesSectionState extends State<_VehiclesSection> {
             ),
           ),
         SettingsTile(
+          key: widget.addVehicleKey,
           icon: Icons.add_rounded,
           title: 'Add Vehicle',
           subtitle: 'Add a new vehicle to track',

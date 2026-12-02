@@ -55,6 +55,19 @@ In **Settings → Tracking**, adjust GPS accuracy, automatic stops, and route
 filtering. **Advanced Tracking** holds speed, stop drift, and heading
 thresholds, with a Core Location activity hint on iOS.
 
+## Testing
+
+Run the unit and widget suite with `flutter test`. Start an Android emulator
+or connect a device to run the integration suite.
+
+```sh
+flutter devices
+flutter test -d <android-device-id> integration_test/android_app_test.dart
+```
+
+The Android suite replays GPS fixes and uses a temporary database. It checks
+the app flows and samples Liquid Glass pixels in both light and dark mode.
+
 ## Maps
 
 The app draws maps with **OpenStreetMap** by default. That needs no account and

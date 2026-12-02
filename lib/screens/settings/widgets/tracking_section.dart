@@ -6,6 +6,7 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/design/widgets/value_wheel.dart';
+import 'package:car_tracker/screens/settings/search/settings_search_entry.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_tuning_screen.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
@@ -14,7 +15,9 @@ import 'package:flutter/material.dart';
 
 /// Settings that change how a trip is recorded.
 class TrackingSection extends StatefulWidget {
-  const TrackingSection({super.key});
+  const TrackingSection({super.key, this.searchAnchors = const {}});
+
+  final Map<SettingsSearchEntry, GlobalKey> searchAnchors;
 
   /// Keys for the three wheels in this section, so a test can address one
   /// without depending on the order they happen to be built in.
@@ -149,6 +152,7 @@ class _TrackingSectionState extends State<TrackingSection> {
       title: 'Tracking',
       children: [
         SettingsTile(
+          key: widget.searchAnchors[SettingsSearchEntry.preset],
           icon: Icons.directions_rounded,
           title: 'Tracking Preset',
           subtitle: 'Choose Walk, Car, or your own settings',
@@ -159,6 +163,7 @@ class _TrackingSectionState extends State<TrackingSection> {
         // One control, so the row and its wheel stay in a single Column
         // rather than being split by a divider.
         Column(
+          key: widget.searchAnchors[SettingsSearchEntry.stops],
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SettingsTile(
@@ -190,6 +195,7 @@ class _TrackingSectionState extends State<TrackingSection> {
           ],
         ),
         SettingsTile(
+          key: widget.searchAnchors[SettingsSearchEntry.accuracy],
           icon: Icons.satellite_alt_rounded,
           title: 'Location Accuracy',
           subtitle: 'GPS precision and battery use',
@@ -201,6 +207,7 @@ class _TrackingSectionState extends State<TrackingSection> {
         // they decide which of them are joined up into the drawn route, and
         // so which are measured for distance and speed.
         Column(
+          key: widget.searchAnchors[SettingsSearchEntry.routeFilter],
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SettingsTile(
@@ -222,6 +229,7 @@ class _TrackingSectionState extends State<TrackingSection> {
               child: Column(
                 children: [
                   _FilterWheel(
+                    key: widget.searchAnchors[SettingsSearchEntry.maxAccuracy],
                     wheelKey: TrackingSection.maxAccuracySliderKey,
                     label: 'Ignore fixes less accurate than',
                     value: _filter.maxAccuracy,
@@ -235,6 +243,7 @@ class _TrackingSectionState extends State<TrackingSection> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   _FilterWheel(
+                    key: widget.searchAnchors[SettingsSearchEntry.minMovement],
                     wheelKey: TrackingSection.minMovementSliderKey,
                     label: 'Minimum movement between points',
                     value: _filter.minMovementDistance,
@@ -254,6 +263,7 @@ class _TrackingSectionState extends State<TrackingSection> {
           ],
         ),
         SettingsTile(
+          key: widget.searchAnchors[SettingsSearchEntry.advanced],
           icon: Icons.tune_rounded,
           title: 'Advanced Tracking',
           subtitle: 'Speed limits, stop sensitivity, and GPS heading',
@@ -561,6 +571,7 @@ class _OptionRow extends StatelessWidget {
 /// One route-filter knob, in metres.
 class _FilterWheel extends StatelessWidget {
   const _FilterWheel({
+    super.key,
     required this.wheelKey,
     required this.label,
     required this.value,

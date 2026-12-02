@@ -6,6 +6,7 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/screens/settings/offline/offline_maps_screen.dart';
+import 'package:car_tracker/screens/settings/search/settings_search_entry.dart';
 import 'package:car_tracker/screens/settings/widgets/maptiler_key_dialog.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
@@ -19,11 +20,17 @@ import 'package:flutter/material.dart';
 /// Nothing here touches recording. A misconfigured provider produces a blank
 /// map and an explanation; the GPS pipeline never reads any of it.
 class MapsSection extends StatefulWidget {
-  const MapsSection({super.key, this.settings, this.offline});
+  const MapsSection({
+    super.key,
+    this.settings,
+    this.offline,
+    this.searchAnchors = const {},
+  });
 
   /// Overridable for tests; production uses the singleton.
   final MapSettingsService? settings;
   final OfflineMapService? offline;
+  final Map<SettingsSearchEntry, GlobalKey> searchAnchors;
 
   @override
   State<MapsSection> createState() => _MapsSectionState();
@@ -194,6 +201,7 @@ class _MapsSectionState extends State<MapsSection> {
           title: 'Maps',
           children: [
             SettingsTile(
+              key: widget.searchAnchors[SettingsSearchEntry.mapSource],
               icon: Icons.cloud_sync_outlined,
               title: 'Map Source',
               subtitle: _sourceSubtitle(),
@@ -202,6 +210,7 @@ class _MapsSectionState extends State<MapsSection> {
             ),
 
             SettingsTile(
+              key: widget.searchAnchors[SettingsSearchEntry.provider],
               icon: Icons.layers_outlined,
               title: 'Provider',
               subtitle: config.isUsable
@@ -216,6 +225,7 @@ class _MapsSectionState extends State<MapsSection> {
             // with a single entry in it.
             if (config.hasStyleChoice)
               SettingsTile(
+                key: widget.searchAnchors[SettingsSearchEntry.mapStyle],
                 icon: Icons.palette_outlined,
                 title: 'Map Style',
                 subtitle: _settings.style.description,
@@ -224,6 +234,7 @@ class _MapsSectionState extends State<MapsSection> {
               ),
 
             SettingsTile(
+              key: widget.searchAnchors[SettingsSearchEntry.markerColor],
               icon: Icons.navigation_outlined,
               title: 'Vehicle Marker Color',
               subtitle: 'Choose the color of your position on the map',
@@ -234,6 +245,7 @@ class _MapsSectionState extends State<MapsSection> {
 
             if (kind.requiresApiKey)
               SettingsTile(
+                key: widget.searchAnchors[SettingsSearchEntry.mapTilerKey],
                 icon: Icons.key_outlined,
                 title: 'MapTiler API Key',
                 subtitle: _keySubtitle(),
@@ -245,6 +257,7 @@ class _MapsSectionState extends State<MapsSection> {
 
             if (kind == MapProviderKind.custom)
               SettingsTile(
+                key: widget.searchAnchors[SettingsSearchEntry.customProvider],
                 icon: Icons.link_rounded,
                 title: 'Custom Provider',
                 subtitle: _settings.custom.isConfigured
@@ -256,6 +269,7 @@ class _MapsSectionState extends State<MapsSection> {
                 onTap: _editCustomProvider,
               ),
             SettingsTile(
+              key: widget.searchAnchors[SettingsSearchEntry.offlineMaps],
               icon: Icons.download_for_offline_outlined,
               title: 'Offline Maps',
               subtitle: _offlineSubtitle(),

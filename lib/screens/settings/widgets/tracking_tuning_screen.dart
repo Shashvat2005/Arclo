@@ -1,15 +1,48 @@
 import 'package:car_tracker/design/tokens/colors.dart';
+import 'package:car_tracker/design/tokens/radii.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets/value_wheel.dart';
+import 'package:car_tracker/screens/settings/search/settings_search_entry.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
-class TrackingTuningScreen extends StatelessWidget {
-  const TrackingTuningScreen({super.key});
+class TrackingTuningScreen extends StatefulWidget {
+  const TrackingTuningScreen({super.key, this.initialSetting});
+
+  final SettingsSearchEntry? initialSetting;
+
+  @override
+  State<TrackingTuningScreen> createState() => _TrackingTuningScreenState();
+}
+
+class _TrackingTuningScreenState extends State<TrackingTuningScreen> {
+  final _initialAnchor = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialSetting == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _initialAnchor.currentContext;
+      if (target != null) Scrollable.ensureVisible(target);
+    });
+  }
+
+  Widget _target(SettingsSearchEntry entry, Widget child) {
+    if (entry != widget.initialSetting) return child;
+    return DecoratedBox(
+      key: _initialAnchor,
+      decoration: BoxDecoration(
+        color: context.colors.brandSoft,
+        borderRadius: AppRadii.mdBR,
+      ),
+      child: child,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -20,79 +53,104 @@ class TrackingTuningScreen extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Text(
-                    'Settings apply when recording starts.',
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: colors.textSecondary,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: Text(
+                      'Settings apply when recording starts.',
+                      style: AppTypography.bodyMedium.copyWith(
+                        color: colors.textSecondary,
+                      ),
                     ),
                   ),
-                ),
-                const SettingsSection(
-                  title: 'Route Filter',
-                  children: [
-                    _TuningWheel(
-                      parameter: TrackingParameter.maxSpeed,
-                      title: 'Maximum Plausible Speed',
-                      description:
-                          'Exclude fixes that imply a speed above this limit.',
-                      speed: true,
-                    ),
-                    _TuningWheel(
-                      parameter: TrackingParameter.jumpTolerance,
-                      title: 'GPS Jump Tolerance',
-                      description:
-                          'Allow for differences between reported speed and the speed between fixes.',
-                      speed: true,
-                    ),
-                  ],
-                ),
-                const SettingsSection(
-                  title: 'Stop Detection',
-                  children: [
-                    _TuningWheel(
-                      parameter: TrackingParameter.stationarySpeed,
-                      title: 'Stationary Speed',
-                      description:
-                          'A fix at or below this speed can start a stop.',
-                      speed: true,
-                    ),
-                    _TuningWheel(
-                      parameter: TrackingParameter.movingSpeed,
-                      title: 'Moving Speed',
-                      description: 'A fix above this speed ends a stop.',
-                      speed: true,
-                    ),
-                    _TuningWheel(
-                      parameter: TrackingParameter.stopDrift,
-                      title: 'Minimum Drift Tolerance',
-                      description:
-                          'Allow this much GPS drift before treating it as movement. Larger GPS error can increase this allowance.',
-                    ),
-                  ],
-                ),
-                const SettingsSection(
-                  title: 'Map Heading',
-                  children: [
-                    _TuningWheel(
-                      parameter: TrackingParameter.courseSpeed,
-                      title: 'Minimum Heading Speed',
-                      description:
-                          'Use GPS direction once movement reaches this speed.',
-                      speed: true,
-                    ),
-                  ],
-                ),
-                if (Theme.of(context).platform == TargetPlatform.iOS)
-                  const SettingsSection(
-                    title: 'Core Location',
-                    children: [_ActivityPicker()],
+                  SettingsSection(
+                    title: 'Route Filter',
+                    children: [
+                      _target(
+                        SettingsSearchEntry.maxSpeed,
+                        const _TuningWheel(
+                          parameter: TrackingParameter.maxSpeed,
+                          title: 'Maximum Plausible Speed',
+                          description:
+                              'Exclude fixes that imply a speed above this limit.',
+                          speed: true,
+                        ),
+                      ),
+                      _target(
+                        SettingsSearchEntry.jumpTolerance,
+                        const _TuningWheel(
+                          parameter: TrackingParameter.jumpTolerance,
+                          title: 'GPS Jump Tolerance',
+                          description:
+                              'Allow for differences between reported speed and the speed between fixes.',
+                          speed: true,
+                        ),
+                      ),
+                    ],
                   ),
-              ],
+                  SettingsSection(
+                    title: 'Stop Detection',
+                    children: [
+                      _target(
+                        SettingsSearchEntry.stationarySpeed,
+                        const _TuningWheel(
+                          parameter: TrackingParameter.stationarySpeed,
+                          title: 'Stationary Speed',
+                          description:
+                              'A fix at or below this speed can start a stop.',
+                          speed: true,
+                        ),
+                      ),
+                      _target(
+                        SettingsSearchEntry.movingSpeed,
+                        const _TuningWheel(
+                          parameter: TrackingParameter.movingSpeed,
+                          title: 'Moving Speed',
+                          description: 'A fix above this speed ends a stop.',
+                          speed: true,
+                        ),
+                      ),
+                      _target(
+                        SettingsSearchEntry.stopDrift,
+                        const _TuningWheel(
+                          parameter: TrackingParameter.stopDrift,
+                          title: 'Minimum Drift Tolerance',
+                          description:
+                              'Allow this much GPS drift before treating it as movement. Larger GPS error can increase this allowance.',
+                        ),
+                      ),
+                    ],
+                  ),
+                  SettingsSection(
+                    title: 'Map Heading',
+                    children: [
+                      _target(
+                        SettingsSearchEntry.courseSpeed,
+                        const _TuningWheel(
+                          parameter: TrackingParameter.courseSpeed,
+                          title: 'Minimum Heading Speed',
+                          description:
+                              'Use GPS direction once movement reaches this speed.',
+                          speed: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (Theme.of(context).platform == TargetPlatform.iOS)
+                    SettingsSection(
+                      title: 'Core Location',
+                      children: [
+                        _target(
+                          SettingsSearchEntry.gpsActivity,
+                          const _ActivityPicker(),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
         ),

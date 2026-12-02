@@ -8,7 +8,6 @@ import 'package:car_tracker/database/dao/stop_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/core/navigation/trip_type.dart';
-import 'package:car_tracker/design/brand/arclo_brand.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/navigation_metadata.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
@@ -701,7 +700,7 @@ class TripService {
 
     final documentsDirectory = await getApplicationDocumentsDirectory();
     final exportDirectory = Directory(
-      '${documentsDirectory.path}/${Arclo.fileCreator}_Export_${DateTime.now().toIso8601String().replaceAll(':', '-')}',
+      '${documentsDirectory.path}/${TripExportFiles.bulkDirectoryPrefix}${DateTime.now().toIso8601String().replaceAll(':', '-')}',
     );
 
     if (!await exportDirectory.exists()) {

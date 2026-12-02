@@ -233,21 +233,22 @@ class TripImportService extends ChangeNotifier {
   }
 
   Future<int> _importVehicle(Transaction txn, Vehicle? vehicle) async {
-    final vehicles = await txn.query(
-      DatabaseConstants.vehiclesTable,
-      columns: [DatabaseConstants.vehicleId],
-      where:
-          '${DatabaseConstants.vehicleName} = ? '
-          'AND ${DatabaseConstants.vehicleRegistration} IS ? '
-          'AND ${DatabaseConstants.vehicleMake} IS ? '
-          'AND ${DatabaseConstants.vehicleModel} IS ?',
-      whereArgs: [
+    // Raw query bindings support null for optional vehicle fields.
+    final vehicles = await txn.rawQuery(
+      '''
+      SELECT ${DatabaseConstants.vehicleId} FROM ${DatabaseConstants.vehiclesTable}
+      WHERE ${DatabaseConstants.vehicleName} = ?
+        AND ${DatabaseConstants.vehicleRegistration} IS ?
+        AND ${DatabaseConstants.vehicleMake} IS ?
+        AND ${DatabaseConstants.vehicleModel} IS ?
+      LIMIT 1
+      ''',
+      [
         vehicle?.name ?? _vehicleName,
         vehicle?.registration,
         vehicle?.make,
         vehicle?.model,
       ],
-      limit: 1,
     );
     if (vehicles.isNotEmpty) {
       return vehicles.first[DatabaseConstants.vehicleId] as int;

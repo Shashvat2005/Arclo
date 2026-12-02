@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../models/location_point.dart';
 import 'gpx_exporter.dart';
 import 'json_exporter.dart';
+import 'trip_export_files.dart';
 
 /// A file format a single trip can be written as.
 enum TripExportFormat {
@@ -73,7 +74,7 @@ class ExportService {
     final documentsDirectory = await getApplicationDocumentsDirectory();
 
     final tripsDirectory = Directory(
-      path.join(documentsDirectory.path, 'Trips'),
+      path.join(documentsDirectory.path, TripExportFiles.singleTripDirectory),
     );
     if (!await tripsDirectory.exists()) {
       await tripsDirectory.create(recursive: true);
@@ -113,7 +114,7 @@ class ExportService {
     // -------------------------------------------------------------------------
 
     final tripsDirectory = Directory(
-      path.join(documentsDirectory.path, 'Trips'),
+      path.join(documentsDirectory.path, TripExportFiles.singleTripDirectory),
     );
 
     if (!await tripsDirectory.exists()) {
