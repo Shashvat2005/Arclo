@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:car_tracker/core/location/accuracy_mode.dart';
+import 'package:car_tracker/models/trip_leg.dart';
 import 'package:car_tracker/services/permission_service.dart';
 import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:geolocator/geolocator.dart';
@@ -28,6 +29,7 @@ class LocationService {
       StreamController<LocationPoint>.broadcast();
 
   LocationPurpose? _purpose;
+  TravelMode? _recordingMode;
   Future<void> _streamChange = Future.value();
 
   /// Stream of location updates.
@@ -44,11 +46,12 @@ class LocationService {
   /// to choose between GPS, GLONASS, Galileo and the rest.
   ///
   /// Exactly one stream, for the life of the app.
-  Future<void> startTracking() =>
-      _changeStream(() => _open(LocationPurpose.recording));
+  Future<void> startTracking({TravelMode? mode}) =>
+      _changeStream(() => _open(LocationPurpose.recording, mode: mode));
 
-  Future<void> reconnectTracking() =>
-      _changeStream(() => _open(LocationPurpose.recording, reconnect: true));
+  Future<void> reconnectTracking({TravelMode? mode}) => _changeStream(
+    () => _open(LocationPurpose.recording, reconnect: true, mode: mode),
+  );
 
   /// Starts, or drops back to, the idle configuration.
   ///
@@ -76,18 +79,25 @@ class LocationService {
   /// fixes for the same journey and twice the drain. The consumer-facing
   /// broadcast stream is untouched by the swap, so nobody has to resubscribe
   /// when a recording starts or ends.
-  Future<void> _open(LocationPurpose purpose, {bool reconnect = false}) async {
-    if (!reconnect && _positionSubscription != null && _purpose == purpose) {
+  Future<void> _open(
+    LocationPurpose purpose, {
+    bool reconnect = false,
+    TravelMode? mode,
+  }) async {
+    if (!reconnect &&
+        _positionSubscription != null &&
+        _purpose == purpose &&
+        _recordingMode == mode) {
       return;
     }
 
     // Built before the old stream is torn down, so a configuration this build
     // cannot express fails without having cost the caller the stream it had.
+    final profile = TrackingSettingsService.instance.profileFor(mode);
     final settings = switch (purpose) {
-      LocationPurpose.recording =>
-        TrackingSettingsService.instance.cachedAccuracyMode.platformSettings(
-          activityType: TrackingSettingsService.instance.cachedActivityType,
-        ),
+      LocationPurpose.recording => profile.accuracy.platformSettings(
+        activityType: profile.activity,
+      ),
       LocationPurpose.live => LocationAccuracyMode.liveSettings(
         activityType: ActivityType.automotiveNavigation,
       ),
@@ -121,6 +131,7 @@ class LocationService {
 
     // Recorded only once there is something to record.
     _purpose = purpose;
+    _recordingMode = mode;
   }
 
   /// Stops listening to GPS updates.

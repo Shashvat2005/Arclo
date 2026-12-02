@@ -51,13 +51,11 @@ class NavigationServices {
 
   /// The search backend for the current settings.
   GeocodingProvider get geocoding {
-    final signature = _map.hasStoredMapTilerKey || _map.hasBuildTimeKey
-        ? 'maptiler'
-        : 'none';
+    final signature = _mapTilerKey;
 
     if (signature != _geocodingSignature || _geocodingProvider == null) {
       _geocodingProvider?.dispose();
-      _geocodingProvider = MapTilerGeocodingProvider(apiKey: _mapTilerKey);
+      _geocodingProvider = MapTilerGeocodingProvider(apiKey: signature);
       _geocodingSignature = signature;
     }
 

@@ -147,13 +147,24 @@ class _TrackingSectionState extends State<TrackingSection> {
 
   @override
   Widget build(BuildContext context) {
-    final presetLabel = _settings.cachedPreset.label;
+    final colors = AppColors.of(context);
+    final preset = _settings.cachedPreset;
+    final presetLabel = preset.label;
     return SettingsSection(
       title: 'Tracking',
       children: [
         SettingsTile(
           key: widget.searchAnchors[SettingsSearchEntry.preset],
-          icon: Icons.directions_rounded,
+          icon: switch (preset) {
+            TrackingPreset.walk => Icons.directions_walk_rounded,
+            TrackingPreset.car => Icons.directions_car_rounded,
+            TrackingPreset.custom => Icons.tune_rounded,
+          },
+          iconColor: switch (preset) {
+            TrackingPreset.walk => colors.success,
+            TrackingPreset.car => colors.brand,
+            TrackingPreset.custom => colors.warning,
+          },
           title: 'Tracking Preset',
           subtitle: 'Choose Walk, Car, or your own settings',
           semanticValue: _loading ? null : presetLabel,
@@ -196,7 +207,14 @@ class _TrackingSectionState extends State<TrackingSection> {
         ),
         SettingsTile(
           key: widget.searchAnchors[SettingsSearchEntry.accuracy],
-          icon: Icons.satellite_alt_rounded,
+          icon: _accuracy == LocationAccuracyMode.batterySaving
+              ? Icons.battery_saver_rounded
+              : Icons.satellite_alt_rounded,
+          iconColor: switch (_accuracy) {
+            LocationAccuracyMode.batterySaving => colors.success,
+            LocationAccuracyMode.maximum => colors.warning,
+            _ => colors.brand,
+          },
           title: 'Location Accuracy',
           subtitle: 'GPS precision and battery use',
           semanticValue: _loading ? null : _accuracy.label,

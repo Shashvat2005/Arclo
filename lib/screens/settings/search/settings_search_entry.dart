@@ -84,6 +84,11 @@ enum SettingsSearchEntry {
     'Maps',
     'import map|downloaded regions|mbtiles|pmtiles|airplane mode',
   ),
+  savedPlaces(
+    'Saved Places',
+    'Maps',
+    'favorites|favourites|saved pins|place collections|hide map icons|show saved places on map',
+  ),
   theme(
     'Theme',
     'Appearance',

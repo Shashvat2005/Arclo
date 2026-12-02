@@ -61,46 +61,59 @@ void main() {
   // flutter_map's tile cache asks path_provider for a directory.
   stubTileCache('map_navigation');
 
-  testWidgets('the vehicle follows tile contrast and honors a custom color', (
-    tester,
-  ) async {
-    final settings = MapSettingsService.withStore(InMemorySettingsStore());
-    await settings.load();
-    await settings.setMapTilerKey('test-key');
-    await settings.setKind(MapProviderKind.maptiler);
-    final point = here();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: MapContrastScope(
-            settings: settings,
-            child: HomeMap(
-              mapController: MapController(),
-              rawSegments: const [],
-              filteredSegments: const [],
-              currentPoint: point,
-              initialLocation: point,
-              markerBearing: 90,
+  testWidgets(
+    'the vehicle and accuracy circle share automatic and custom colors',
+    (tester) async {
+      final settings = MapSettingsService.withStore(InMemorySettingsStore());
+      await settings.load();
+      await settings.setMapTilerKey('test-key');
+      await settings.setKind(MapProviderKind.maptiler);
+      final point = here();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MapContrastScope(
+              settings: settings,
+              child: HomeMap(
+                mapController: MapController(),
+                rawSegments: const [],
+                filteredSegments: const [],
+                currentPoint: point,
+                initialLocation: point,
+                accuracy: point.accuracy,
+                markerBearing: 90,
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    Icon marker() => tester.widget<Icon>(find.byIcon(Icons.navigation_rounded));
-    expect(marker().color, AppMapColors.vehicleMarkerOnLight);
-    await settings.setStyle(MapStyle.dark);
-    await tester.pump();
-    expect(marker().color, AppMapColors.vehicleMarkerOnDark);
+      Icon marker() =>
+          tester.widget<Icon>(find.byIcon(Icons.navigation_rounded));
+      void expectColor(Color color) {
+        final circle = tester
+            .widget<CircleLayer>(find.byType(CircleLayer))
+            .circles
+            .single;
+        expect(marker().color, color);
+        expect(circle.color, color.withValues(alpha: 0.15));
+        expect(circle.borderColor, color.withValues(alpha: 0.5));
+      }
 
-    await settings.setVehicleMarkerColor(const Color(0xFF111111));
-    await tester.pump();
-    expect(marker().color, const Color(0xFF111111));
-    expect(marker().shadows?.first.color, Colors.white);
-    await settings.setVehicleMarkerColor(null);
-    await tester.pump();
-    expect(marker().color, AppMapColors.vehicleMarkerOnDark);
-  });
+      expectColor(AppMapColors.vehicleMarkerOnLight);
+      await settings.setStyle(MapStyle.dark);
+      await tester.pump();
+      expectColor(AppMapColors.vehicleMarkerOnDark);
+
+      await settings.setVehicleMarkerColor(const Color(0xFF111111));
+      await tester.pump();
+      expectColor(const Color(0xFF111111));
+      expect(marker().shadows?.first.color, Colors.white);
+      await settings.setVehicleMarkerColor(null);
+      await tester.pump();
+      expectColor(AppMapColors.vehicleMarkerOnDark);
+    },
+  );
 
   group('the camera convention, measured rather than assumed', () {
     late MapController controller;

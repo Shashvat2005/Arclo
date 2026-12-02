@@ -1,5 +1,7 @@
 import 'dart:ui' show Rect;
 
+import 'package:car_tracker/core/location/route_view.dart';
+import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/database/dao/collection_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/models/collection.dart';
@@ -142,7 +144,8 @@ class TripManagementService {
 
     return ExportService.instance.exportTrip(
       tripName: trip.name.trim().isNotEmpty ? trip.name.trim() : 'Trip $tripId',
-      points: points,
+      points: trip.savedRoute == RouteView.filtered ? points.onRoute : points,
+      backupJson: await TripService.instance.exportTripJson(trip, points),
     );
   }
 
@@ -169,8 +172,11 @@ class TripManagementService {
 
     final files = await ExportService.instance.exportTripFiles(
       tripName: displayName(trip),
-      points: points,
+      points: trip.savedRoute == RouteView.filtered ? points.onRoute : points,
       formats: formats,
+      backupJson: formats.contains(TripExportFormat.json)
+          ? await TripService.instance.exportTripJson(trip, points)
+          : null,
     );
 
     return files.map((file) => XFile(file.path)).toList();

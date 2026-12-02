@@ -2,6 +2,7 @@ import 'package:car_tracker/database/database_constants.dart';
 import 'package:car_tracker/database/migrations.dart';
 import 'package:car_tracker/database/tables/collections_table.dart';
 import 'package:car_tracker/database/tables/location_points_table.dart';
+import 'package:car_tracker/database/tables/saved_places_tables.dart';
 import 'package:car_tracker/database/tables/stops_table.dart';
 import 'package:car_tracker/database/tables/trips_table.dart';
 import 'package:car_tracker/database/tables/vehicles_table.dart';
@@ -158,6 +159,58 @@ void main() {
       expect(trip.totalDistance, 42000.0);
     });
   });
+
+  test(
+    'the v14 upgrade preserves trip relationships and opens Favorites',
+    () async {
+      final db = await openV8();
+      addTearDown(db.close);
+      await DatabaseMigrations.run(db, 8, 14);
+      final car = await addVehicle(db);
+      final trip = await addLegacyTrip(db, car);
+      final collection = await db.insert(DatabaseConstants.collectionsTable, {
+        DatabaseConstants.collectionName: 'Commutes',
+        DatabaseConstants.collectionCreatedAt: 1000,
+        DatabaseConstants.collectionUpdatedAt: 1000,
+      });
+      await db.insert(DatabaseConstants.tripCollectionsTable, {
+        DatabaseConstants.tripCollectionTripId: trip,
+        DatabaseConstants.tripCollectionCollectionId: collection,
+      });
+      await db.insert(DatabaseConstants.tripSegmentsTable, {
+        DatabaseConstants.tripSegmentTripId: trip,
+        DatabaseConstants.tripSegmentTravelMode: 'car',
+        DatabaseConstants.tripSegmentStartTime: 1000,
+      });
+      await DatabaseMigrations.run(db, 14, DatabaseConstants.databaseVersion);
+      expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+      expect(
+        (await db.query(
+          DatabaseConstants.tripCollectionsTable,
+        )).single[DatabaseConstants.tripCollectionTripId],
+        trip,
+      );
+      expect(
+        (await db.query(
+          DatabaseConstants.tripSegmentsTable,
+        )).single[DatabaseConstants.tripSegmentVehicleId],
+        car,
+      );
+      expect(
+        (await db.query(SavedPlacesTables.collections)).single['name'],
+        'Favorites',
+      );
+      await db.update(DatabaseConstants.tripsTable, {
+        DatabaseConstants.tripVehicleId: null,
+      });
+      expect(
+        (await db.query(
+          DatabaseConstants.tripsTable,
+        )).single[DatabaseConstants.tripVehicleId],
+        isNull,
+      );
+    },
+  );
 
   group('a fresh installation', () {
     late Database db;

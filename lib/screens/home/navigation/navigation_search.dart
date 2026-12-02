@@ -111,6 +111,7 @@ class NavigationSearchOverlay extends StatefulWidget {
     this.near,
     this.recents = const [],
     this.onChooseOnMap,
+    this.emptyHint,
   });
 
   final GeocodingProvider geocoding;
@@ -124,6 +125,7 @@ class NavigationSearchOverlay extends StatefulWidget {
   final List<GeoPlace> recents;
 
   final VoidCallback? onChooseOnMap;
+  final String? emptyHint;
 
   @override
   State<NavigationSearchOverlay> createState() =>
@@ -159,6 +161,7 @@ class _NavigationSearchOverlayState extends State<NavigationSearchOverlay> {
 
   void _onChanged(String value) {
     _debounce?.cancel();
+    _generation++;
 
     final coordinate = CoordinateParser.parse(value);
     if (coordinate != null) {
@@ -286,6 +289,11 @@ class _NavigationSearchOverlayState extends State<NavigationSearchOverlay> {
               ),
 
             if (_searching) const LinearProgressIndicator(),
+            if (_query.text.trim().isEmpty && widget.emptyHint != null)
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Text(widget.emptyHint!),
+              ),
 
             Expanded(
               child: _failure != null

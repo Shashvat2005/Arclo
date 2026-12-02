@@ -1,5 +1,4 @@
 import 'package:car_tracker/core/location/route_view.dart';
-import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
@@ -11,9 +10,8 @@ import 'package:car_tracker/models/metric_definition.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
-import 'package:car_tracker/repository/trip_repository.dart';
-import 'package:car_tracker/database/dao/trip_dao.dart';
-import 'package:car_tracker/repository/vehicle_repository.dart';
+import 'package:car_tracker/screens/trip_details/widgets/trip_legs_section.dart';
+import 'package:car_tracker/screens/trip_details/widgets/post_filter_sheet.dart';
 import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
 import 'package:car_tracker/screens/trip_details/trip_map_screen.dart';
 import 'package:car_tracker/screens/trip_details/widgets/detail_section.dart';
@@ -29,6 +27,8 @@ import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_analyzer.dart';
 import 'package:car_tracker/services/trip/trip_management_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
+import 'package:car_tracker/services/trip/trip_leg_statistics.dart';
+import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 
 /// What Trip Details reports back when it closes.
@@ -74,6 +74,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   TripAnalysis? _analysis;
   List<LocationPoint> _route = const [];
   List<LocationPoint> _filteredRoute = const [];
+  List<TripLegStatistics> _legs = const [];
 
   bool _loading = true;
   Object? _error;
@@ -96,19 +97,30 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
     final tripId = widget.trip.id;
 
     try {
+      final recorder = TripService.instance;
+      final trip = tripId == null
+          ? _trip
+          : await recorder.getTrip(tripId) ?? _trip;
       final route = tripId == null
           ? <LocationPoint>[]
-          : await TripService.instance.getRoute(tripId);
+          : await recorder.getRoute(tripId);
 
-      final vehicleRepo = VehicleRepository(VehicleDao());
-      final vehicle = await vehicleRepo.getVehicle(widget.trip.vehicleId);
+      final legs = tripId == null
+          ? <TripLegStatistics>[]
+          : TripLegStatistics.calculate(
+              await recorder.legsForTrip(tripId),
+              route,
+            );
+      final vehicles = VehicleService.instance;
+      final vehicleId = trip.vehicleId;
+      final vehicle = vehicleId == null
+          ? null
+          : await vehicles.getVehicle(vehicleId);
 
       // Lifetime context for the vehicle section.
-      final vehicleTrips = vehicle == null
+      final vehicleTrips = vehicleId == null || vehicle == null
           ? <Trip>[]
-          : await TripRepository(
-              TripDao(),
-            ).getTripsForVehicle(widget.trip.vehicleId);
+          : await vehicles.drivingTrips(vehicleId);
 
       final collectionIds = tripId == null
           ? <int>[]
@@ -126,6 +138,8 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
 
       if (!mounted) return;
       setState(() {
+        _trip = trip;
+        _legs = legs;
         _route = route;
         _filteredRoute = route.onRoute;
         _collectionIds = collectionIds.toSet();
@@ -136,7 +150,21 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           vehicleTrips: vehicleTrips,
           recordedStops: stops,
           stopThreshold: stopThreshold,
+          excludeRouteGaps: legs.isNotEmpty,
+          vehicleTripDistance: legs.isEmpty
+              ? null
+              : legs
+                    .where(
+                      (stat) =>
+                          stat.leg.vehicleId != null &&
+                          stat.leg.vehicleId == vehicleId,
+                    )
+                    .fold<double>(
+                      0,
+                      (distance, stat) => distance + stat.distance,
+                    ),
         );
+        _error = null;
         _loading = false;
       });
     } catch (e) {
@@ -199,11 +227,27 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
           child: TripDetailHero(analysis: analysis),
         ),
         _buildOverview(analysis),
+        if (_legs.isNotEmpty)
+          TripLegsSection(trip: _trip, legs: _legs, onSaved: _load),
         // Directly under the headline figures: how the journey was travelled
         // is context for every number above it.
         if (_trip.isNavigation) _buildNavigationSection(),
         _buildNotesSection(),
         if (_route.isNotEmpty) _buildMap(analysis),
+        if (_trip.savedRoute == RouteView.filtered &&
+            _route.isNotEmpty &&
+            _trip.id != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.tune_rounded),
+              label: const Text('Filter Saved Route'),
+              onPressed: () async {
+                final applied = await showPostFilterSheet(context, _trip.id!);
+                if (mounted && applied == true) await _load();
+              },
+            ),
+          ),
         if (analysis.hasChartableData) _buildSpeedSection(analysis),
         if (analysis.hasChartableData) _buildElevationSection(analysis),
         _buildClimbSection(analysis),

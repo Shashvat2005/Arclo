@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
@@ -52,8 +53,10 @@ class TripAnalyzer {
     List<Trip> vehicleTrips = const [],
     List<RecordedStop> recordedStops = const [],
     Duration? stopThreshold,
+    bool excludeRouteGaps = false,
+    double? vehicleTripDistance,
   }) {
-    final samples = _buildSamples(route);
+    final samples = _buildSamples(route, excludeRouteGaps: excludeRouteGaps);
 
     final analysis = TripAnalysis(
       trip: trip,
@@ -78,7 +81,7 @@ class TripAnalyzer {
       _analyzeVehicle(
         vehicle: vehicle,
         trips: vehicleTrips,
-        tripDistance: analysis.totalDistance,
+        tripDistance: vehicleTripDistance ?? analysis.totalDistance,
       ),
     );
   }
@@ -89,17 +92,21 @@ class TripAnalyzer {
 
   /// Drops points with non-finite coordinates, sorts by time, and precomputes
   /// cumulative distance, elapsed time, and smoothed altitude.
-  List<TripSample> _buildSamples(List<LocationPoint> route) {
-    final usable = route
-        .where(
-          (p) =>
-              FiniteValue.isFiniteNumber(p.latitude) &&
-              FiniteValue.isFiniteNumber(p.longitude) &&
-              p.latitude.abs() <= 90 &&
-              p.longitude.abs() <= 180,
-        )
-        .toList()
-      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+  List<TripSample> _buildSamples(
+    List<LocationPoint> route, {
+    required bool excludeRouteGaps,
+  }) {
+    final usable =
+        route
+            .where(
+              (p) =>
+                  FiniteValue.isFiniteNumber(p.latitude) &&
+                  FiniteValue.isFiniteNumber(p.longitude) &&
+                  p.latitude.abs() <= 90 &&
+                  p.longitude.abs() <= 180,
+            )
+            .toList()
+          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
     if (usable.isEmpty) return const [];
 
@@ -115,7 +122,8 @@ class TripAnalyzer {
     for (var i = 0; i < usable.length; i++) {
       final point = usable[i];
 
-      if (i > 0) {
+      if (i > 0 &&
+          (!excludeRouteGaps || !RouteGap.isGap(usable[i - 1], point))) {
         final step = _distanceBetween(usable[i - 1], point);
         if (step.isFinite) cumulative += step;
       }
@@ -124,9 +132,8 @@ class TripAnalyzer {
         TripSample(
           position: LatLng(point.latitude, point.longitude),
           timestamp: point.timestamp,
-          elapsedSeconds: point.timestamp
-              .difference(first.timestamp)
-              .inMilliseconds /
+          elapsedSeconds:
+              point.timestamp.difference(first.timestamp).inMilliseconds /
               1000.0,
           cumulativeDistance: cumulative,
           speed: FiniteValue.doubleValue(point.speed, min: 0),
@@ -334,7 +341,8 @@ class TripAnalyzer {
     var anchorIndex = 0;
     for (var i = 1; i < samples.length; i++) {
       final run =
-          samples[i].cumulativeDistance - samples[anchorIndex].cumulativeDistance;
+          samples[i].cumulativeDistance -
+          samples[anchorIndex].cumulativeDistance;
       if (run < minGradientDistance) continue;
 
       final rise =

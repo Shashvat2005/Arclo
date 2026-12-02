@@ -37,6 +37,7 @@ class ExportService {
     required String tripName,
     required List<LocationPoint> points,
     required Set<TripExportFormat> formats,
+    String? backupJson,
   }) async {
     if (formats.isEmpty) return const [];
 
@@ -53,10 +54,9 @@ class ExportService {
           tripName: tripName,
           points: points,
         ),
-        TripExportFormat.json => await _jsonExporter.export(
-          tripName: tripName,
-          points: points,
-        ),
+        TripExportFormat.json =>
+          backupJson ??
+              await _jsonExporter.export(tripName: tripName, points: points),
       };
 
       final file = File(
@@ -102,6 +102,7 @@ class ExportService {
   Future<ExportResult> exportTrip({
     required String tripName,
     required List<LocationPoint> points,
+    String? backupJson,
   }) async {
     // -------------------------------------------------------------------------
     // App Documents Directory
@@ -139,10 +140,9 @@ class ExportService {
     // Generate File Contents
     // -------------------------------------------------------------------------
 
-    final jsonContent = await _jsonExporter.export(
-      tripName: tripName,
-      points: points,
-    );
+    final jsonContent =
+        backupJson ??
+        await _jsonExporter.export(tripName: tripName, points: points);
 
     final gpxContent = await _gpxExporter.export(
       tripName: tripName,

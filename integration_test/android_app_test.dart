@@ -10,13 +10,17 @@ import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/widgets/liquid_glass_surface.dart';
 import 'package:car_tracker/design/widgets/value_wheel.dart';
 import 'package:car_tracker/main.dart' as app;
+import 'package:car_tracker/models/location_point.dart';
+import 'package:car_tracker/models/trip_leg.dart';
 import 'package:car_tracker/screens/compass/compass_screen.dart';
 import 'package:car_tracker/screens/home/widgets/home_map.dart';
 import 'package:car_tracker/screens/home/widgets/route_view_selector.dart';
+import 'package:car_tracker/screens/saved_places/saved_places_screen.dart';
 import 'package:car_tracker/screens/settings/app_storage_screen.dart';
 import 'package:car_tracker/screens/settings/offline/offline_maps_screen.dart';
 import 'package:car_tracker/screens/settings/search/settings_search_screen.dart';
 import 'package:car_tracker/screens/settings/settings_screen.dart';
+import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_section.dart';
 import 'package:car_tracker/screens/settings/widgets/tracking_tuning_screen.dart';
 import 'package:car_tracker/screens/trip_details/trip_details_screen.dart';
@@ -149,10 +153,57 @@ void main() {
       expect(find.byType(LiquidGlassSurface), findsWidgets);
       expect(find.byType(NavigationBar), findsOneWidget);
 
+      await tap(tester, find.byTooltip('Search places'));
+      await tester.enterText(find.byType(TextField), '12.9000, 77.5000');
+      await tap(tester, find.text('Go to these coordinates'));
+      await waitFor(tester, find.text('Place name'));
+      await tester.enterText(find.byType(TextFormField), 'Station cafe');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('New collection'));
+      await tester.enterText(
+        find.descendant(
+          of: find.widgetWithText(AlertDialog, 'New Place Collection'),
+          matching: find.byType(TextFormField),
+        ),
+        'Stations',
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Save Collection'));
+      await tap(tester, find.byType(DropdownButtonFormField<String>));
+      await tap(tester, find.text('Coffee'));
+      await tap(tester, find.widgetWithText(FilledButton, 'Save Place'));
+      final cafePin = find.byTooltip('Edit Station cafe');
+      await waitFor(tester, cafePin);
+      expect(
+        find.descendant(
+          of: cafePin,
+          matching: find.byIcon(Icons.local_cafe_rounded),
+        ),
+        findsOneWidget,
+      );
+
       await openTab(tester, 'Compass');
       expect(find.byType(CompassScreen), findsOneWidget);
       await openTab(tester, 'Settings');
       expect(find.byType(SettingsScreen), findsOneWidget);
+
+      await searchSettings(tester, 'saved pins', 'Saved Places');
+      expect(find.byType(SavedPlacesScreen), findsOneWidget);
+      await tap(
+        tester,
+        find.widgetWithText(SwitchListTile, 'Show saved places on map'),
+      );
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isFalse,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await openTab(tester, 'Home');
+      expect(cafePin, findsNothing);
+      await openTab(tester, 'Settings');
 
       await searchSettings(tester, 'change walking mode', 'Tracking Preset');
       await tap(tester, find.text('Walk'));
@@ -195,6 +246,14 @@ void main() {
       await tap(tester, find.text('Save'));
       expect(
         MapSettingsService.instance.vehicleMarkerColor,
+        const Color(0xFFF08030),
+      );
+      expect(
+        tester
+            .widget<SettingsTile>(
+              find.widgetWithText(SettingsTile, 'Vehicle Marker Color'),
+            )
+            .iconColor,
         const Color(0xFFF08030),
       );
 
@@ -284,6 +343,30 @@ void main() {
       expect(tester.widget<Icon>(marker).color, const Color(0xFFF08030));
       expect(find.text('Recording'), findsOneWidget);
 
+      await tap(tester, find.text('Car · Change mode'));
+      await tap(tester, find.text('Train'));
+      expect(find.text('Train · Change mode'), findsOneWidget);
+      expect(gps.activeListeners, 1);
+      gps.emit(
+        fix(
+          latitude: 12.9004,
+          speed: 50,
+          at: now.add(const Duration(seconds: 24)),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tap(tester, find.text('Train · Change mode'));
+      await tap(tester, find.text('Walk'));
+      expect(find.text('Walk · Change mode'), findsOneWidget);
+      gps.emit(
+        fix(
+          latitude: 12.9005,
+          speed: 1.4,
+          at: now.add(const Duration(seconds: 30)),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
       gps.failNextStream = true;
       await tap(tester, find.text('Pause'));
       expect(find.text('Paused'), findsOneWidget);
@@ -297,6 +380,12 @@ void main() {
       await tap(tester, find.text('Save'));
       await waitFor(tester, find.text('Start Drive'));
       final recorded = (await TripService.instance.getTrips()).single;
+      expect(
+        (await TripService.instance.legsForTrip(
+          recorded.id!,
+        )).map((leg) => leg.mode),
+        TravelMode.values,
+      );
       expect(recorded.name, 'Android walk');
       expect(recorded.savedRoute, RouteView.both);
       expect(recorded.pointCount, greaterThanOrEqualTo(2));
@@ -344,6 +433,59 @@ void main() {
       expect(restoredTrip.pointCount, recorded.pointCount);
       expect(restoredTrip.vehicleId, vehicle.id);
       expect(await VehicleService.instance.getVehicles(), hasLength(1));
+
+      final recorder = TripService.instance;
+      final start = DateTime.now();
+      LocationPoint walkFix(int seconds, double latitude) => LocationPoint(
+        latitude: latitude,
+        longitude: 77.5,
+        altitude: 0,
+        speed: 2,
+        bearing: 0,
+        accuracy: 4,
+        timestamp: start.add(Duration(seconds: seconds)),
+      );
+      final points = [
+        walkFix(0, 12.9),
+        walkFix(10, 12.9001),
+        walkFix(60, 12.9007),
+      ];
+      await recorder.startTrip(
+        name: 'Editable walk',
+        startPoint: points.first,
+        vehicleId: null,
+        mode: TravelMode.walk,
+      );
+      final editable = recorder.currentTripId!;
+      for (final point in points) {
+        await recorder.recordPoint(point);
+      }
+      await recorder.finishTrip(
+        endPoint: points.last,
+        savedRoute: RouteView.filtered,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await openTab(tester, 'Home');
+      await openTab(tester, 'Trips');
+      await tap(tester, find.text('Editable walk'));
+      final filter = find.widgetWithText(OutlinedButton, 'Filter Saved Route');
+      await reveal(tester, filter, TripDetailsScreen);
+      await tap(tester, filter);
+      final movementWheel = find.byWidgetPredicate(
+        (widget) => widget is ValueWheel && widget.label == 'Minimum movement',
+      );
+      await tester.drag(movementWheel, const Offset(-280, 0));
+      await tester.pumpAndSettle();
+      final apply = find.text('Apply Filter');
+      await tester.ensureVisible(apply);
+      await tap(tester, apply);
+      expect((await recorder.getRoute(editable)), hasLength(3));
+      await tap(tester, filter);
+      final restore = find.text('Restore Retained Points');
+      await tester.ensureVisible(restore);
+      await tap(tester, restore);
+      expect((await recorder.getTrip(editable))!.pointCount, 3);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

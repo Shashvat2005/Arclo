@@ -49,6 +49,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:car_tracker/services/compass_service.dart';
+import 'package:car_tracker/models/trip_leg.dart';
+import 'package:car_tracker/screens/home/widgets/travel_mode_picker.dart';
+import 'package:car_tracker/screens/saved_places/saved_places_screen.dart';
+import 'package:car_tracker/services/saved_places_service.dart';
 
 enum _RecordingGps { waiting, receiving, stale, interrupted }
 
@@ -101,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen>
   final List<LocationPoint> _rawPoints = [];
   final List<LocationPoint> _filteredPoints = [];
   List<List<LatLng>>? _filteredSegmentsCache;
-  LatLng? _lastDistancePoint;
+  LocationPoint? _lastDistancePoint;
   double _liveTripDistance = 0;
 
   bool _tracking = false;
@@ -109,6 +113,8 @@ class _HomeScreenState extends State<HomeScreen>
   bool _paused = false;
   bool _stopping = false;
   bool _choosingSaveRoute = false;
+  bool _choosingTravelMode = false;
+  TravelMode _nextTravelMode = TravelMode.car;
 
   DateTime? _tripStartTime;
 
@@ -162,6 +168,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    unawaited(SavedPlacesService.instance.load().catchError((Object _) {}));
 
     _headingAnimation = AnimationController.unbounded(vsync: this)
       ..addListener(_onHeadingFrame);
@@ -395,6 +402,43 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _searchSavedPlace() async {
+    final place = await Navigator.of(context).push<GeoPlace>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          body: NavigationSearchOverlay(
+            geocoding: _navigationServices.geocoding,
+            near: _mapReady ? _mapController.camera.center : null,
+            emptyHint:
+                'Search a place to save it. You can also press and hold on the map to save a pin.',
+          ),
+        ),
+      ),
+    );
+    if (!mounted || place == null) return;
+    if (_mapReady) {
+      _orientation.stopFollowing();
+      _mapController.move(place.coordinate, 16);
+    }
+    await _savePlace(place.coordinate, name: place.title);
+  }
+
+  Future<void> _savePlace(LatLng coordinate, {String? name}) async {
+    try {
+      await showPlaceEditor(
+        context,
+        coordinate: coordinate,
+        name: name ?? CoordinateParser.format(coordinate),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open saved places.')),
+        );
+      }
+    }
+  }
+
   Future<void> _showRoutePreview() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -596,7 +640,9 @@ class _HomeScreenState extends State<HomeScreen>
       final granted = await _permissionService.prepareForTracking();
       if (!mounted || !_tracking || _stopping) return;
       if (!granted) throw StateError('Location permission unavailable');
-      await _locationService.reconnectTracking();
+      await _locationService.reconnectTracking(
+        mode: TripService.instance.activeLeg?.mode,
+      );
     } catch (_) {
       _gpsTimer?.cancel();
       _gps = _RecordingGps.interrupted;
@@ -882,7 +928,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _startTracking({TripType type = TripType.tracking}) async {
-    if (_tracking || _starting || _stopping) return;
+    if (_tracking || _starting || _stopping || _choosingTravelMode) return;
 
     // Claimed before the first await, not after it. The vehicle selector is
     // asynchronous, so a guard set afterwards leaves the whole dialog open as
@@ -894,8 +940,11 @@ class _HomeScreenState extends State<HomeScreen>
     // Select vehicle first
     //----------------------------------------------------------
 
-    final vehicle = await _showVehicleSelectionDialog();
-    if (vehicle == null || !mounted) {
+    final mode = type == TripType.navigation ? TravelMode.car : _nextTravelMode;
+    final vehicle = mode == TravelMode.car
+        ? await _showVehicleSelectionDialog()
+        : null;
+    if (!mounted || (mode == TravelMode.car && vehicle == null)) {
       // Cancelled: no trip, no tracking, still on Home.
       _starting = false;
       if (mounted) setState(() => _statusMessage = 'Ready');
@@ -948,7 +997,8 @@ class _HomeScreenState extends State<HomeScreen>
       await TripService.instance.startTrip(
         name: '',
         startPoint: startPoint,
-        vehicleId: vehicle.id!,
+        vehicleId: vehicle?.id,
+        mode: mode,
         // Recorded at the start, not inferred at the end: a drive begun under
         // navigation is a navigation trip even if the driver abandoned the
         // route halfway.
@@ -975,12 +1025,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     _waitForGps();
     try {
-      _orientation.setMinimumBearingSpeed(
-        TrackingSettingsService.instance.cachedTuning(
-          TrackingParameter.courseSpeed,
-        ),
-      );
-      await _locationService.startTracking();
+      await _startRecordingGps();
     } catch (e) {
       debugPrint('Failed to start tracking: $e');
       _gpsTimer?.cancel();
@@ -1004,6 +1049,75 @@ class _HomeScreenState extends State<HomeScreen>
       _currentPoint = startPoint;
       _currentLocation = startPoint;
     });
+  }
+
+  Future<void> _startRecordingGps() {
+    final mode = TripService.instance.activeLeg?.mode;
+    _orientation.setMinimumBearingSpeed(
+      TrackingSettingsService.instance.profileFor(mode).courseSpeed,
+    );
+    return _locationService.startTracking(mode: mode);
+  }
+
+  Future<void> _chooseTravelMode() async {
+    if (_choosingTravelMode || _starting || _stopping || _reconnectingGps) {
+      return;
+    }
+    _choosingTravelMode = true;
+    final service = TripService.instance;
+    final active = _tracking;
+    final tripId = service.currentTripId;
+    try {
+      final selected = await showTravelModePicker(
+        context,
+        current: active
+            ? service.activeLeg?.mode ?? TravelMode.car
+            : _nextTravelMode,
+        changing: active,
+      );
+      if (!mounted || selected == null) return;
+      if (!active) {
+        setState(() => _nextTravelMode = selected);
+        return;
+      }
+      if (service.activeLeg?.mode == selected && selected != TravelMode.car) {
+        return;
+      }
+      final vehicle = selected == TravelMode.car
+          ? await _showVehicleSelectionDialog()
+          : null;
+      if (!mounted ||
+          service.currentTripId != tripId ||
+          (selected == TravelMode.car && vehicle == null)) {
+        return;
+      }
+      final previous = service.activeLeg;
+      await service.changeMode(selected, vehicleId: vehicle?.id);
+      if (!mounted || identical(previous, service.activeLeg)) return;
+      setState(() {
+        if (!_paused) _waitForGps();
+      });
+      if (!_paused) {
+        try {
+          await _startRecordingGps();
+        } catch (_) {
+          if (mounted) {
+            _gpsTimer?.cancel();
+            setState(() => _gps = _RecordingGps.interrupted);
+          }
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not change travel mode. Try again.'),
+          ),
+        );
+      }
+    } finally {
+      _choosingTravelMode = false;
+    }
   }
 
   /// Offers back any recording the app never finished.
@@ -1082,12 +1196,7 @@ class _HomeScreenState extends State<HomeScreen>
     _listenForLocationUpdates();
     _waitForGps();
     try {
-      _orientation.setMinimumBearingSpeed(
-        TrackingSettingsService.instance.cachedTuning(
-          TrackingParameter.courseSpeed,
-        ),
-      );
-      await _locationService.startTracking();
+      await _startRecordingGps();
     } catch (e) {
       _gpsTimer?.cancel();
       _gps = _RecordingGps.interrupted;
@@ -1136,7 +1245,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _pauseOrResumeTracking() async {
-    if (!_tracking || _stopping) return;
+    if (!_tracking || _stopping || _choosingTravelMode) return;
 
     if (!_paused) {
       // Recorded before the stream is torn down, so the paused interval
@@ -1158,7 +1267,7 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _statusMessage = 'Resuming GPS');
     _listenForLocationUpdates();
     try {
-      await _locationService.startTracking();
+      await _startRecordingGps();
     } catch (_) {
       if (!mounted) return;
       // Still paused: the pause stays open so its time keeps accruing.
@@ -1177,7 +1286,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _stopAndSaveTracking({NavigationMetadata? navigation}) async {
-    if (!_tracking || _stopping || _choosingSaveRoute) return;
+    if (!_tracking || _stopping || _choosingSaveRoute || _choosingTravelMode) {
+      return;
+    }
 
     // Keep recording while the dialog is open so Cancel leaves a continuous
     // track. Once Save is confirmed, stop accepting fixes before flushing.
@@ -1261,10 +1372,12 @@ class _HomeScreenState extends State<HomeScreen>
     final coordinate = _safeLatLng(point);
     if (coordinate == null) return;
     final previous = _lastDistancePoint;
-    if (previous != null) {
-      _liveTripDistance += _distanceBetween(previous, coordinate);
+    if (previous != null &&
+        (TripService.instance.activeLeg == null ||
+            !RouteGap.isGap(previous, point))) {
+      _liveTripDistance += _distanceBetween(_safeLatLng(previous)!, coordinate);
     }
-    _lastDistancePoint = coordinate;
+    _lastDistancePoint = point;
   }
 
   double _distanceBetween(LatLng a, LatLng b) {
@@ -1317,17 +1430,37 @@ class _HomeScreenState extends State<HomeScreen>
   Widget? _buildActionButtons(AppColorsData colors) {
     if (_isTrackingActionHidden) return null;
 
+    final travelMode = _tracking
+        ? TripService.instance.activeLeg?.mode ?? TravelMode.car
+        : _nextTravelMode;
+    final modeButton = TextButton.icon(
+      onPressed: _stopping || _reconnectingGps || _mode == HomeMode.navigation
+          ? null
+          : _chooseTravelMode,
+      icon: Icon(travelModeIcon(travelMode)),
+      label: Text('${travelMode.label} · Change mode'),
+    );
     if (!_tracking) {
-      return SizedBox(
-        width: double.infinity,
-        child: TrackingActionButton(
-          label: 'Start drive tracking',
-          title: 'Start Drive',
-          icon: Icons.play_arrow_rounded,
-          background: colors.brand,
-          foreground: colors.textOnBrand,
-          onTap: _startTracking,
-        ),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          modeButton,
+          TrackingActionButton(
+            label: travelMode == TravelMode.car
+                ? 'Start drive tracking'
+                : 'Start ${travelMode.label.toLowerCase()} tracking',
+            title: switch (travelMode) {
+              TravelMode.car => 'Start Drive',
+              TravelMode.train => 'Start Train Trip',
+              TravelMode.walk => 'Start Walk',
+            },
+            icon: Icons.play_arrow_rounded,
+            background: colors.brand,
+            foreground: colors.textOnBrand,
+            onTap: _startTracking,
+          ),
+        ],
       );
     }
 
@@ -1358,20 +1491,19 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ],
     );
-    if (_paused ||
-        _stopping ||
-        (_gps != _RecordingGps.stale && _gps != _RecordingGps.interrupted)) {
-      return actions;
-    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextButton.icon(
-          onPressed: _reconnectingGps ? null : _reconnectGps,
-          icon: const Icon(Icons.gps_fixed_rounded),
-          label: const Text('Reconnect GPS'),
-        ),
+        if (_mode != HomeMode.navigation) modeButton,
+        if (!_paused &&
+            !_stopping &&
+            (_gps == _RecordingGps.stale || _gps == _RecordingGps.interrupted))
+          TextButton.icon(
+            onPressed: _reconnectingGps ? null : _reconnectGps,
+            icon: const Icon(Icons.gps_fixed_rounded),
+            label: const Text('Reconnect GPS'),
+          ),
         actions,
       ],
     );
@@ -1452,6 +1584,7 @@ class _HomeScreenState extends State<HomeScreen>
                     : null,
                 chosenPoint: _chosenPoint,
                 onMapTap: _choosingOnMap ? _onMapTapped : null,
+                onMapLongPress: _choosingOnMap ? null : _savePlace,
               ),
             ),
             // What the map is for, then which route it is drawing.
@@ -1459,7 +1592,9 @@ class _HomeScreenState extends State<HomeScreen>
             Positioned(
               top: AppSpacing.md,
               left: AppSpacing.md,
-              right: AppSpacing.md,
+              right: _mode == HomeMode.tracker
+                  ? AppSpacing.md + 52
+                  : AppSpacing.md,
               child: SafeArea(
                 bottom: false,
                 child: Column(
@@ -1499,6 +1634,19 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ),
+            if (_mode == HomeMode.tracker)
+              Positioned(
+                top: AppSpacing.md,
+                right: AppSpacing.md,
+                child: SafeArea(
+                  bottom: false,
+                  child: MapFloatButton(
+                    icon: const Icon(Icons.search_rounded),
+                    tooltip: 'Search places',
+                    onPressed: _searchSavedPlace,
+                  ),
+                ),
+              ),
             // Anchored above the nav bar. The column is bottom-aligned and sized
             // to its children, so the card grows upward as it expands and the
             // action buttons ride along with a constant gap.

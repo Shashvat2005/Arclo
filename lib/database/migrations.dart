@@ -4,9 +4,12 @@ import 'database_constants.dart';
 import 'tables/app_settings_table.dart';
 import 'tables/collections_table.dart';
 import 'tables/fuel_tables.dart';
+import 'tables/location_points_table.dart';
 import 'tables/offline_maps_table.dart';
 import 'tables/stops_table.dart';
 import 'tables/trip_segments_table.dart';
+import 'tables/trips_table.dart';
+import 'tables/saved_places_tables.dart';
 
 class DatabaseMigrations {
   DatabaseMigrations._();
@@ -39,6 +42,90 @@ class DatabaseMigrations {
     await step(12, _migrationV12);
     await step(13, _migrationV13);
     await step(14, _migrationV14);
+    await step(15, _migrationV15);
+    await step(16, SavedPlacesTables.create);
+  }
+
+  static Future<void> _migrationV15(Database db) async {
+    // Rebuild the tables within SQLite's upgrade transaction. Removing the
+    // dependents before Trips avoids triggering foreign-key cascades.
+    const trips = DatabaseConstants.tripsTable;
+    final tables = {
+      trips: TripsTable.createTable,
+      DatabaseConstants.locationPointsTable: LocationPointsTable.createTable,
+      DatabaseConstants.stopsTable: StopsTable.createTable,
+      DatabaseConstants.tripSegmentsTable: TripSegmentsTable.createTable,
+      DatabaseConstants.tripCollectionsTable: TripCollectionsTable.createTable,
+    };
+    const backup = '_arclo_v15_';
+    final existing = (await db.query(
+      'sqlite_master',
+      columns: ['name'],
+      where: "type = 'table'",
+    )).map((row) => row['name']).toSet();
+    await db.execute(
+      'CREATE TEMP TABLE ${backup}sequences AS SELECT * FROM sqlite_sequence',
+    );
+    for (final table in tables.keys.toList().reversed) {
+      if (!existing.contains(table)) continue;
+      await db.execute(
+        'CREATE TEMP TABLE $backup$table AS SELECT * FROM $table',
+      );
+      await db.execute('DROP TABLE $table');
+    }
+    for (final entry in tables.entries) {
+      final table = entry.key;
+      await db.execute(entry.value);
+      if (!existing.contains(table)) continue;
+      final columns = (await db.rawQuery(
+        'PRAGMA table_info($backup$table)',
+      )).map((column) => '"${column['name']}"').join(', ');
+      await db.execute(
+        'INSERT INTO $table ($columns) SELECT $columns FROM $backup$table',
+      );
+      await db.execute(
+        'UPDATE sqlite_sequence SET seq = MAX(seq, COALESCE('
+        '(SELECT seq FROM ${backup}sequences WHERE name = ?), 0)) WHERE name = ?',
+        [table, table],
+      );
+      await db.execute(
+        'INSERT INTO sqlite_sequence (name, seq) '
+        'SELECT name, seq FROM ${backup}sequences WHERE name = ? '
+        'AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)',
+        [table, table],
+      );
+      await db.execute('DROP TABLE $backup$table');
+    }
+    await db.execute('DROP TABLE ${backup}sequences');
+    await db.execute('''
+      UPDATE ${DatabaseConstants.tripSegmentsTable}
+      SET ${DatabaseConstants.tripSegmentVehicleId} = (
+        SELECT ${DatabaseConstants.tripVehicleId} FROM $trips
+        WHERE ${DatabaseConstants.tripId} = ${DatabaseConstants.tripSegmentTripId}
+      )
+      WHERE ${DatabaseConstants.tripSegmentTravelMode} = 'car'
+        AND ${DatabaseConstants.tripSegmentVehicleId} IS NULL
+    ''');
+    await createTripIndexes(db);
+    await createStopIndexes(db);
+    await createCollectionIndexes(db);
+    await createTripSegmentIndexes(db);
+  }
+
+  static Future<void> createTripIndexes(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_trip_vehicle
+      ON ${DatabaseConstants.tripsTable} (${DatabaseConstants.tripVehicleId});
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_location_trip
+      ON ${DatabaseConstants.locationPointsTable} (${DatabaseConstants.pointTripId});
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_location_trip_timestamp
+      ON ${DatabaseConstants.locationPointsTable}
+      (${DatabaseConstants.pointTripId}, ${DatabaseConstants.pointTimestamp});
+    ''');
   }
 
   static Future<void> _migrationV14(Database db) async {
@@ -50,7 +137,7 @@ class DatabaseMigrations {
 
   /// Preserves the historical segment schema when upgrading an older installation.
   static Future<void> _migrationV13(Database db) async {
-    await db.execute(TripSegmentsTable.createTable);
+    await db.execute(TripSegmentsTable.createTableV13);
     await createTripSegmentIndexes(db);
   }
 

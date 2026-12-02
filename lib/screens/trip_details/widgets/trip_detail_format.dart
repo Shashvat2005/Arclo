@@ -37,10 +37,13 @@ abstract final class TripDetailFormat {
       '${_weekdays[date.weekday - 1]}, ${_months[date.month - 1]} ${date.day} ${date.year}';
 
   /// "3:07 PM"
-  static String time(DateTime date) {
+  static String time(DateTime date, {bool showSeconds = false}) {
     final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
     final minute = date.minute.toString().padLeft(2, '0');
-    return '$hour:$minute ${date.hour >= 12 ? 'PM' : 'AM'}';
+    final seconds = showSeconds
+        ? ':${date.second.toString().padLeft(2, '0')}'
+        : '';
+    return '$hour:$minute$seconds ${date.hour >= 12 ? 'PM' : 'AM'}';
   }
 
   /// Metres to a km string without the unit, scaling precision with magnitude.

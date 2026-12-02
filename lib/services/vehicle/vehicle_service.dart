@@ -2,10 +2,13 @@ import 'package:car_tracker/database/dao/trip_dao.dart';
 import 'package:car_tracker/database/dao/vehicle_dao.dart';
 import 'package:car_tracker/models/trip.dart';
 import 'package:car_tracker/models/trip_analysis.dart';
+import 'package:car_tracker/models/trip_leg.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
 import 'package:car_tracker/repository/vehicle_repository.dart';
 import 'package:car_tracker/services/vehicle/vehicle_analyzer.dart';
+import 'package:car_tracker/services/trip/trip_leg_statistics.dart';
+import 'package:car_tracker/services/trip/trip_service.dart';
 
 /// Vehicle profiles, the default-vehicle preference, and lifetime statistics.
 ///
@@ -90,11 +93,62 @@ class VehicleService {
   /// Uses the same [VehicleAnalyzer] as Trip Details, so the numbers agree.
   Future<VehicleAnalysis> analyze(Vehicle vehicle) async {
     final id = vehicle.id;
-    final trips = id == null
-        ? <Trip>[]
-        : await _trips.getTripsForVehicle(id);
+    final trips = id == null ? <Trip>[] : await drivingTrips(id);
 
     return const VehicleAnalyzer().analyze(vehicle: vehicle, trips: trips);
+  }
+
+  /// Keep one entry per journey for each vehicle, using only its car legs.
+  Future<List<Trip>> drivingTrips(int vehicleId) async {
+    final trips = await _trips.getTripsForVehicle(vehicleId);
+    final result = <Trip>[];
+    final recorder = TripService.instance;
+    for (final trip in trips) {
+      if (trip.endTime == null) continue;
+      final legs = await recorder.legsForTrip(trip.id!);
+      if (legs.isEmpty) {
+        result.add(trip);
+        continue;
+      }
+      final summaries = TripLegStatistics.calculate(
+        legs,
+        await recorder.getRoute(trip.id!),
+      );
+      final driven = summaries.where(
+        (stat) =>
+            stat.leg.mode == TravelMode.car && stat.leg.vehicleId == vehicleId,
+      );
+      final elevation =
+          driven.map((stat) => stat.maxElevation).whereType<double>().toList()
+            ..sort();
+      result.add(
+        Trip(
+          id: trip.id,
+          name: trip.name,
+          vehicleId: vehicleId,
+          createdAt: trip.createdAt,
+          startTime: trip.startTime,
+          endTime: trip.endTime,
+          startLatitude: trip.startLatitude,
+          startLongitude: trip.startLongitude,
+          totalDistance: driven.fold<double>(
+            0,
+            (sum, stat) => sum + stat.distance,
+          ),
+          movingDuration: driven.fold<double>(
+            0,
+            (sum, stat) => sum + stat.movingSeconds,
+          ),
+          maxSpeed: driven.fold<double>(
+            0,
+            (highest, stat) =>
+                stat.maxSpeed > highest ? stat.maxSpeed : highest,
+          ),
+          maxElevation: elevation.lastOrNull,
+        ),
+      );
+    }
+    return result;
   }
 
   // ───────────────────────────────────────────────────────────────

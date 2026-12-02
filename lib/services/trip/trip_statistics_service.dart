@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/trip_statistics.dart';
 
@@ -6,7 +7,10 @@ class TripStatisticsService {
   static const double _speedThreshold = 0.5;
   static const double _earthRadius = 6371000.0;
 
-  TripStatistics calculate(List<LocationPoint> points) {
+  TripStatistics calculate(
+    List<LocationPoint> points, {
+    bool excludeGaps = false,
+  }) {
     if (points.isEmpty) {
       return TripStatistics(
         totalDistance: 0,
@@ -40,15 +44,16 @@ class TripStatisticsService {
       final prev = sortedPoints[i - 1];
       final curr = sortedPoints[i];
 
-      totalDistance += _calculateDistance(prev, curr);
+      final gap = excludeGaps && RouteGap.isGap(prev, curr);
+      if (!gap) totalDistance += distanceBetween(prev, curr);
 
-      final timeDiff = curr.timestamp
-          .difference(prev.timestamp)
-          .inSeconds
-          .toDouble();
+      final elapsed = curr.timestamp.difference(prev.timestamp);
+      final timeDiff = excludeGaps
+          ? elapsed.inMilliseconds / 1000
+          : elapsed.inSeconds.toDouble();
       final avgSpeed = (prev.speed + curr.speed) / 2;
 
-      if (avgSpeed > _speedThreshold) {
+      if (!gap && avgSpeed > _speedThreshold) {
         movingDuration += timeDiff;
       }
 
@@ -79,7 +84,7 @@ class TripStatisticsService {
     );
   }
 
-  double _calculateDistance(LocationPoint a, LocationPoint b) {
+  static double distanceBetween(LocationPoint a, LocationPoint b) {
     final lat1 = _toRadians(a.latitude);
     final lat2 = _toRadians(b.latitude);
     final deltaLat = _toRadians(b.latitude - a.latitude);
@@ -95,5 +100,5 @@ class TripStatisticsService {
     return _earthRadius * c;
   }
 
-  double _toRadians(double degrees) => degrees * pi / 180;
+  static double _toRadians(double degrees) => degrees * pi / 180;
 }

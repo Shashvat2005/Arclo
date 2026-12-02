@@ -1,5 +1,6 @@
 import '../database/dao/trip_dao.dart';
 import '../models/trip.dart';
+import '../models/trip_leg.dart';
 
 class TripRepository {
   final TripDao _tripDao;
@@ -8,9 +9,8 @@ class TripRepository {
 
   /// Starts a new trip.
   /// Returns the generated trip ID.
-  Future<int> startTrip(Trip trip) async {
-    return await _tripDao.insert(trip);
-  }
+  Future<int> startTrip(Trip trip, {TripLeg? leg}) =>
+      leg == null ? _tripDao.insert(trip) : _tripDao.insertWithLeg(trip, leg);
 
   /// Finishes an existing trip.
   Future<bool> finishTrip(Trip trip) async {

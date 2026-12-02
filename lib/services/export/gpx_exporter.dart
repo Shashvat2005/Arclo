@@ -1,6 +1,8 @@
-import '../../models/location_point.dart';
+import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/design/brand/arclo_brand.dart';
+import 'package:car_tracker/models/location_point.dart';
 import 'package:xml/xml.dart';
+
 import 'trip_exporter.dart';
 
 class GPXExporter implements TripExporter {
@@ -28,7 +30,13 @@ class GPXExporter implements TripExporter {
     buffer.writeln('<name>$name</name>');
     buffer.writeln('<trkseg>');
 
+    LocationPoint? previous;
     for (final point in points) {
+      if (previous != null && RouteGap.isGap(previous, point)) {
+        buffer.writeln('</trkseg>');
+        buffer.writeln('<trkseg>');
+      }
+      previous = point;
       buffer.writeln(
         '<trkpt lat="${point.latitude}" lon="${point.longitude}">',
       );

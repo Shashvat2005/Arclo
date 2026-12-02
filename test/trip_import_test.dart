@@ -111,7 +111,7 @@ void main() {
       expect(trip.totalDistance, 2500);
       expect(trip.endLatitude, route.last.latitude);
       expect(
-        (await VehicleDao().getById(trip.vehicleId))!.name,
+        (await VehicleDao().getById(trip.vehicleId!))!.name,
         'Imported Trips',
       );
 
@@ -268,7 +268,7 @@ void main() {
       expect(recorded.isFavorite, isTrue);
       expect(recorded.totalDistance, 126.75);
       expect(
-        (await vehicles.getById(recorded.vehicleId))?.registration,
+        (await vehicles.getById(recorded.vehicleId!))?.registration,
         'AR-123',
       );
       final points = await LocationPointDao().getByTripId(recorded.id!);

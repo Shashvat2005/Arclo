@@ -186,10 +186,30 @@ class TripImportService extends ChangeNotifier {
     }
 
     final int tripId;
+    final mappedVehicles = <int, int>{};
+    if (backup != null) {
+      for (final car in backup.legVehicles.entries) {
+        mappedVehicles[car.key] = await _importVehicle(txn, car.value);
+      }
+    }
     if (summary == null || backup != null) {
-      final vehicleId = await _importVehicle(txn, backup?.vehicle);
-      final values = trip.copyWith(vehicleId: vehicleId).toMap()
-        ..remove(DatabaseConstants.tripId);
+      final int? vehicleId;
+      if (backup != null && backup.legs.isNotEmpty) {
+        final initialCar = backup.legs
+            .map((leg) => leg.vehicleId)
+            .whereType<int>()
+            .firstOrNull;
+        vehicleId = mappedVehicles[initialCar];
+      } else {
+        vehicleId = backup != null && trip.vehicleId == null
+            ? null
+            : await _importVehicle(txn, backup?.vehicle);
+      }
+      final values =
+          trip
+              .copyWith(vehicleId: vehicleId, clearVehicle: vehicleId == null)
+              .toMap()
+            ..remove(DatabaseConstants.tripId);
       if (summary == null) {
         tripId = await txn.insert(DatabaseConstants.tripsTable, values);
       } else {
@@ -217,7 +237,9 @@ class TripImportService extends ChangeNotifier {
       );
     }
 
-    if (hasRoute || (backup?.stops.isNotEmpty ?? false)) {
+    if (hasRoute ||
+        (backup?.stops.isNotEmpty ?? false) ||
+        (backup?.legs.isNotEmpty ?? false)) {
       final batch = txn.batch();
       for (final point in entry.points) {
         batch.insert(
@@ -232,6 +254,21 @@ class TripImportService extends ChangeNotifier {
             ..remove(DatabaseConstants.stopId)
             ..[DatabaseConstants.stopTripId] = tripId,
         );
+      }
+      if (backup != null && backup.legs.isNotEmpty) {
+        batch.delete(
+          DatabaseConstants.tripSegmentsTable,
+          where: '${DatabaseConstants.tripSegmentTripId} = ?',
+          whereArgs: [tripId],
+        );
+        for (final leg in backup.legs) {
+          batch.insert(
+            DatabaseConstants.tripSegmentsTable,
+            leg.toMap(tripId)
+              ..[DatabaseConstants.tripSegmentVehicleId] =
+                  mappedVehicles[leg.vehicleId],
+          );
+        }
       }
       await batch.commit(noResult: true);
     }

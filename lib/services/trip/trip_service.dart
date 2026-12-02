@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:car_tracker/core/location/location_filter.dart';
+import 'package:car_tracker/core/location/location_quality.dart';
+import 'package:car_tracker/core/location/route_segments.dart';
+import 'package:car_tracker/database/database_constants.dart';
 import 'package:car_tracker/core/location/route_view.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/stop_dao.dart';
@@ -12,6 +15,8 @@ import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/navigation_metadata.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
+import 'package:car_tracker/models/trip_leg.dart';
+import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/repository/location_repository.dart';
 import 'package:car_tracker/repository/stop_repository.dart';
 import 'package:car_tracker/repository/trip_repository.dart';
@@ -59,6 +64,7 @@ class TripService {
   static final TripService instance = TripService._();
 
   final TripRepository _tripRepository = TripRepository(TripDao());
+  final TripDao _trips = TripDao();
 
   final LocationRepository _locationRepository = LocationRepository(
     LocationPointDao(),
@@ -76,6 +82,31 @@ class TripService {
   static const Duration _flushInterval = Duration(seconds: 5);
 
   int? _currentTripId;
+  TripLeg? _activeLeg;
+  DateTime? _lastLegFix;
+  Future<void>? _recordingOperation;
+
+  TripLeg? get activeLeg => _activeLeg;
+
+  Future<T> _serialize<T>(Future<T> Function() operation) {
+    final pending = _recordingOperation;
+    final result = pending == null
+        ? operation()
+        : pending.then((_) => operation());
+    final completion = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _recordingOperation = completion;
+    unawaited(
+      completion.then((_) {
+        if (identical(_recordingOperation, completion)) {
+          _recordingOperation = null;
+        }
+      }),
+    );
+    return result;
+  }
 
   /// Pause bookkeeping for the trip in progress.
   final PauseLedger _pauses = PauseLedger();
@@ -161,9 +192,10 @@ class TripService {
   Future<void> startTrip({
     required String name,
     required LocationPoint startPoint,
-    required int vehicleId,
+    required int? vehicleId,
+    TravelMode? mode,
     TripType type = TripType.tracking,
-  }) async {
+  }) => _serialize(() async {
     // Starting on top of a live recording used to overwrite the current trip
     // id, abandoning a half-written trip in the database with no end time and
     // leaking its flush timer. Refusing is the honest outcome: the caller is
@@ -171,6 +203,14 @@ class TripService {
     if (isRecording) {
       throw StateError('A trip is already being recorded.');
     }
+    if (mode != null) _validateModeVehicle(mode, vehicleId);
+    final leg = mode == null
+        ? null
+        : TripLeg(
+            mode: mode,
+            start: startPoint.timestamp,
+            vehicleId: vehicleId,
+          );
 
     final trip = Trip(
       name: name,
@@ -188,7 +228,9 @@ class TripService {
       type: type,
     );
 
-    _currentTripId = await _tripRepository.startTrip(trip);
+    _currentTripId = await _tripRepository.startTrip(trip, leg: leg);
+    _activeLeg = leg;
+    _lastLegFix = null;
 
     _pauses.reset();
 
@@ -199,20 +241,163 @@ class TripService {
 
     _pendingPoints.clear();
     _startFlushTimer();
+  });
+
+  Future<List<TripLeg>> legsForTrip(int tripId) => _trips.getLegs(tripId);
+
+  Future<Trip?> getTrip(int tripId) => _tripRepository.getTrip(tripId);
+  Future<Map<int, Set<int>>> getLegVehicles() => _trips.getLegVehicles();
+
+  Future<void> postFilter(int tripId, FilterSettings? settings) => _serialize(
+    () async {
+      final trip = await _tripRepository.getTrip(tripId);
+      if (trip == null ||
+          trip.endTime == null ||
+          trip.savedRoute != RouteView.filtered) {
+        throw StateError('Choose a completed trip saved as Filtered.');
+      }
+      final source = await getRoute(tripId);
+      if (source.isEmpty) throw StateError('This trip has no retained points.');
+      final legs = await _trips.getLegs(tripId);
+      var legIndex = 0;
+      var filter = settings == null ? null : LocationFilter(settings: settings);
+      LocationPoint? previous;
+      final accepted = <LocationPoint>[];
+      final flags = <int, bool>{};
+      for (final point in source) {
+        final before = legIndex;
+        while (legIndex + 1 < legs.length &&
+            !point.timestamp.isBefore(legs[legIndex + 1].start)) {
+          legIndex++;
+        }
+        if (settings != null &&
+            (legIndex != before ||
+                (previous != null && RouteGap.isGap(previous, point)))) {
+          filter = LocationFilter(settings: settings);
+        }
+        final keep =
+            settings == null ||
+            (point.accuracy <= settings.maxAccuracy &&
+                !(point.speed > settings.maxSpeed) &&
+                filter!.process(point).accepted);
+        if (keep) accepted.add(point);
+        flags[point.id!] = keep;
+        previous = point;
+      }
+      if (accepted.isEmpty) {
+        throw StateError(
+          'No points match these settings. Try a higher GPS accuracy limit.',
+        );
+      }
+      final stats = TripStatisticsService().calculate(
+        accepted,
+        excludeGaps: legs.isNotEmpty,
+      );
+      final durations = RecordedDurations.from(
+        total: trip.endTime!.difference(trip.startTime ?? trip.createdAt),
+        paused: Duration(seconds: (trip.pausedDuration ?? 0).round()),
+        movingSeconds: stats.movingDuration,
+      );
+      await _trips.updateFilteredRoute(tripId, {
+        DatabaseConstants.tripTotalDistance: stats.totalDistance,
+        DatabaseConstants.tripMovingDuration: durations.movingSeconds,
+        DatabaseConstants.tripStopDuration: durations.stoppedSeconds,
+        DatabaseConstants.tripAverageSpeed: durations.averageSpeed(
+          stats.totalDistance,
+        ),
+        DatabaseConstants.tripMovingAverageSpeed: stats.movingAverageSpeed,
+        DatabaseConstants.tripMaxSpeed: stats.maxSpeed,
+        DatabaseConstants.tripMaxElevation: stats.maxElevation,
+        DatabaseConstants.tripMinElevation: stats.minElevation,
+        DatabaseConstants.tripPointCount: accepted.length,
+      }, flags);
+    },
+  );
+
+  Future<void> changeMode(
+    TravelMode mode, {
+    int? vehicleId,
+    DateTime? at,
+  }) => _serialize(() async {
+    _validateModeVehicle(mode, vehicleId);
+    final id = _currentTripId;
+    if (id == null) throw StateError('No active trip.');
+    final previous = _activeLeg;
+    if (previous?.mode == mode && previous?.vehicleId == vehicleId) return;
+    final legacy = previous == null ? await _tripRepository.getTrip(id) : null;
+    final previousStart =
+        previous?.start ?? legacy?.startTime ?? legacy?.createdAt;
+    var start = at ?? DateTime.now();
+    for (final time in [previousStart, _lastLegFix].whereType<DateTime>()) {
+      if (start.millisecondsSinceEpoch <= time.millisecondsSinceEpoch) {
+        start = time.add(const Duration(milliseconds: 1));
+      }
+    }
+    final next = TripLeg(mode: mode, start: start, vehicleId: vehicleId);
+    await _trips.switchLeg(
+      id,
+      next,
+      previousFallback: legacy == null
+          ? null
+          : TripLeg(
+              mode: legacy.vehicleId == null ? TravelMode.walk : TravelMode.car,
+              start: previousStart!,
+              end: start,
+              vehicleId: legacy.vehicleId,
+            ),
+    );
+    await _applyStopEvent(_stopDetector?.finish(start));
+    _activeLeg = next;
+    _lastLegFix = null;
+    _configurePipeline(tripId: id);
+  });
+
+  Future<void> replaceLegs(Trip trip, List<TripLeg> legs) async {
+    final id = trip.id;
+    final end = trip.endTime;
+    if (id == null || end == null || legs.isEmpty) {
+      throw StateError('Only saved trips can be edited.');
+    }
+    var expectedStart = trip.startTime ?? trip.createdAt;
+    for (final leg in legs) {
+      _validateModeVehicle(leg.mode, leg.vehicleId);
+      final boundary = leg.end;
+      if (boundary == null ||
+          !leg.start.isAtSameMomentAs(expectedStart) ||
+          boundary.isBefore(leg.start) ||
+          (legs.length > 1 && boundary.isAtSameMomentAs(leg.start))) {
+        throw ArgumentError(
+          'Legs must cover the trip without gaps or overlaps.',
+        );
+      }
+      expectedStart = boundary;
+    }
+    if (!expectedStart.isAtSameMomentAs(end)) {
+      throw ArgumentError('Legs must end at the end of the trip.');
+    }
+    await _trips.replaceLegs(id, legs);
+  }
+
+  void _validateModeVehicle(TravelMode mode, int? vehicleId) {
+    if ((mode == TravelMode.car) != (vehicleId != null)) {
+      throw ArgumentError('Select a vehicle for each car leg.');
+    }
   }
 
   /// Configures a new recording from the saved tracking preferences.
   void _configurePipeline({required int tripId}) {
-    final settings = TrackingSettingsService.instance;
+    final profile = TrackingSettingsService.instance.profileFor(
+      _activeLeg?.mode,
+    );
 
-    _filter = LocationFilter(settings: settings.cachedFilterSettings);
+    _filter = LocationFilter(settings: profile.filter);
 
     _stopDetector = StopDetector(
       tripId: tripId,
-      stationarySpeed: settings.cachedTuning(TrackingParameter.stationarySpeed),
-      movingSpeed: settings.cachedTuning(TrackingParameter.movingSpeed),
-      minimumDriftTolerance: settings.cachedTuning(TrackingParameter.stopDrift),
-      minimumStopDuration: settings.cachedStopThreshold,
+      stationarySpeed: profile.stationarySpeed,
+      movingSpeed: profile.movingSpeed,
+      minimumDriftTolerance: profile.stopDrift,
+      minimumStopDuration: profile.stopThreshold,
     );
   }
 
@@ -222,7 +407,9 @@ class TripService {
   /// happen here so they see the same fix and cannot drift apart. Fixes the
   /// route filter rejects still reach stop detection: while a car is parked
   /// those are the only fixes there are.
-  Future<RecordingUpdate> recordPoint(LocationPoint point) async {
+  Future<RecordingUpdate> recordPoint(
+    LocationPoint point,
+  ) => _serialize(() async {
     final filter = _filter;
     if (_currentTripId == null || filter == null) {
       throw StateError('No active trip.');
@@ -230,6 +417,27 @@ class TripService {
 
     _observedPoints++;
 
+    final leg = _activeLeg;
+    if (leg != null &&
+        (point.timestamp.isBefore(leg.start) || _pauses.isPaused)) {
+      return RecordingUpdate(
+        observation: point,
+        result: FilterResult(
+          type: FilterResultType.invalidTimestamp,
+          observation: point,
+          assessment: LocationQualityRating.assess(point),
+        ),
+      );
+    }
+    final anchor = filter.lastAcceptedPoint;
+    if (leg != null &&
+        anchor != null &&
+        point.accuracy <= filter.settings.maxAccuracy &&
+        !(point.speed > filter.settings.maxSpeed) &&
+        LocationQualityRating.assess(point).isUsable &&
+        RouteGap.isGap(anchor, point)) {
+      filter.reset();
+    }
     final result = filter.process(point);
 
     // Buffer every usable fix with its filter verdict so the user can choose
@@ -240,6 +448,9 @@ class TripService {
     // from route membership, not from what happens to be in the table.
     LocationPoint? saved;
     if (result.isUsableObservation) {
+      if (_lastLegFix == null || point.timestamp.isAfter(_lastLegFix!)) {
+        _lastLegFix = point.timestamp;
+      }
       final stored = await savePoint(
         result.observation.copyWith(isFiltered: result.accepted ? 0 : 1),
       );
@@ -262,7 +473,7 @@ class TripService {
       savedPoint: saved,
       stopChanged: stopChanged,
     );
-  }
+  });
 
   /// Persists whatever the detector decided. Returns true when something
   /// user-visible changed.
@@ -342,6 +553,20 @@ class TripService {
     String? tripName,
     NavigationMetadata? navigation,
     RouteView savedRoute = RouteView.both,
+  }) => _serialize(
+    () => _finishTrip(
+      endPoint: endPoint,
+      tripName: tripName,
+      navigation: navigation,
+      savedRoute: savedRoute,
+    ),
+  );
+
+  Future<void> _finishTrip({
+    required LocationPoint endPoint,
+    String? tripName,
+    NavigationMetadata? navigation,
+    required RouteView savedRoute,
   }) async {
     //----------------------------------------------------------
     // Flush any remaining buffered points
@@ -378,11 +603,25 @@ class TripService {
     //----------------------------------------------------------
 
     final route = await _locationRepository.getTripRoute(_currentTripId!);
+    final legs = await _trips.getLegs(_currentTripId!);
+    var endAt = endPoint.timestamp;
+    if (legs.isNotEmpty) {
+      final lastStart = legs.last.start;
+      if (!endAt.isAfter(lastStart)) {
+        endAt = lastStart.add(const Duration(milliseconds: 1));
+      }
+      if (route.isNotEmpty && route.last.timestamp.isAfter(endAt)) {
+        endAt = route.last.timestamp;
+      }
+    }
 
     // Route points only. The table now also holds the fixes the filter threw
     // out, which are largely the noise and drift it exists to exclude, and
     // measuring across them would inflate every trip's distance.
-    final statistics = TripStatisticsService().calculate(route.onRoute);
+    final statistics = TripStatisticsService().calculate(
+      route.onRoute,
+      excludeGaps: legs.isNotEmpty,
+    );
 
     //----------------------------------------------------------
     // Update trip with end point, name, and calculated statistics
@@ -390,7 +629,7 @@ class TripService {
 
     // Close whatever stop was still open. The trip ends at endPoint, so that
     // is where the stop ends too.
-    await _applyStopEvent(_stopDetector?.finish(endPoint.timestamp));
+    await _applyStopEvent(_stopDetector?.finish(endAt));
 
     // Stopping while still paused: the trip's end point is the last fix from
     // before the pause began, so the open pause falls entirely outside
@@ -404,15 +643,13 @@ class TripService {
     // filter stops accepting points as soon as the car is stationary, which is
     // not the user stopping the recording.
     final durations = RecordedDurations.from(
-      total: startTime == null
-          ? Duration.zero
-          : endPoint.timestamp.difference(startTime),
+      total: startTime == null ? Duration.zero : endAt.difference(startTime),
       paused: _pauses.total,
       movingSeconds: statistics.movingDuration,
     );
 
     final finishedTrip = trip.copyWith(
-      endTime: endPoint.timestamp,
+      endTime: endAt,
       endLatitude: endPoint.latitude,
       endLongitude: endPoint.longitude,
       name: (tripName != null && tripName.isNotEmpty) ? tripName : trip.name,
@@ -467,6 +704,8 @@ class TripService {
     _pendingPoints.clear();
 
     _currentTripId = null;
+    _activeLeg = null;
+    _lastLegFix = null;
     _pauses.reset();
     _filter = null;
     _stopDetector = null;
@@ -516,7 +755,7 @@ class TripService {
   /// hours old, and judging the first new fix against it would either reject a
   /// legitimate position or accept a jump; the gap is handled where it belongs,
   /// in how the route is drawn.
-  Future<void> resumeInterruptedTrip(Trip trip) async {
+  Future<void> resumeInterruptedTrip(Trip trip) => _serialize(() async {
     if (isRecording) {
       throw StateError('A trip is already being recorded.');
     }
@@ -526,13 +765,16 @@ class TripService {
       throw ArgumentError('Cannot resume a trip that was never saved.');
     }
 
-    _currentTripId = id;
-    _isRecoveredTrip = true;
-
     // A stop that was still open when the app died cannot be continued: the
     // detector holding it is gone, and nothing observed the interval since.
     // Closing it at its last known moment is the honest reading.
     await _closeOpenStops(id);
+    final legs = await _trips.getLegs(id);
+    final route = await _locationRepository.getTripRoute(id);
+    _activeLeg = legs.lastOrNull;
+    _lastLegFix = route.lastOrNull?.timestamp;
+    _currentTripId = id;
+    _isRecoveredTrip = true;
 
     _pauses.reset();
 
@@ -542,7 +784,7 @@ class TripService {
 
     _pendingPoints.clear();
     _startFlushTimer();
-  }
+  });
 
   /// Closes an interrupted trip using only what was actually recorded.
   ///
@@ -552,7 +794,7 @@ class TripService {
   Future<bool> finishInterruptedTrip(
     Trip trip, {
     RouteView savedRoute = RouteView.both,
-  }) async {
+  }) => _serialize(() async {
     if (isRecording) {
       throw StateError('A trip is already being recorded.');
     }
@@ -577,24 +819,24 @@ class TripService {
     _pendingPoints.clear();
 
     try {
-      await finishTrip(endPoint: route.last, savedRoute: savedRoute);
+      await _finishTrip(endPoint: route.last, savedRoute: savedRoute);
     } catch (_) {
       _currentTripId = null;
       rethrow;
     }
     return true;
-  }
+  });
 
   /// Deletes an interrupted trip and everything recorded under it.
   ///
   /// Stops go with it through the foreign key; the route is removed
   /// explicitly. Other trips are untouched.
-  Future<void> discardInterruptedTrip(int tripId) async {
+  Future<void> discardInterruptedTrip(int tripId) => _serialize(() async {
     if (tripId == _currentTripId) {
       throw StateError('Cannot discard the trip that is recording.');
     }
     await deleteTrip(tripId);
-  }
+  });
 
   /// Abandons the recording in progress and deletes everything it collected.
   ///
@@ -605,7 +847,7 @@ class TripService {
   /// that are about to disappear.
   ///
   /// Idempotent: discarding when nothing is recording does nothing.
-  Future<void> discardCurrentTrip() async {
+  Future<void> discardCurrentTrip() => _serialize(() async {
     final tripId = _currentTripId;
     if (tripId == null) return;
 
@@ -616,6 +858,8 @@ class TripService {
     _flushTimer = null;
 
     _currentTripId = null;
+    _activeLeg = null;
+    _lastLegFix = null;
     _filter = null;
     _stopDetector = null;
     // Dropped rather than closed: the rows go with the trip through the
@@ -627,7 +871,7 @@ class TripService {
     _pauses.reset();
 
     await deleteTrip(tripId);
-  }
+  });
 
   /// Drops every trace of the recording from memory, leaving the rows alone.
   ///
@@ -652,6 +896,8 @@ class TripService {
     _pendingPoints.clear();
 
     _currentTripId = null;
+    _activeLeg = null;
+    _lastLegFix = null;
     _filter = null;
     _stopDetector = null;
     _openStopId = null;
@@ -686,6 +932,33 @@ class TripService {
   /// Clears completed history while preserving recoverable and active trips.
   Future<int> clearAllTrips() =>
       _tripRepository.deleteCompletedTrips(protectedTripId: _currentTripId);
+
+  Future<String> exportTripJson(
+    Trip trip,
+    List<LocationPoint> points, {
+    Map<int?, Vehicle>? vehicles,
+  }) async {
+    final id = trip.id!;
+    final cars =
+        vehicles ??
+        {
+          for (final vehicle in await VehicleDao().getAll())
+            vehicle.id: vehicle,
+        };
+    final legs = await _trips.getLegs(id);
+    return JsonExporter().export(
+      tripName: trip.name.isEmpty ? 'Trip $id' : trip.name,
+      points: points,
+      trip: trip,
+      vehicle: cars[trip.vehicleId],
+      stops: await _stopRepository.forTrip(id),
+      legs: legs,
+      legVehicles: legs
+          .map((leg) => cars[leg.vehicleId])
+          .whereType<Vehicle>()
+          .toSet(),
+    );
+  }
 
   /// Exports completed trips as JSON backups, GPX tracks and a CSV summary.
   /// Returns the directory path where files were saved.
@@ -726,12 +999,10 @@ class TripService {
         final gpxFile = File('${tripDir.path}/${TripExportFiles.gpx}');
         await gpxFile.writeAsString(gpxContent);
       }
-      final jsonContent = await JsonExporter().export(
-        tripName: name,
-        points: points,
-        trip: trip,
-        vehicle: vehicles[trip.vehicleId],
-        stops: await _stopRepository.forTrip(trip.id!),
+      final jsonContent = await exportTripJson(
+        trip,
+        points,
+        vehicles: vehicles,
       );
       final jsonFile = File('${tripDir.path}/${TripExportFiles.backup}');
       await jsonFile.writeAsString(jsonContent);

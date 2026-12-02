@@ -45,11 +45,6 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
   List<Collection> _collections = const [];
 
-  ///
-  /// Fetched in one query alongside the trips rather than per card: the list
-  /// can be hundreds of rows long, and a query per row is how it stops
-  /// scrolling smoothly.
-
   final FocusNode _searchFocusNode = FocusNode();
   final TextEditingController _searchController = TextEditingController();
 
@@ -64,15 +59,20 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
       _sortOption != TripSortOption.dateDesc;
 
   Future<void> _loadData() async {
-    final trips = await TripService.instance.getTrips();
+    final recorder = TripService.instance;
     final repo = VehicleRepository(VehicleDao());
-    final vehicles = await repo.getAllVehicles();
-    final collections = await TripManagementService.instance.getCollections();
+    final (trips, legVehicles, vehicles, collections) = await (
+      recorder.getTrips(),
+      recorder.getLegVehicles(),
+      repo.getAllVehicles(),
+      TripManagementService.instance.getCollections(),
+    ).wait;
 
     if (!mounted) return;
 
     setState(() {
       _allTrips = trips;
+      _legVehicles = legVehicles;
       _vehicles = vehicles;
       _vehicleNames = {
         for (final vehicle in vehicles)
@@ -87,6 +87,10 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   /// Vehicle names by id, so a search can match them without a join or a
   /// per-card lookup. Rebuilt only when the vehicle list is reloaded.
   Map<int, String> _vehicleNames = const {};
+  Map<int, Set<int>> _legVehicles = const {};
+
+  Set<int> _vehicleIds(Trip trip) =>
+      _legVehicles[trip.id] ?? {if (trip.vehicleId case final int id) id};
 
   /// The filtered, sorted trips flattened into rows, with month headings
   /// inserted. Recomputed when the result set changes, never during build.
@@ -102,8 +106,9 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   bool _matchesSearch(Trip trip, String query) {
     if (trip.name.toLowerCase().contains(query)) return true;
 
-    final vehicle = _vehicleNames[trip.vehicleId];
-    return vehicle != null && vehicle.contains(query);
+    return _vehicleIds(
+      trip,
+    ).any((id) => _vehicleNames[id]?.contains(query) ?? false);
   }
 
   void _applyFilters() {
@@ -137,7 +142,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
     if (_selectedVehicleId != null) {
       filtered = filtered
-          .where((t) => t.vehicleId == _selectedVehicleId)
+          .where((t) => _vehicleIds(t).contains(_selectedVehicleId))
           .toList();
     }
 

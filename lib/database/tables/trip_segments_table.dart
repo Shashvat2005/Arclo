@@ -17,7 +17,7 @@ class TripSegmentsTable {
   /// and ordinal are deliberately not columns, for the same reason the Stops
   /// table has no duration: both are derivable, and a stored copy is one
   /// write away from disagreeing with what it came from.
-  static const String createTable =
+  static const String createTableV13 =
       '''
     CREATE TABLE ${DatabaseConstants.tripSegmentsTable} (
 
@@ -35,4 +35,11 @@ class TripSegmentsTable {
       ON DELETE CASCADE
     );
   ''';
+
+  static String get createTable => createTableV13.replaceFirst(
+    'FOREIGN KEY',
+    '${DatabaseConstants.tripSegmentVehicleId} INTEGER '
+        'REFERENCES ${DatabaseConstants.vehiclesTable}(${DatabaseConstants.vehicleId}) '
+        'ON DELETE RESTRICT, FOREIGN KEY',
+  );
 }

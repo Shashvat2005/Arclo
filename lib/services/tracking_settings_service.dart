@@ -2,6 +2,7 @@ import 'package:car_tracker/core/location/accuracy_mode.dart';
 import 'package:car_tracker/core/location/location_filter.dart';
 import 'package:car_tracker/database/database_constants.dart';
 import 'package:car_tracker/database/database_helper.dart';
+import 'package:car_tracker/models/trip_leg.dart';
 import 'package:car_tracker/services/trip/stop_detector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -90,6 +91,28 @@ enum TrackingPreset {
 
   double _valueFor(TrackingParameter parameter) =>
       _overrides[parameter] ?? parameter.defaultValue;
+}
+
+class TrackingProfile {
+  const TrackingProfile({
+    required this.accuracy,
+    required this.activity,
+    required this.filter,
+    required this.stopThreshold,
+    required this.stationarySpeed,
+    required this.movingSpeed,
+    required this.stopDrift,
+    required this.courseSpeed,
+  });
+
+  final LocationAccuracyMode accuracy;
+  final ActivityType activity;
+  final FilterSettings filter;
+  final Duration stopThreshold;
+  final double stationarySpeed;
+  final double movingSpeed;
+  final double stopDrift;
+  final double courseSpeed;
 }
 
 /// The tracking preferences that change how a trip is recorded.
@@ -188,6 +211,52 @@ class TrackingSettingsService extends ChangeNotifier {
     maxSpeed: cachedTuning(TrackingParameter.maxSpeed),
     impliedSpeedSlack: cachedTuning(TrackingParameter.jumpTolerance),
   );
+
+  /// Leg profiles affect only the recording. They never rewrite Settings.
+  TrackingProfile profileFor(TravelMode? mode) {
+    final preset = switch (mode) {
+      TravelMode.walk => TrackingPreset.walk,
+      TravelMode.car when cachedPreset == TrackingPreset.walk =>
+        TrackingPreset.car,
+      _ => null,
+    };
+    if (mode == TravelMode.train) {
+      return TrackingProfile(
+        accuracy: LocationAccuracyMode.balanced,
+        activity: ActivityType.otherNavigation,
+        filter: const FilterSettings(
+          maxAccuracy: 45,
+          minMovementDistance: 12,
+          maxSpeed: 110,
+          impliedSpeedSlack: 10,
+        ),
+        stopThreshold: const Duration(minutes: 2),
+        stationarySpeed: 0.6,
+        movingSpeed: 2,
+        stopDrift: 25,
+        courseSpeed: 2,
+      );
+    }
+    double tuning(TrackingParameter parameter) =>
+        preset?._valueFor(parameter) ?? cachedTuning(parameter);
+    return TrackingProfile(
+      accuracy: preset?._accuracy ?? cachedAccuracyMode,
+      activity: preset?._activity ?? cachedActivityType,
+      filter: preset == null
+          ? cachedFilterSettings
+          : FilterSettings(
+              maxAccuracy: tuning(TrackingParameter.maxAccuracy),
+              minMovementDistance: tuning(TrackingParameter.minMovement),
+              maxSpeed: tuning(TrackingParameter.maxSpeed),
+              impliedSpeedSlack: tuning(TrackingParameter.jumpTolerance),
+            ),
+      stopThreshold: preset?._stopThreshold ?? cachedStopThreshold,
+      stationarySpeed: tuning(TrackingParameter.stationarySpeed),
+      movingSpeed: tuning(TrackingParameter.movingSpeed),
+      stopDrift: tuning(TrackingParameter.stopDrift),
+      courseSpeed: tuning(TrackingParameter.courseSpeed),
+    );
+  }
 
   Future<FilterSettings> loadFilterSettings() async {
     final revision = _editRevision;

@@ -1,4 +1,5 @@
 import 'package:car_tracker/core/map/map_provider.dart';
+import 'package:car_tracker/design/map_contrast.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/motion.dart';
 import 'package:car_tracker/design/tokens/radii.dart';
@@ -6,6 +7,7 @@ import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/screens/settings/offline/offline_maps_screen.dart';
+import 'package:car_tracker/screens/saved_places/saved_places_screen.dart';
 import 'package:car_tracker/screens/settings/search/settings_search_entry.dart';
 import 'package:car_tracker/screens/settings/widgets/maptiler_key_dialog.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
@@ -193,6 +195,13 @@ class _MapsSectionState extends State<MapsSection> {
       builder: (context, _) {
         final config = _settings.config;
         final kind = _settings.kind;
+        final colors = AppColors.of(context);
+        final markerColor =
+            _settings.vehicleMarkerColor ??
+            (config.surface == null
+                    ? MapControlPalette.forTheme(Theme.of(context).brightness)
+                    : MapControlPalette.forSurface(config.surface!))
+                .vehicleMarkerColor;
         final markerMode = _settings.vehicleMarkerColor == null
             ? 'Automatic'
             : 'Custom';
@@ -203,6 +212,7 @@ class _MapsSectionState extends State<MapsSection> {
             SettingsTile(
               key: widget.searchAnchors[SettingsSearchEntry.mapSource],
               icon: Icons.cloud_sync_outlined,
+              iconColor: colors.success,
               title: 'Map Source',
               subtitle: _sourceSubtitle(),
               trailing: _Value(text: _settings.sourceMode.label),
@@ -227,6 +237,7 @@ class _MapsSectionState extends State<MapsSection> {
               SettingsTile(
                 key: widget.searchAnchors[SettingsSearchEntry.mapStyle],
                 icon: Icons.palette_outlined,
+                iconColor: markerColor,
                 title: 'Map Style',
                 subtitle: _settings.style.description,
                 trailing: _Value(text: _settings.style.label),
@@ -236,6 +247,7 @@ class _MapsSectionState extends State<MapsSection> {
             SettingsTile(
               key: widget.searchAnchors[SettingsSearchEntry.markerColor],
               icon: Icons.navigation_outlined,
+              iconColor: markerColor,
               title: 'Vehicle Marker Color',
               subtitle: 'Choose the color of your position on the map',
               semanticValue: markerMode,
@@ -247,6 +259,10 @@ class _MapsSectionState extends State<MapsSection> {
               SettingsTile(
                 key: widget.searchAnchors[SettingsSearchEntry.mapTilerKey],
                 icon: Icons.key_outlined,
+                iconColor:
+                    _settings.hasStoredMapTilerKey || _settings.hasBuildTimeKey
+                    ? colors.success
+                    : colors.warning,
                 title: 'MapTiler API Key',
                 subtitle: _keySubtitle(),
                 trailing: _Value(
@@ -269,8 +285,19 @@ class _MapsSectionState extends State<MapsSection> {
                 onTap: _editCustomProvider,
               ),
             SettingsTile(
+              key: widget.searchAnchors[SettingsSearchEntry.savedPlaces],
+              icon: Icons.star_outline_rounded,
+              iconColor: colors.warning,
+              title: 'Saved Places',
+              subtitle: 'Manage collections and map pin visibility',
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(builder: (_) => const SavedPlacesScreen()),
+              ),
+            ),
+            SettingsTile(
               key: widget.searchAnchors[SettingsSearchEntry.offlineMaps],
               icon: Icons.download_for_offline_outlined,
+              iconColor: colors.success,
               title: 'Offline Maps',
               subtitle: _offlineSubtitle(),
               trailing: _Value(

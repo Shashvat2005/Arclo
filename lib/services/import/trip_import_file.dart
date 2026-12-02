@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:car_tracker/models/location_point.dart';
 import 'package:car_tracker/models/recorded_stop.dart';
 import 'package:car_tracker/models/trip.dart';
+import 'package:car_tracker/models/trip_leg.dart';
 import 'package:car_tracker/models/vehicle.dart';
 import 'package:car_tracker/services/export/trip_csv_columns.dart';
 import 'package:car_tracker/services/trip/trip_statistics_service.dart';
@@ -14,7 +15,13 @@ import 'package:xml/xml.dart';
 typedef TripImportEntry = ({
   Trip trip,
   List<LocationPoint> points,
-  ({Vehicle? vehicle, List<RecordedStop> stops})? backup,
+  ({
+    Vehicle? vehicle,
+    List<RecordedStop> stops,
+    List<TripLeg> legs,
+    Map<int, Vehicle> legVehicles,
+  })?
+  backup,
 });
 
 List<TripImportEntry> parseTripImportFile(String name, String contents) {
@@ -68,11 +75,41 @@ TripImportEntry _parseJson(String contents, String fallback) {
       }
       final vehicle = data['vehicle'] as Map<String, dynamic>?;
       final stops = data['stops'] as List? ?? const [];
+      final legs = [
+        for (final leg in data['legs'] as List? ?? const [])
+          TripLeg.fromMap(leg as Map<String, dynamic>),
+      ];
+      final cars = [
+        for (final car in data['legVehicles'] as List? ?? const [])
+          Vehicle.fromMap(car as Map<String, dynamic>),
+      ];
+      final legVehicles = {
+        for (final car in cars)
+          if (car.id != null) car.id!: car,
+      };
+      var expectedStart = trip.startTime ?? trip.createdAt;
+      for (final leg in legs) {
+        final end = leg.end;
+        if (!leg.start.isAtSameMomentAs(expectedStart) ||
+            end == null ||
+            !end.isAfter(leg.start) ||
+            (leg.mode == TravelMode.car
+                ? !legVehicles.containsKey(leg.vehicleId)
+                : leg.vehicleId != null)) {
+          throw const FormatException('Invalid trip legs.');
+        }
+        expectedStart = end;
+      }
+      if (legs.isNotEmpty && !expectedStart.isAtSameMomentAs(trip.endTime!)) {
+        throw const FormatException('Trip legs must cover the whole trip.');
+      }
       return (
         trip: trip,
         points: points,
         backup: (
           vehicle: vehicle == null ? null : Vehicle.fromMap(vehicle),
+          legs: legs,
+          legVehicles: legVehicles,
           stops: [
             for (final stop in stops)
               RecordedStop.fromMap(stop as Map<String, dynamic>),

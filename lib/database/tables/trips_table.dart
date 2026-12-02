@@ -11,7 +11,7 @@ class TripsTable {
 
       ${DatabaseConstants.tripName} TEXT NOT NULL,
 
-      ${DatabaseConstants.tripVehicleId} INTEGER NOT NULL,
+      ${DatabaseConstants.tripVehicleId} INTEGER,
 
       ${DatabaseConstants.tripStartTime} INTEGER,
       ${DatabaseConstants.tripEndTime} INTEGER,

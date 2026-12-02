@@ -189,6 +189,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       SettingsTile(
                         key: _anchors[SettingsSearchEntry.privacy],
                         icon: Icons.privacy_tip_outlined,
+                        iconColor: colors.success,
                         title: 'Privacy',
                         subtitle: 'Where your data goes',
                         onTap: () => _showPrivacyDialog(context),
@@ -246,6 +247,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       SettingsTile(
                         key: _anchors[SettingsSearchEntry.restoreBackup],
                         icon: Icons.settings_backup_restore_rounded,
+                        iconColor: colors.warning,
                         title: 'Restore Library Backup',
                         subtitle:
                             'Replace the trip and vehicle library from a backup file',
@@ -272,11 +274,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   /// What leaves the device, and when.
-  ///
-  /// Every claim here is checkable in the source: trips and vehicles live in
-  /// one local SQLite database, location never leaves the device, and the
-  /// only outbound requests are map tiles from whichever provider the user
-  /// chose. Written as a statement of behaviour, not as legal terms.
   void _showPrivacyDialog(BuildContext context) {
     final colors = AppColors.of(context);
 
@@ -296,15 +293,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final line in const [
-                'Your trips, routes, stops and vehicles are stored in a '
-                    'database on this device. Nothing is uploaded, and there '
-                    'is no account to sign in to.',
-                'Location is read only while you are recording a drive, or '
-                    'while the map is following you, and is written straight '
-                    'to that local database.',
-                'The only thing this app sends over the network is a request '
-                    'for map tiles, to whichever provider you chose in '
-                    'Settings › Maps. An offline map sends nothing at all.',
+                'Your trips, routes, stops, vehicles and saved places are '
+                    'stored on this device. No account is required.',
+                'The app reads your location during recording and when '
+                    'showing your current position on the map.',
+                'Online maps request tiles from the provider selected in '
+                    'Settings › Maps. Place name and address searches send '
+                    'your query and the map center to MapTiler when configured. '
+                    'Coordinate searches and dropping a pin work locally.',
                 'Exporting a trip hands the file to whatever you share it '
                     'with. Where it goes after that is up to you.',
               ]) ...[
@@ -668,6 +664,7 @@ class _ImportDataTileState extends State<_ImportDataTile> {
       SettingsTile(
         key: widget.importDataKey,
         icon: Icons.upload_file_outlined,
+        iconColor: AppColors.of(context).success,
         title: 'Import Data',
         subtitle: _busy
             ? 'Importing trips…'
@@ -677,6 +674,7 @@ class _ImportDataTileState extends State<_ImportDataTile> {
       SettingsTile(
         key: widget.importFolderKey,
         icon: Icons.folder_open_rounded,
+        iconColor: AppColors.of(context).success,
         title: 'Import Export Folder',
         subtitle: 'Restore trips from a folder created by Export Data',
         onTap: _busy ? null : () => _import(_importFolder),

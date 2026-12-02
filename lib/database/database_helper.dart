@@ -12,6 +12,7 @@ import 'tables/fuel_tables.dart';
 import 'tables/offline_maps_table.dart';
 import 'tables/stops_table.dart';
 import 'tables/trip_segments_table.dart';
+import 'tables/saved_places_tables.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
@@ -68,9 +69,10 @@ class DatabaseHelper {
     await db.execute(StopsTable.createTable);
     await db.execute(TripSegmentsTable.createTable);
     await db.execute(OfflineMapsTable.createTable);
+    await SavedPlacesTables.create(db);
 
     // Create indexes
-    await _createIndexes(db);
+    await DatabaseMigrations.createTripIndexes(db);
 
     // Shared with the v4 migration so both paths produce the same schema.
     await DatabaseMigrations.createCollectionIndexes(db);
@@ -83,30 +85,6 @@ class DatabaseHelper {
   /// Called whenever the database version increases.
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     await DatabaseMigrations.run(db, oldVersion, newVersion);
-  }
-
-  /// Creates indexes for faster queries.
-  Future<void> _createIndexes(Database db) async {
-    await db.execute('''
-      CREATE INDEX idx_trip_vehicle
-      ON ${DatabaseConstants.tripsTable}
-      (${DatabaseConstants.tripVehicleId});
-    ''');
-
-    await db.execute('''
-      CREATE INDEX idx_location_trip
-      ON ${DatabaseConstants.locationPointsTable}
-      (${DatabaseConstants.pointTripId});
-    ''');
-
-    await db.execute('''
-      CREATE INDEX idx_location_trip_timestamp
-      ON ${DatabaseConstants.locationPointsTable}
-      (
-        ${DatabaseConstants.pointTripId},
-        ${DatabaseConstants.pointTimestamp}
-      );
-    ''');
   }
 
   /// Deletes the entire database.

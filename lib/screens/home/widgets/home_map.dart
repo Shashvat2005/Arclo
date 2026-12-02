@@ -1,5 +1,6 @@
 import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/screens/home/navigation/navigation_route_layer.dart';
+import 'package:car_tracker/screens/saved_places/saved_place_layer.dart';
 import 'package:car_tracker/screens/shared/app_tile_layer.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/core/location/route_view.dart';
@@ -31,6 +32,7 @@ class HomeMap extends StatelessWidget {
     this.navigationLayer,
     this.chosenPoint,
     this.onMapTap,
+    this.onMapLongPress,
   });
 
   final MapController mapController;
@@ -80,6 +82,7 @@ class HomeMap extends StatelessWidget {
 
   /// Set only while choosing a destination on the map.
   final void Function(LatLng)? onMapTap;
+  final void Function(LatLng)? onMapLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +93,9 @@ class HomeMap extends StatelessWidget {
 
     return Stack(
       children: [
-        Positioned.fill(child: _buildMap(center, markerPoint, safeAccuracy)),
+        Positioned.fill(
+          child: _buildMap(context, center, markerPoint, safeAccuracy),
+        ),
         // Sits above the map, never inside it: a provider that cannot draw is
         // a map problem, and the recording underneath carries on regardless.
         const Positioned.fill(child: IgnorePointer(child: MapProviderNotice())),
@@ -108,8 +113,14 @@ class HomeMap extends StatelessWidget {
     );
   }
 
-  Widget _buildMap(LatLng center, LatLng? markerPoint, double safeAccuracy) {
+  Widget _buildMap(
+    BuildContext context,
+    LatLng center,
+    LatLng? markerPoint,
+    double safeAccuracy,
+  ) {
     final bearingUpdates = markerBearingUpdates;
+    final markerColor = MapContrastScope.vehicleMarkerColorOf(context);
     return FlutterMap(
       mapController: mapController,
       options: MapOptions(
@@ -129,6 +140,9 @@ class HomeMap extends StatelessWidget {
         },
         onMapReady: onMapReady,
         onTap: onMapTap == null ? null : (_, point) => onMapTap!(point),
+        onLongPress: onMapLongPress == null
+            ? null
+            : (_, point) => onMapLongPress!(point),
       ),
       children: [
         const AppTileLayer(),
@@ -158,12 +172,13 @@ class HomeMap extends StatelessWidget {
               CircleMarker(
                 point: markerPoint,
                 radius: safeAccuracy,
-                color: const Color(0xFF2563EB).withValues(alpha: 0.15),
-                borderColor: const Color(0xFF2563EB).withValues(alpha: 0.5),
+                color: markerColor.withValues(alpha: 0.15),
+                borderColor: markerColor.withValues(alpha: 0.5),
                 borderStrokeWidth: 2,
               ),
             ],
           ),
+        const SavedPlaceLayer(),
         if (markerPoint != null)
           MarkerLayer(
             markers: [

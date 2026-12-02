@@ -11,7 +11,7 @@ class Trip {
   final String name;
 
   /// Vehicle used for this trip
-  final int vehicleId;
+  final int? vehicleId;
 
   // ---------------------------------------------------------------------------
   // Trip Timing
@@ -331,11 +331,12 @@ class Trip {
 
     /// Clears the note, since a null [notes] means "leave unchanged".
     bool clearNotes = false,
+    bool clearVehicle = false,
   }) {
     return Trip(
       id: id ?? this.id,
       name: name ?? this.name,
-      vehicleId: vehicleId ?? this.vehicleId,
+      vehicleId: clearVehicle ? null : (vehicleId ?? this.vehicleId),
       startTime: startTime ?? this.startTime,
       endTime: endTime ?? this.endTime,
       createdAt: createdAt ?? this.createdAt,
