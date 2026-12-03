@@ -174,7 +174,8 @@ class ExportService {
 
   /// Removes invalid filename characters.
   String _sanitizeFileName(String input) {
-    return input.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+    final name = input.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_').trim();
+    return name.isEmpty || name == '.' || name == '..' ? 'Trip' : name;
   }
 }
 

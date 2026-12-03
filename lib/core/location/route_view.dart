@@ -48,6 +48,13 @@ enum RouteView {
   static RouteView fromName(String? name) =>
       values.firstWhere((view) => view.name == name, orElse: () => defaultView);
 
+  /// Older routes predate an explicit save choice. Rejected fixes indicate
+  /// that those trips retained the original track.
+  static RouteView forSavedRoute(
+    RouteView? saved, {
+    required bool hasRejectedPoints,
+  }) => saved ?? (hasRejectedPoints ? both : filtered);
+
   String semanticLabel({required bool isSelected}) =>
       '$label route${isSelected ? ', selected' : ''}';
 }

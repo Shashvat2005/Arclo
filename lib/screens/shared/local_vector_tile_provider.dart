@@ -1,7 +1,26 @@
 import 'dart:typed_data';
 
 import 'package:car_tracker/core/offline/offline_tile_source.dart';
+import 'package:flutter/widgets.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
+import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
+
+Widget buildLocalVectorLayer({
+  Key? key,
+  required vtr.Theme theme,
+  required OfflineTileSource source,
+}) {
+  final provider = LocalVectorTileProvider(source);
+  return VectorTileLayer(
+    key: key,
+    theme: theme,
+    tileProviders: TileProviders({
+      for (final name in theme.tileSources) name: provider,
+    }),
+    fileCacheMaximumSizeInBytes: 0,
+    concurrency: 4,
+  );
+}
 
 /// Feeds `vector_map_tiles` from an archive on this device.
 ///

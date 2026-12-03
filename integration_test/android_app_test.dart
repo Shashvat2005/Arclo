@@ -36,6 +36,7 @@ import 'package:car_tracker/services/vehicle/fuel_service.dart';
 import 'package:car_tracker/services/vehicle/vehicle_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:integration_test/integration_test.dart';
@@ -121,6 +122,18 @@ void main() {
       final platform = GeolocatorPlatform.instance;
       final gps = FakeGeolocator();
       GeolocatorPlatform.instance = gps;
+      const notifications = MethodChannel('arclo/recording_permissions');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var notificationRequests = 0;
+      messenger.setMockMethodCallHandler(notifications, (call) async {
+        expect(call.method, 'requestNotifications');
+        notificationRequests++;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(notifications, null),
+      );
 
       final previousPath = await getDatabasesPath();
       final sandbox = await (await getTemporaryDirectory()).createTemp(
@@ -316,6 +329,7 @@ void main() {
       await tap(tester, find.text('Start Drive'));
       await tap(tester, find.text('Start'));
       await waitFor(tester, find.text('Stop & Save'));
+      expect(notificationRequests, 1);
       expect(gps.isStreaming, isTrue);
       final activeTrip = TripService.instance.currentTripId;
       gps.emitError(const LocationServiceDisabledException());
@@ -462,7 +476,7 @@ void main() {
       }
       await recorder.finishTrip(
         endPoint: points.last,
-        savedRoute: RouteView.filtered,
+        savedRoute: RouteView.original,
       );
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -481,11 +495,18 @@ void main() {
       await tester.ensureVisible(apply);
       await tap(tester, apply);
       expect((await recorder.getRoute(editable)), hasLength(3));
-      await tap(tester, filter);
-      final restore = find.text('Restore Retained Points');
-      await tester.ensureVisible(restore);
-      await tap(tester, restore);
-      expect((await recorder.getTrip(editable))!.pointCount, 3);
+      expect((await recorder.getTrip(editable))!.savedRoute, RouteView.both);
+      final comparison = find.byType(RouteViewSelector);
+      await reveal(tester, comparison, TripDetailsScreen);
+      expect(tester.widget<RouteViewSelector>(comparison).view, RouteView.both);
+      await tap(
+        tester,
+        find.descendant(of: comparison, matching: find.text('Original')),
+      );
+      expect(
+        tester.widget<RouteViewSelector>(comparison).view,
+        RouteView.original,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

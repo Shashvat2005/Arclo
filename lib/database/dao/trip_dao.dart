@@ -113,20 +113,21 @@ class TripDao extends Dao implements BaseDao<Trip> {
   Future<void> updateFilteredRoute(
     int tripId,
     Map<String, Object?> totals,
-    Map<int, bool> accepted,
-  ) async {
+    Map<int, bool> accepted, {
+    required RouteView? previousView,
+  }) async {
     final database = await db;
     await database.transaction((txn) async {
       final updated = await txn.update(
         DatabaseConstants.tripsTable,
         totals,
         where:
-            '${DatabaseConstants.tripId} = ? AND ${DatabaseConstants.tripSavedRoute} = ? '
+            '${DatabaseConstants.tripId} = ? AND ${DatabaseConstants.tripSavedRoute} IS ? '
             'AND ${DatabaseConstants.tripEndTime} IS NOT NULL',
-        whereArgs: [tripId, RouteView.filtered.name],
+        whereArgs: [tripId, previousView?.name],
       );
       if (updated != 1) {
-        throw StateError('The saved filtered trip is unavailable.');
+        throw StateError('The saved trip changed. Reopen it and try again.');
       }
       final batch = txn.batch();
       for (final entry in accepted.entries) {

@@ -212,8 +212,7 @@ class PmTilesSource implements OfflineTileSource {
       // the reader. This catches the archives that declare `none` and store
       // gzip regardless, and keeps both formats behaving the same way.
       return inflateTilePayload(Uint8List.fromList(bytes));
-    } catch (_) {
-      // A hole in the archive, not a failure of the app.
+    } on TileNotFoundException {
       return null;
     }
   }

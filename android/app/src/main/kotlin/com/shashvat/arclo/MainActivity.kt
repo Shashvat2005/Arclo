@@ -1,8 +1,11 @@
-package com.example.car_tracker
+package com.shashvat.arclo
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -12,10 +15,17 @@ import java.util.UUID
 
 class MainActivity : FlutterActivity() {
     private val folderRequestCode = 27461
+    private val notificationRequestCode = 27462
     private var folderResult: MethodChannel.Result? = null
+    private var notificationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "arclo/recording_permissions")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "requestNotifications") requestRecordingNotifications(result)
+                else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "arclo/trip_folder")
             .setMethodCallHandler { call, result ->
                 if (call.method != "pickExportFolder") {
@@ -26,6 +36,38 @@ class MainActivity : FlutterActivity() {
                     openFolderPicker(result)
                 }
             }
+    }
+
+    private fun requestRecordingNotifications(result: MethodChannel.Result) {
+        val preferences = getPreferences(MODE_PRIVATE)
+        val requested = "recording_notification_requested"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED ||
+            preferences.getBoolean(requested, false) || notificationResult != null
+        ) {
+            result.success(null)
+            return
+        }
+        notificationResult = result
+        try {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationRequestCode)
+            preferences.edit().putBoolean(requested, true).apply()
+        } catch (_: IllegalStateException) {
+            notificationResult = null
+            result.success(null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != notificationRequestCode) return
+        val result = notificationResult
+        notificationResult = null
+        result?.success(null)
     }
 
     @Suppress("DEPRECATION")

@@ -1,8 +1,24 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 class PermissionService {
+  /// Android lets recording continue if notifications are declined.
+  Future<void> requestRecordingNotifications() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await const MethodChannel(
+        'arclo/recording_permissions',
+      ).invokeMethod<void>('requestNotifications');
+    } on PlatformException {
+      // Notification permission is optional for location recording.
+    } on MissingPluginException {
+      // Host tests and platforms without the Android activity.
+    }
+  }
+
   /// The permission request currently in flight, shared by every caller.
   ///
   /// Android allows exactly one permission dialog at a time, and the geolocator

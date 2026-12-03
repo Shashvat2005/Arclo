@@ -4,19 +4,27 @@ import 'package:car_tracker/services/tracking_settings_service.dart';
 import 'package:car_tracker/services/trip/trip_service.dart';
 import 'package:flutter/material.dart';
 
-Future<bool?> showPostFilterSheet(BuildContext context, int tripId) =>
-    showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => _PostFilterSheet(tripId: tripId),
-    );
+Future<bool?> showPostFilterSheet(
+  BuildContext context,
+  int tripId, {
+  required bool originalAvailable,
+}) => showModalBottomSheet<bool>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  showDragHandle: true,
+  builder: (_) =>
+      _PostFilterSheet(tripId: tripId, originalAvailable: originalAvailable),
+);
 
 class _PostFilterSheet extends StatefulWidget {
-  const _PostFilterSheet({required this.tripId});
+  const _PostFilterSheet({
+    required this.tripId,
+    required this.originalAvailable,
+  });
 
   final int tripId;
+  final bool originalAvailable;
 
   @override
   State<_PostFilterSheet> createState() => _PostFilterSheetState();
@@ -80,8 +88,10 @@ class _PostFilterSheetState extends State<_PostFilterSheet> {
               'Filter Saved Route',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            const Text(
-              'Try new settings on this trip’s retained points. You can restore those points later.',
+            Text(
+              widget.originalAvailable
+                  ? 'Apply custom GPS settings to the original route. Both views will be available for comparison.'
+                  : 'Try new settings on this trip’s retained points. You can restore those points later.',
             ),
             for (final entry in _controls.entries) ...[
               const SizedBox(height: 12),
@@ -119,10 +129,11 @@ class _PostFilterSheetState extends State<_PostFilterSheet> {
               onPressed: _saving ? null : () => _save(reset: false),
               child: const Text('Apply Filter'),
             ),
-            TextButton(
-              onPressed: _saving ? null : () => _save(reset: true),
-              child: const Text('Restore Retained Points'),
-            ),
+            if (!widget.originalAvailable)
+              TextButton(
+                onPressed: _saving ? null : () => _save(reset: true),
+                child: const Text('Restore Retained Points'),
+              ),
           ],
         ),
       ),

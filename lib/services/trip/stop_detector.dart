@@ -92,7 +92,7 @@ class StopDetector {
 
   DateTime? _lastFixTime;
 
-  /// True once the candidate has been written as a stop.
+  /// True once the observations qualify the candidate as a stop.
   bool _confirmed = false;
 
   /// Whether a confirmed stop is currently open.

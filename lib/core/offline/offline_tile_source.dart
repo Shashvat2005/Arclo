@@ -52,8 +52,8 @@ abstract class OfflineTileSource {
 
   /// Raw tile bytes, or null when the archive has no tile there.
   ///
-  /// A missing tile is normal — archives are not dense — and must not be an
-  /// error. The layer draws nothing and the map shows through.
+  /// Missing tiles return null. Readers may throw on I/O errors or invalid
+  /// tile data so callers can distinguish a failed read from missing coverage.
   Future<Uint8List?> tile(int z, int x, int y);
 
   /// Releases file handles and database connections.

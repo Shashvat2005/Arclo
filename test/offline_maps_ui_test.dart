@@ -1,23 +1,66 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:car_tracker/core/offline/offline_tile_source.dart';
 
 import 'package:car_tracker/core/offline/offline_map_format.dart';
 import 'package:car_tracker/models/offline_map.dart';
 import 'package:car_tracker/screens/settings/offline/import_map_sheet.dart';
 import 'package:car_tracker/screens/settings/offline/offline_maps_screen.dart';
+import 'package:car_tracker/screens/shared/local_vector_tile_provider.dart';
+import 'package:car_tracker/screens/shared/offline_tile_provider.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:car_tracker/services/settings_store.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:vector_map_tiles/vector_map_tiles.dart';
 
 import 'support/offline_fixtures.dart';
+import 'support/stub_tile_cache.dart';
 import 'support/test_database.dart';
 
 late Directory storage;
 late Directory incoming;
 late OfflineMapService service;
 late MapSettingsService settings;
+
+const _libraryBoundary = ValueKey('offline-library-test-pixels');
+
+class _CountingSource extends OfflineTileSource {
+  _CountingSource(this.archive, this.reads);
+
+  final OfflineTileSource archive;
+  final Map<(int, int, int), int> reads;
+
+  @override
+  get bounds => archive.bounds;
+  @override
+  get format => archive.format;
+  @override
+  TileContent get content => archive.content;
+  @override
+  int get minZoom => archive.minZoom;
+  @override
+  int get maxZoom => archive.maxZoom;
+  @override
+  String get tileFormat => archive.tileFormat;
+  @override
+  String get name => archive.name;
+
+  @override
+  Future<Uint8List?> tile(int z, int x, int y) {
+    reads.update((z, x, y), (count) => count + 1, ifAbsent: () => 1);
+    return archive.tile(z, x, y);
+  }
+
+  @override
+  Future<void> close() => archive.close();
+}
 
 String source(String name) => p.join(incoming.path, name);
 
@@ -97,14 +140,17 @@ Future<void> pumpLibrary(
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
-    MaterialApp(
-      theme: ThemeData(brightness: brightness),
-      builder: (context, child) => MediaQuery.withClampedTextScaling(
-        minScaleFactor: scale,
-        maxScaleFactor: scale,
-        child: child!,
+    RepaintBoundary(
+      key: _libraryBoundary,
+      child: MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        builder: (context, child) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: scale,
+          maxScaleFactor: scale,
+          child: child!,
+        ),
+        home: OfflineMapsScreen(service: service, settings: settings),
       ),
-      home: OfflineMapsScreen(service: service, settings: settings),
     ),
   );
 
@@ -150,13 +196,22 @@ Future<void> pumpImport(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() => useIsolatedDatabase('offline_maps_ui'));
+  setUpAll(() async {
+    await useIsolatedDatabase('offline_maps_ui');
+    stubTileCache('offline_maps_ui');
+  });
+
+  late Map<(int, int, int), int> tileReads;
 
   setUp(() async {
     storage = fixtureDirectory('offline_ui_storage');
     incoming = fixtureDirectory('offline_ui_incoming');
 
-    service = OfflineMapService.forTesting(storage: storage);
+    tileReads = {};
+    service = OfflineMapService.forTesting(
+      storage: storage,
+      wrapSource: (archive) => _CountingSource(archive, tileReads),
+    );
     await service.load();
     await service.deleteAll();
 
@@ -230,6 +285,195 @@ void main() {
       expect(find.text('Coverage'), findsOneWidget);
       expect(find.text('Zoom'), findsOneWidget);
     });
+
+    testWidgets('previews only the selected archive at remote coordinates', (
+      tester,
+    ) async {
+      await real(tester, () async {
+        await writeMbTiles(
+          source('preview.mbtiles'),
+          name: 'Mountain archive',
+          bounds: '-2,-2,90,35',
+          minZoom: 16,
+          maxZoom: 16,
+          tiles: [
+            for (var x = 32767; x <= 32768; x++)
+              for (var y = 32767; y <= 32768; y++) (16, x, y),
+            (16, 32771, 32768),
+          ],
+          body: (z, x, y) => x == 32771 ? tileBytes(z, x, y) : pngBytes(),
+        );
+        await service.import(await service.inspect(source('preview.mbtiles')));
+      });
+      await pumpLibrary(tester);
+      await tapAndSettle(tester, find.text('Mountain archive'));
+
+      var httpClients = 0;
+      await HttpOverrides.runZoned(
+        () async {
+          await tapAndSettle(tester, find.text('Offline Preview'));
+          final coordinates = find.byType(TextFormField).first;
+          final zoom = find.byType(TextFormField).last;
+          final preview = find.text('Preview location');
+
+          Future<void> submit(String point) async {
+            await tester.enterText(coordinates, point);
+            await tester.runAsync(() async {
+              await tester.tap(preview);
+              await tester.pump();
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            });
+            await drainDatabase(tester);
+          }
+
+          tileReads.clear();
+          await submit('0, 0');
+          expect(tileReads, {
+            for (var x = 32767; x <= 32768; x++)
+              for (var y = 32767; y <= 32768; y++) (16, x, y): 1,
+          });
+          expect(
+            find.text('Local tiles available in this view at zoom 16'),
+            findsOneWidget,
+            reason: tester
+                .widgetList<Text>(find.byType(Text))
+                .map((text) => text.data)
+                .join(' / '),
+          );
+          final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+          expect((layer.tileProvider as OfflineTileProvider).fallback, isNull);
+          expect(layer.urlTemplate, isNull);
+
+          tileReads.clear();
+          await submit('0, 0.006');
+          expect(
+            find.textContaining('Some local tiles are missing'),
+            findsOneWidget,
+          );
+          expect(tileReads.values, everyElement(1));
+
+          await submit('30, 78');
+          expect(
+            find.text('No local tiles in this view at zoom 16'),
+            findsOneWidget,
+          );
+          expect(find.byType(TileLayer), findsNothing);
+
+          await submit('0, 0.02');
+          expect(
+            find.textContaining('could not be read or decoded'),
+            findsOneWidget,
+          );
+
+          await submit('45, 78');
+          expect(
+            find.text('Location is outside the archive bounds'),
+            findsOneWidget,
+          );
+
+          await tester.enterText(zoom, '17');
+          await submit('0, 0');
+          expect(find.textContaining('Zoom 17 is outside'), findsOneWidget);
+        },
+        createHttpClient: (_) {
+          httpClients++;
+          throw StateError(
+            'Offline preview attempted to create an HTTP client',
+          );
+        },
+      );
+      expect(httpClients, 0);
+      expect(settings.preferredOfflineMapId, isNull);
+    });
+
+    testWidgets(
+      'a partial vector preview paints local geometry with one read per tile',
+      (tester) async {
+        await real(tester, () async {
+          await writeMbTiles(
+            source('preview-vector.mbtiles'),
+            name: 'Vector preview',
+            bounds: '-2,-2,2,2',
+            minZoom: 16,
+            maxZoom: 16,
+            format: 'pbf',
+            extraMetadata: {
+              'json': vectorLayersJson(['earth', 'water', 'roads', 'places']),
+            },
+            tiles: const [(16, 32768, 32768)],
+            body: (_, _, _) => mvtBytes(layers: ['water']),
+          );
+          await service.import(
+            await service.inspect(source('preview-vector.mbtiles')),
+          );
+        });
+        await pumpLibrary(tester);
+        await tapAndSettle(tester, find.text('Vector preview'));
+        var httpClients = 0;
+        await HttpOverrides.runZoned(
+          () async {
+            await tapAndSettle(tester, find.text('Offline Preview'));
+            await tester.enterText(find.byType(TextFormField).first, '0, 0');
+            tileReads.clear();
+            final painted = await real(tester, () async {
+              await tester.tap(find.text('Preview location'));
+              for (var frame = 0; frame < 20; frame++) {
+                await tester.pump(const Duration(milliseconds: 60));
+                await Future<void>.delayed(const Duration(milliseconds: 20));
+              }
+              final position =
+                  tester.getCenter(find.byType(FlutterMap)) +
+                  const Offset(40, 40);
+              final boundary = tester.renderObject<RenderRepaintBoundary>(
+                find.byKey(_libraryBoundary),
+              );
+              final local = boundary.globalToLocal(position);
+              final screenshot = await boundary.toImage();
+              try {
+                final pixels = (await screenshot.toByteData(
+                  format: ui.ImageByteFormat.rawRgba,
+                ))!;
+                final offset =
+                    4 *
+                    (local.dy.round() * screenshot.width + local.dx.round());
+                return pixels.getUint32(offset);
+              } finally {
+                screenshot.dispose();
+              }
+            });
+
+            expect(
+              find.textContaining('Some local tiles are missing'),
+              findsOneWidget,
+            );
+            final layer = tester.widget<VectorTileLayer>(
+              find.byType(VectorTileLayer),
+            );
+            for (final name in layer.theme.tileSources) {
+              expect(
+                layer.tileProviders.get(name),
+                isA<LocalVectorTileProvider>(),
+              );
+            }
+            // The water polygon sits southeast of the pin. Its style colour
+            // differs from both the map background and the pin.
+            expect(painted, 0xa8c8e8ff);
+            expect(tileReads, {
+              for (var x = 32767; x <= 32768; x++)
+                for (var y = 32767; y <= 32768; y++) (16, x, y): 1,
+            });
+            await tester.pumpWidget(const SizedBox.shrink());
+          },
+          createHttpClient: (_) {
+            httpClients++;
+            throw StateError(
+              'Vector preview attempted to create an HTTP client',
+            );
+          },
+        );
+        expect(httpClients, 0);
+      },
+    );
 
     testWidgets('choosing a map pins it for the resolver', (tester) async {
       final map = await given(tester, 'pick.mbtiles', name: 'Pick');

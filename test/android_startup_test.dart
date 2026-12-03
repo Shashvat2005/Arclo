@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/screens/landing/landing.dart';
 import 'package:car_tracker/services/location_service.dart';
 import 'package:car_tracker/services/permission_service.dart';
@@ -29,6 +30,8 @@ void main() {
 
   setUpAll(() async {
     await useIsolatedDatabase('android_startup');
+    // Production opens the database before mounting the splash.
+    await DatabaseHelper.instance.database;
   });
 
   setUp(() {

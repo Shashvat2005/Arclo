@@ -4,6 +4,12 @@ import 'package:car_tracker/design/tokens/colors.dart';
 import 'package:car_tracker/design/tokens/spacing.dart';
 import 'package:flutter/material.dart';
 
+typedef RecordingDetails = ({
+  String? gpsStatus,
+  DateTime? lastFixAt,
+  DateTime? lastSavedAt,
+});
+
 /// Live measurements and recording controls above the tab bar.
 ///
 /// The surface, tap-to-expand interaction and chevron live in
@@ -20,6 +26,7 @@ class HomeBottomCard extends StatelessWidget {
     required this.tripDuration,
     required this.tripDistance,
     required this.bearing,
+    this.recordingDetails,
     this.footer,
   });
 
@@ -32,6 +39,7 @@ class HomeBottomCard extends StatelessWidget {
   final Duration tripDuration;
   final double tripDistance;
   final double bearing;
+  final RecordingDetails? recordingDetails;
   final Widget? footer;
 
   static String _formatDuration(Duration duration) {
@@ -63,6 +71,7 @@ class HomeBottomCard extends StatelessWidget {
         gpsAccuracy: gpsAccuracy,
         altitude: altitude,
         coordinates: coordinates,
+        recordingDetails: recordingDetails,
       ),
     );
   }
@@ -136,15 +145,30 @@ class _ExpandedStatsSection extends StatelessWidget {
     required this.gpsAccuracy,
     required this.altitude,
     required this.coordinates,
+    required this.recordingDetails,
   });
 
   final bool isDark;
   final String gpsAccuracy;
   final String altitude;
   final String coordinates;
+  final RecordingDetails? recordingDetails;
+
+  String _formatTime(BuildContext context, DateTime? at, String empty) {
+    if (at == null) return empty;
+    final local = at.toLocal();
+    final time = [
+      local.hour,
+      local.minute,
+      local.second,
+    ].map((value) => value.toString().padLeft(2, '0')).join(':');
+    if (DateUtils.isSameDay(local, DateTime.now())) return time;
+    return '${MaterialLocalizations.of(context).formatShortDate(local)} $time';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final details = recordingDetails;
     final border =
         MapControlPalette.maybeOf(context)?.border ??
         AppColors.of(context).borderStrong;
@@ -181,6 +205,40 @@ class _ExpandedStatsSection extends StatelessWidget {
               ),
             ],
           ),
+          if (details != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _MetricGrid(
+              minimumCellWidth: 112,
+              children: [
+                if (details.gpsStatus case final status?)
+                  StatsCardItem(
+                    isSecondary: true,
+                    label: 'GPS status',
+                    value: status,
+                    isDark: isDark,
+                    icon: Icons.gps_fixed_rounded,
+                  ),
+                StatsCardItem(
+                  isSecondary: true,
+                  label: 'Last GPS fix',
+                  value: _formatTime(context, details.lastFixAt, 'Waiting'),
+                  isDark: isDark,
+                  icon: Icons.gps_fixed_rounded,
+                ),
+                StatsCardItem(
+                  isSecondary: true,
+                  label: 'Last route save',
+                  value: _formatTime(
+                    context,
+                    details.lastSavedAt,
+                    'None this session',
+                  ),
+                  isDark: isDark,
+                  icon: Icons.save_outlined,
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -34,6 +34,7 @@ dependencies:
   # Routing and geocoding requests. Already present transitively via
   # flutter_map; declared because this app calls it directly.
   http: ^1.2.0
+  url_launcher: ^6.3.2
 
 # `vector_tile_renderer` pins `vector_tile: ^2.0.0`, which pins `protobuf: ^3`,
 # while `pmtiles` 2.x needs `protobuf: ^6`. Nothing resolves those together, so

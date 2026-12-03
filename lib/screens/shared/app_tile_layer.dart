@@ -10,12 +10,11 @@ import 'package:car_tracker/services/map_settings_service.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 
-/// The app's tile layer, wherever a map is drawn.
+/// The tile layer for maps that follow the app's provider settings.
 ///
-/// Every map in the app builds its tiles here, so the tile URL exists in one
+/// Maps that follow Settings build their tiles here, so the tile URL exists in one
 /// place and a provider change reaches Home, Trip Details and the full-screen
 /// map at once. Nothing above this line knows a URL or an API key.
 ///
@@ -159,25 +158,10 @@ class _AppTileLayerState extends State<AppTileLayer> {
       _theme = sheet.buildTheme();
       _themeStyleId = sheet.id;
     }
-    final theme = _theme!;
-
-    final provider = LocalVectorTileProvider(source);
-
-    return VectorTileLayer(
+    return buildLocalVectorLayer(
       key: ValueKey('vector-${config.offlineMapId}-${sheet.id}'),
-      theme: theme,
-      // The style names the sources it expects; the archive is the only one
-      // there is, so it answers to all of them. A style whose source id did
-      // not match would otherwise assert at construction.
-      tileProviders: TileProviders({
-        for (final name in theme.tileSources) name: provider,
-      }),
-      // Off. It writes decoded tiles to a second file on disk, which for an
-      // archive already on this device is the same bytes stored twice.
-      fileCacheMaximumSizeInBytes: 0,
-      // Parsing and rendering geometry is real work; keeping it off the UI
-      // isolate is what stops a pan from stuttering.
-      concurrency: 4,
+      theme: _theme!,
+      source: source,
     );
   }
 

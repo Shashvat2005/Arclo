@@ -1,3 +1,6 @@
+import 'package:car_tracker/database/database_constants.dart';
+import 'package:car_tracker/database/database_helper.dart';
+import 'package:car_tracker/models/trip_leg.dart';
 import 'package:car_tracker/database/dao/location_point_dao.dart';
 import 'package:car_tracker/database/dao/stop_dao.dart';
 import 'package:car_tracker/database/dao/trip_dao.dart';
@@ -84,6 +87,161 @@ void main() {
 
   Future<Trip> interruptedTrip({int points = 6}) =>
       crashedTrip(vehicleId: vehicleId, points: points);
+
+  test('the recorder bounds skew without blocking subsequent fixes', () async {
+    final recorder = TripService.instance;
+    await recorder.startTrip(
+      name: '',
+      startPoint: fix(),
+      vehicleId: null,
+      mode: TravelMode.walk,
+    );
+    final rejected = await recorder.recordPoint(
+      fix(second: 3601),
+      receivedAt: fix(second: 1).timestamp,
+    );
+    expect(rejected.accepted, isFalse);
+    final slightlyAhead = await recorder.recordPoint(
+      fix(second: 3, speed: 4).copyWith(accuracy: 2),
+      receivedAt: fix(second: 1).timestamp,
+    );
+    expect(slightlyAhead.savedPoint?.timestamp, fix(second: 1).timestamp);
+    for (final second in [2, 3]) {
+      final update = await recorder.recordPoint(
+        fix(
+          second: second,
+          north: 4.0 * (second - 1),
+          speed: 4,
+        ).copyWith(accuracy: 2),
+        receivedAt: fix(second: second).timestamp,
+      );
+      expect(update.accepted, isTrue);
+    }
+    await recorder.flushForTesting();
+    final points = await recorder.getRoute(recorder.currentTripId!);
+    expect(points.map((point) => point.timestamp.millisecondsSinceEpoch), [
+      for (final second in [1, 2, 3])
+        fix(second: second).timestamp.millisecondsSinceEpoch,
+    ]);
+  });
+
+  group('stop persistence retries', () {
+    final recorder = TripService.instance;
+    const stops = DatabaseConstants.stopsTable;
+    const end = DatabaseConstants.stopEndTime;
+    const points = DatabaseConstants.locationPointsTable;
+
+    Future<int> startWalk() async {
+      await recorder.startTrip(
+        name: '',
+        startPoint: fix(),
+        vehicleId: null,
+        mode: TravelMode.walk,
+      );
+      await recorder.recordPoint(fix(second: 1, speed: 0));
+      return recorder.currentTripId!;
+    }
+
+    test(
+      'a break that opens and closes during an insert failure saves once',
+      () async {
+        final tripId = await startWalk();
+        final db = await DatabaseHelper.instance.database;
+        await db.execute("""
+        CREATE TRIGGER reject_stop_insert BEFORE INSERT ON $stops
+        BEGIN SELECT RAISE(ABORT, 'stop insert failed'); END
+      """);
+        try {
+          await recorder.recordPoint(fix(second: 61, speed: 0));
+          expect(recorder.isStationary, isTrue);
+          expect(recorder.stopSaveFailed.value, isTrue);
+          await recorder.recordPoint(fix(second: 65, speed: 0));
+          await recorder.recordPoint(fix(second: 70, speed: 2, north: 10));
+          expect(recorder.isStationary, isFalse);
+
+          await recorder.flushForTesting();
+          expect(await recorder.getRoute(tripId), hasLength(4));
+          expect(recorder.routeSaveHealth.value.failed, isFalse);
+          expect(recorder.stopSaveFailed.value, isTrue);
+          await expectLater(recorder.flushStopsForTesting(), throwsException);
+          expect(await recorder.stopsForTrip(tripId), isEmpty);
+          await recorder.changeMode(
+            TravelMode.car,
+            vehicleId: vehicleId,
+            at: fix(second: 72).timestamp,
+          );
+        } finally {
+          await db.execute('DROP TRIGGER reject_stop_insert');
+        }
+        await recorder.flushStopsForTesting();
+        await recorder.flushStopsForTesting();
+        expect(recorder.stopSaveFailed.value, isFalse);
+        final stop = (await recorder.stopsForTrip(tripId)).single;
+        expect(
+          stop.startTime.isAtSameMomentAs(fix(second: 1).timestamp),
+          isTrue,
+        );
+        expect(
+          stop.endTime!.isAtSameMomentAs(fix(second: 70).timestamp),
+          isTrue,
+        );
+        expect(stop.sampleCount, 3);
+      },
+    );
+
+    test(
+      'a failed close keeps its row and prevents finish until it commits',
+      () async {
+        final tripId = await startWalk();
+        await recorder.recordPoint(fix(second: 61, speed: 0));
+        final opened = (await recorder.stopsForTrip(tripId)).single;
+        final db = await DatabaseHelper.instance.database;
+        await db.execute("""
+        CREATE TRIGGER reject_stop_close BEFORE UPDATE ON $stops
+        WHEN NEW.$end IS NOT NULL
+        BEGIN SELECT RAISE(ABORT, 'stop close failed'); END
+      """);
+        try {
+          await recorder.recordPoint(fix(second: 70, north: 10, speed: 2));
+          expect(recorder.stopSaveFailed.value, isTrue);
+          await expectLater(
+            recorder.finishTrip(endPoint: fix(second: 75)),
+            throwsException,
+          );
+          expect(recorder.isRecording, isTrue);
+          expect((await recorder.getTrip(tripId))!.endTime, isNull);
+          expect((await recorder.stopsForTrip(tripId)).single.endTime, isNull);
+
+          await db.execute("""
+          CREATE TRIGGER reject_route_during_stop_retry BEFORE INSERT ON $points
+          BEGIN SELECT RAISE(ABORT, 'route write failed'); END
+        """);
+          try {
+            await recorder.recordPoint(fix(second: 80, north: 30, speed: 2));
+            await expectLater(recorder.flushForTesting(), throwsException);
+            await db.execute('DROP TRIGGER reject_stop_close');
+            await recorder.flushStopsForTesting();
+            await recorder.flushStopsForTesting();
+            expect(recorder.stopSaveFailed.value, isFalse);
+            expect(recorder.routeSaveHealth.value.failed, isTrue);
+          } finally {
+            await db.execute('DROP TRIGGER reject_route_during_stop_retry');
+          }
+        } finally {
+          await db.execute('DROP TRIGGER IF EXISTS reject_stop_close');
+        }
+
+        await recorder.finishTrip(endPoint: fix(second: 85));
+        final stop = (await recorder.stopsForTrip(tripId)).single;
+        expect(stop.id, opened.id);
+        expect(stop.startTime.isAtSameMomentAs(opened.startTime), isTrue);
+        expect(
+          stop.endTime!.isAtSameMomentAs(fix(second: 70).timestamp),
+          isTrue,
+        );
+      },
+    );
+  });
 
   test(
     'clearing completed trips preserves interrupted and active routes',

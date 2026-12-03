@@ -154,30 +154,20 @@ class MbTilesSource implements OfflineTileSource {
     // anyway costs an indexed query per tile on every pan.
     if (!coversZoom(z)) return null;
 
-    try {
-      final rows = await _database.query(
-        'tiles',
-        columns: ['tile_data'],
-        where: 'zoom_level = ? AND tile_column = ? AND tile_row = ?',
-        // MBTiles rows are numbered from the bottom; the map asks from the
-        // top.
-        whereArgs: [z, x, flipTmsRow(y, z)],
-        limit: 1,
-      );
+    final rows = await _database.query(
+      'tiles',
+      columns: ['tile_data'],
+      where: 'zoom_level = ? AND tile_column = ? AND tile_row = ?',
+      // MBTiles rows are numbered from the bottom; the map asks from the top.
+      whereArgs: [z, x, flipTmsRow(y, z)],
+      limit: 1,
+    );
 
-      if (rows.isEmpty) return null;
+    if (rows.isEmpty) return null;
+    final data = rows.first['tile_data'];
+    if (data is! Uint8List) throw const FormatException('Invalid MBTiles data');
 
-      final data = rows.first['tile_data'];
-      if (data is! Uint8List) return null;
-
-      // Real vector archives store gzipped MVT here; raster archives store
-      // the image verbatim and pass through untouched.
-      return inflateTilePayload(data);
-    } catch (_) {
-      // A read failure on one tile is a hole in the map, not a reason to take
-      // the screen down — and certainly not a reason to disturb a recording.
-      return null;
-    }
+    return inflateTilePayload(data);
   }
 
   @override

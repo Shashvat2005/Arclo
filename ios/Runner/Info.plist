@@ -27,9 +27,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>This app uses your location in the background to continue recording trips.</string>
+	<string>Arclo uses your location while an active trip is recording, including when you lock the screen or switch apps.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>This app uses your location to record trips.</string>
+	<string>Arclo uses your location to show your position on the map and record trips you start.</string>
 
 	<key>UIFileSharingEnabled</key>
 	<true/>

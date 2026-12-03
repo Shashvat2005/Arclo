@@ -76,6 +76,11 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   List<LocationPoint> _filteredRoute = const [];
   List<TripLegStatistics> _legs = const [];
 
+  RouteView get _savedRoute => RouteView.forSavedRoute(
+    _trip.savedRoute,
+    hasRejectedPoints: _filteredRoute.length < _route.length,
+  );
+
   bool _loading = true;
   Object? _error;
 
@@ -234,17 +239,23 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
         if (_trip.isNavigation) _buildNavigationSection(),
         _buildNotesSection(),
         if (_route.isNotEmpty) _buildMap(analysis),
-        if (_trip.savedRoute == RouteView.filtered &&
-            _route.isNotEmpty &&
-            _trip.id != null)
+        if (_trip.endTime != null && _route.isNotEmpty && _trip.id != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
             child: OutlinedButton.icon(
               icon: const Icon(Icons.tune_rounded),
               label: const Text('Filter Saved Route'),
               onPressed: () async {
-                final applied = await showPostFilterSheet(context, _trip.id!);
-                if (mounted && applied == true) await _load();
+                final originalAvailable = _savedRoute.showsOriginal;
+                final applied = await showPostFilterSheet(
+                  context,
+                  _trip.id!,
+                  originalAvailable: originalAvailable,
+                );
+                if (mounted && applied == true) {
+                  if (originalAvailable) _routeLayer = RouteLayer.both;
+                  await _load();
+                }
               },
             ),
           ),
@@ -592,13 +603,7 @@ class _TripDetailsScreenState extends State<TripDetailsScreen> {
   }
 
   Widget _buildMap(TripAnalysis analysis) {
-    // Older trips have no explicit selection. Rejected fixes are the evidence
-    // that the original track is available for those trips.
-    final savedRoute =
-        _trip.savedRoute ??
-        (_filteredRoute.length < _route.length
-            ? RouteView.both
-            : RouteView.filtered);
+    final savedRoute = _savedRoute;
     final original = savedRoute.showsOriginal
         ? _route
         : const <LocationPoint>[];

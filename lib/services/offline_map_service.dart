@@ -38,9 +38,13 @@ class ImportCandidate {
 /// be survivable while a trip is recording, and the only way to guarantee that
 /// is for the recorder never to ask.
 class OfflineMapService extends ChangeNotifier {
-  OfflineMapService._({OfflineMapDao? dao, Directory? storage})
-    : _dao = dao ?? OfflineMapDao(),
-      _storageOverride = storage;
+  OfflineMapService._({
+    OfflineMapDao? dao,
+    Directory? storage,
+    OfflineTileSource Function(OfflineTileSource)? wrapSource,
+  }) : _dao = dao ?? OfflineMapDao(),
+       _storageOverride = storage,
+       _wrapSource = wrapSource;
 
   static final OfflineMapService instance = OfflineMapService._();
 
@@ -49,9 +53,11 @@ class OfflineMapService extends ChangeNotifier {
   factory OfflineMapService.forTesting({
     OfflineMapDao? dao,
     Directory? storage,
-  }) => OfflineMapService._(dao: dao, storage: storage);
+    OfflineTileSource Function(OfflineTileSource)? wrapSource,
+  }) => OfflineMapService._(dao: dao, storage: storage, wrapSource: wrapSource);
 
   final OfflineMapDao _dao;
+  final OfflineTileSource Function(OfflineTileSource)? _wrapSource;
   final Directory? _storageOverride;
 
   /// The directory imported archives are copied into.
@@ -411,8 +417,10 @@ class OfflineMapService extends ChangeNotifier {
     final id = map.id;
     if (id != null && _open.containsKey(id)) return _open[id];
 
-    final source = await _openUncached(map);
-    if (source != null && id != null) _open[id] = source;
+    final opened = await _openUncached(map);
+    if (opened == null) return null;
+    final source = _wrapSource?.call(opened) ?? opened;
+    if (id != null) _open[id] = source;
 
     return source;
   }

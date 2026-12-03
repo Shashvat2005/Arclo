@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:car_tracker/core/location/recording_timestamp.dart';
 import 'package:car_tracker/core/location/route_segments.dart';
 import 'package:car_tracker/core/orientation/map_orientation.dart';
 import 'package:car_tracker/design/tokens/colors.dart';
@@ -122,6 +123,8 @@ class _HomeScreenState extends State<HomeScreen>
   static const _gpsTimeout = Duration(seconds: 30);
   Timer? _gpsTimer;
   _RecordingGps _gps = _RecordingGps.waiting;
+  int? _gpsTripId;
+  DateTime? _lastGpsFixAt;
   bool _reconnectingGps = false;
 
   /// Tracker or Navigation. Presentation only — see [HomeMode].
@@ -168,6 +171,8 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    TripService.instance.routeSaveHealth.addListener(_onRecordingSaveChanged);
+    TripService.instance.stopSaveFailed.addListener(_onRecordingSaveChanged);
     unawaited(SavedPlacesService.instance.load().catchError((Object _) {}));
 
     _headingAnimation = AnimationController.unbounded(vsync: this)
@@ -275,6 +280,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    TripService.instance.routeSaveHealth.removeListener(
+      _onRecordingSaveChanged,
+    );
+    TripService.instance.stopSaveFailed.removeListener(_onRecordingSaveChanged);
     WidgetsBinding.instance.removeObserver(this);
     _gpsTimer?.cancel();
     _subscription?.cancel();
@@ -604,21 +613,29 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// What the card's Status field says.
-  String get _recordingStatus {
+  void _onRecordingSaveChanged() {
+    if (mounted && _tracking) setState(() {});
+  }
+
+  String get _gpsStatus {
     if (!_tracking || _paused || _stopping) return _statusMessage;
     if (_reconnectingGps) return 'Reconnecting GPS';
     return switch (_gps) {
       _RecordingGps.waiting => 'Waiting for GPS',
-      _RecordingGps.receiving => 'Recording',
+      _RecordingGps.receiving =>
+        TripService.instance.isStationary ? 'Stationary' : 'Recording',
       _RecordingGps.stale => 'No recent GPS fix',
       _RecordingGps.interrupted => 'GPS connection lost',
     };
   }
 
-  void _watchForGps() {
+  void _watchForGps({DateTime? fixAt}) {
     _gpsTimer?.cancel();
-    _gpsTimer = Timer(_gpsTimeout, () {
+    final age = fixAt == null
+        ? Duration.zero
+        : DateTime.now().difference(fixAt);
+    final remaining = age.isNegative ? _gpsTimeout : _gpsTimeout - age;
+    _gpsTimer = Timer(remaining, () {
       if (mounted && _tracking && !_paused && !_stopping) {
         setState(() => _gps = _RecordingGps.stale);
       }
@@ -626,6 +643,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _waitForGps() {
+    final tripId = TripService.instance.currentTripId;
+    if (_gpsTripId != tripId) {
+      _gpsTripId = tripId;
+      _lastGpsFixAt = null;
+    }
     _gps = _RecordingGps.waiting;
     _watchForGps();
   }
@@ -734,8 +756,15 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  Future<LocationPoint?> _getCurrentLocation() async {
+    final fix = await _locationService.getCurrentLocation();
+    return fix == null
+        ? null
+        : RecordingTimestamp.normalize(fix, DateTime.now());
+  }
+
   Future<void> _loadCurrentLocation() async {
-    final point = await _locationService.getCurrentLocation();
+    final point = await _getCurrentLocation();
 
     if (!mounted || point == null) return;
 
@@ -804,30 +833,40 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _onLocationReceived(LocationPoint point) async {
+  Future<void> _onLocationReceived(LocationPoint fix) async {
     if (!mounted) return;
 
     // The stream runs whether or not a trip is being recorded, so every step
     // below that belongs to a recording is gated on this rather than on the
     // stream existing. A paused trip is not observing anything either: the
     // user has said so, and its own time is already being counted as paused.
-    final recording =
-        TripService.instance.isRecording && !_paused && !_stopping;
+    final recorder = TripService.instance;
+    final tripId = recorder.currentTripId;
+    final leg = recorder.activeLeg;
+    final recording = tripId != null && !_paused && !_stopping;
+    final receivedAt = DateTime.now();
+    final point = RecordingTimestamp.normalize(fix, receivedAt);
+    if (point == null) return;
+
     final freshFix =
         recording &&
         _locationService.purpose == LocationPurpose.recording &&
         _safeLatLng(point) != null &&
         point.accuracy.isFinite &&
         point.accuracy >= 0 &&
-        DateTime.now().difference(point.timestamp) < _gpsTimeout;
-    if (freshFix) _watchForGps();
+        (_lastGpsFixAt == null || point.timestamp.isAfter(_lastGpsFixAt!)) &&
+        receivedAt.difference(point.timestamp) < _gpsTimeout;
+    if (freshFix) _watchForGps(fixAt: point.timestamp);
 
     //----------------------------------------------------------
     // Update UI with raw point
     //----------------------------------------------------------
 
     setState(() {
-      if (freshFix) _gps = _RecordingGps.receiving;
+      if (freshFix) {
+        _gps = _RecordingGps.receiving;
+        _lastGpsFixAt = point.timestamp;
+      }
       _currentPoint = point;
       // Kept in step so the recentre control and the map's fallback centre
       // follow the user rather than the position Home was built at.
@@ -859,13 +898,24 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (recording) {
       try {
-        final update = await TripService.instance.recordPoint(point);
+        final update = await recorder.recordPoint(
+          point,
+          receivedAt: receivedAt,
+        );
 
-        if (!mounted) return;
+        if (!mounted || recorder.currentTripId != tripId) return;
 
-        if (update.savedPoint != null) {
+        final refreshStatus =
+            freshFix &&
+            !_paused &&
+            !_stopping &&
+            identical(leg, recorder.activeLeg) &&
+            _gps == _RecordingGps.receiving &&
+            _lastGpsFixAt == point.timestamp;
+        if (update.savedPoint != null || refreshStatus) {
           setState(() {
-            _appendFilteredPoint(update.savedPoint!);
+            final routePoint = update.savedPoint;
+            if (routePoint != null) _appendFilteredPoint(routePoint);
           });
         }
       } catch (e) {
@@ -974,14 +1024,17 @@ class _HomeScreenState extends State<HomeScreen>
       });
       return;
     }
+    await _permissionService.requestRecordingNotifications();
+    if (!mounted) return;
 
     //----------------------------------------------------------
     // Get current location
     //----------------------------------------------------------
 
-    final startPoint = await _locationService.getCurrentLocation();
+    final startPoint = await _getCurrentLocation();
 
-    if (!mounted || startPoint == null) {
+    if (!mounted) return;
+    if (startPoint == null) {
       setState(() {
         _starting = false;
         _statusMessage = 'Unable to get current location';
@@ -1185,6 +1238,8 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _resumeInterrupted(Trip trip, List<LocationPoint> route) async {
     final granted = await _permissionService.prepareForTracking();
     if (!mounted || !granted) return;
+    await _permissionService.requestRecordingNotifications();
+    if (!mounted) return;
 
     try {
       await TripService.instance.resumeInterruptedTrip(trip);
@@ -1516,6 +1571,16 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     // Required by AutomaticKeepAliveClientMixin.
     super.build(context);
+    final routeSave = TripService.instance.routeSaveHealth.value;
+    final saveFailed = _tracking && routeSave.failed;
+    final stopSaveFailed =
+        _tracking && TripService.instance.stopSaveFailed.value;
+    final recordingStatus = switch ((saveFailed, stopSaveFailed)) {
+      (true, true) => 'Route and stop saves failed',
+      (true, false) => 'Save failed',
+      (false, true) => 'Stop save failed',
+      (false, false) => _gpsStatus,
+    };
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = AppColors.of(context);
@@ -1716,7 +1781,16 @@ class _HomeScreenState extends State<HomeScreen>
                           HomeBottomCard(
                             footer: _buildActionButtons(colors),
                             isDark: isDark,
-                            status: _recordingStatus,
+                            status: recordingStatus,
+                            recordingDetails: _tracking
+                                ? (
+                                    gpsStatus: saveFailed || stopSaveFailed
+                                        ? _gpsStatus
+                                        : null,
+                                    lastFixAt: _lastGpsFixAt,
+                                    lastSavedAt: routeSave.lastSavedAt,
+                                  )
+                                : null,
                             gpsAccuracy: safeGpsAccuracy,
                             altitude: safeAltitudeText,
                             coordinates: safeCoordinates,

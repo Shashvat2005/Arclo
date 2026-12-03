@@ -182,4 +182,53 @@ void main() {
       expect((await recorder.getTrip(id))!.pointCount, 3);
     },
   );
+
+  for (final view in [RouteView.original, RouteView.both]) {
+    test(
+      'post-filtering a ${view.name} trip always uses the original fixes',
+      () async {
+        final recorder = TripService.instance;
+        addTearDown(recorder.discardCurrentTrip);
+        final start = DateTime(2026, 3);
+        LocationPoint fix(int seconds, double longitude, double accuracy) =>
+            LocationPoint(
+              latitude: 0,
+              longitude: longitude,
+              altitude: 0,
+              speed: 1.5,
+              bearing: 90,
+              accuracy: accuracy,
+              timestamp: start.add(Duration(seconds: seconds)),
+            );
+        final points = [fix(0, 0, 4), fix(30, 0.0003, 18), fix(60, 0.0007, 4)];
+        await recorder.startTrip(
+          name: 'Original walk',
+          startPoint: points.first,
+          vehicleId: null,
+          mode: TravelMode.walk,
+        );
+        final id = recorder.currentTripId!;
+        for (final point in points) {
+          await recorder.recordPoint(point);
+        }
+        await recorder.finishTrip(endPoint: points.last, savedRoute: view);
+        final before = await recorder.getRoute(id);
+        expect(before.map((point) => point.isFiltered), [0, 1, 0]);
+        await recorder.postFilter(id, const FilterSettings(maxAccuracy: 25));
+        expect((await recorder.getTrip(id))!.savedRoute, RouteView.both);
+        expect((await recorder.getTrip(id))!.pointCount, 3);
+        await recorder.postFilter(id, const FilterSettings(maxAccuracy: 10));
+        final after = await recorder.getRoute(id);
+        expect(after.map((point) => point.isFiltered), [0, 1, 0]);
+        expect(after.map((point) => point.id), before.map((point) => point.id));
+        expect(
+          after.map((point) => point.longitude),
+          points.map((point) => point.longitude),
+        );
+        expect((await recorder.getTrip(id))!.pointCount, 2);
+        await recorder.postFilter(id, const FilterSettings(maxAccuracy: 25));
+        expect((await recorder.getTrip(id))!.pointCount, 3);
+      },
+    );
+  }
 }

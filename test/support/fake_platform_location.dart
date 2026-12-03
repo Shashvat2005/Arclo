@@ -83,6 +83,7 @@ class FakeGeolocator extends GeolocatorPlatform {
 
   /// What the platform has cached from earlier, if anything.
   Position? lastKnown;
+  Position? currentPosition;
 
   /// How many times a one-shot fix has been asked for.
   int currentPositionRequests = 0;
@@ -101,7 +102,7 @@ class FakeGeolocator extends GeolocatorPlatform {
     // helpfully timed out on its own would let the original bug pass.
     var pending = hangCurrentPosition
         ? Completer<Position>().future
-        : Future<Position>.value(fix());
+        : Future<Position>.value(currentPosition ?? fix());
 
     final timeLimit = lastTimeLimit;
     if (timeLimit != null) pending = pending.timeout(timeLimit);

@@ -36,6 +36,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -276,6 +277,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// What leaves the device, and when.
   void _showPrivacyDialog(BuildContext context) {
     final colors = AppColors.of(context);
+    final policy = Uri.tryParse(
+      const String.fromEnvironment('ARCLO_PRIVACY_POLICY_URL'),
+    );
 
     showDialog<void>(
       context: context,
@@ -295,14 +299,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               for (final line in const [
                 'Your trips, routes, stops, vehicles and saved places are '
                     'stored on this device. No account is required.',
-                'The app reads your location during recording and when '
-                    'showing your current position on the map.',
-                'Online maps request tiles from the provider selected in '
-                    'Settings › Maps. Place name and address searches send '
+                'Arclo uses location to show your position on the map. An '
+                    'active trip can keep recording while the screen is '
+                    'locked or another app is open.',
+                'Online maps send tile requests for the area you view to the '
+                    'provider selected in Settings › Maps. That provider '
+                    'receives your IP address. Place name and address searches send '
                     'your query and the map center to MapTiler when configured. '
                     'Coordinate searches and dropping a pin work locally.',
-                'Exporting a trip hands the file to whatever you share it '
-                    'with. Where it goes after that is up to you.',
+                'Exports and library backups may contain precise locations '
+                    'and vehicle details. Exported copies can remain in Files '
+                    'or with anyone you share them with after you delete a trip.',
               ]) ...[
                 Text(
                   line,
@@ -316,6 +323,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         actions: [
+          if (policy != null &&
+              policy.scheme == 'https' &&
+              policy.host.isNotEmpty &&
+              policy.userInfo.isEmpty)
+            TextButton(
+              onPressed: () async {
+                try {
+                  if (await launchUrl(
+                    policy,
+                    mode: LaunchMode.externalApplication,
+                  )) {
+                    return;
+                  }
+                } on PlatformException {
+                  // Keep the local privacy notice available if the browser fails.
+                }
+                if (!context.mounted) return;
+                _showSnackBar(
+                  ScaffoldMessenger.of(context),
+                  'Could not open the privacy policy.',
+                );
+              },
+              child: const Text('Read Privacy Policy'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(

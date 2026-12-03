@@ -209,7 +209,7 @@ void main() {
         const Vehicle(name: 'Camry', make: 'Toyota', registration: 'AR-123'),
       );
       final first = Trip(
-        name: 'Same name',
+        name: '=1+1',
         vehicleId: vehicleId,
         startTime: start,
         endTime: start.add(const Duration(seconds: 20)),
@@ -254,6 +254,8 @@ void main() {
       );
 
       final directory = Directory(await TripService.instance.exportAllTrips());
+      final csv = await File('${directory.path}/all_trips.csv').readAsString();
+      expect(csv, contains('"\'=1+1"'));
       await TripService.instance.clearAllTrips();
       await vehicles.delete(vehicleId);
       final result = await importer.importExportFolder(directory);
@@ -265,6 +267,7 @@ void main() {
         (trip) => trip.notes == first.notes,
       );
       expect(recorded.savedRoute, RouteView.original);
+      expect(recorded.name, first.name);
       expect(recorded.isFavorite, isTrue);
       expect(recorded.totalDistance, 126.75);
       expect(

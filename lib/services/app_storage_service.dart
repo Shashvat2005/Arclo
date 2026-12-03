@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:car_tracker/database/database_constants.dart';
+import 'package:car_tracker/database/database_helper.dart';
 import 'package:car_tracker/services/export/trip_export_files.dart';
 import 'package:car_tracker/services/offline_map_service.dart';
 import 'package:flutter/services.dart';
@@ -44,10 +44,7 @@ class AppStorageService {
   }
 
   Future<int> _databaseBytes() async {
-    final location = path.join(
-      await getDatabasesPath(),
-      DatabaseConstants.databaseName,
-    );
+    final location = await DatabaseHelper.instance.databaseFilePath();
     final sizes = await Future.wait([
       for (final suffix in ['', '-journal', '-wal', '-shm'])
         _fileBytes('$location$suffix'),

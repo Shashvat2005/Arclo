@@ -35,7 +35,7 @@ class DatabaseSettingsStore implements SettingsStore {
       return rows.isEmpty ? null : rows.first['settingValue'] as String?;
     } catch (e) {
       // Never interpolates the value: one of these keys is an API key.
-      debugPrint('Could not read setting $key: $e');
+      debugPrint('Could not read setting $key (${e.runtimeType})');
       return null;
     }
   }
@@ -50,7 +50,7 @@ class DatabaseSettingsStore implements SettingsStore {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (e) {
-      debugPrint('Could not save setting $key: $e');
+      debugPrint('Could not save setting $key (${e.runtimeType})');
     }
   }
 }

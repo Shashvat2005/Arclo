@@ -11,6 +11,7 @@ import 'package:car_tracker/design/tokens/typography.dart';
 import 'package:car_tracker/design/widgets.dart';
 import 'package:car_tracker/models/offline_map.dart';
 import 'package:car_tracker/screens/settings/offline/import_map_sheet.dart';
+import 'package:car_tracker/screens/settings/offline/offline_map_preview_screen.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_section.dart';
 import 'package:car_tracker/screens/settings/widgets/settings_tile.dart';
 import 'package:car_tracker/services/map_settings_service.dart';
@@ -52,6 +53,14 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
     // The resolver is told immediately, so a map imported here is usable on
     // Home without a restart.
     _settings.setOfflineMaps(_service.maps);
+  }
+
+  void _preview(OfflineMap map) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => OfflineMapPreviewScreen(map: map, service: _service),
+      ),
+    );
   }
 
   Future<void> _use(OfflineMap map) async {
@@ -291,6 +300,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
                     maps: downloaded,
                     activeId: _settings.preferredOfflineMapId,
                     onUse: _use,
+                    onPreview: _preview,
                     onRename: _rename,
                     onDelete: _delete,
                     onChooseStyle: _chooseStyle,
@@ -301,6 +311,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> {
                     maps: imported,
                     activeId: _settings.preferredOfflineMapId,
                     onUse: _use,
+                    onPreview: _preview,
                     onRename: _rename,
                     onDelete: _delete,
                     onChooseStyle: _chooseStyle,
@@ -397,6 +408,7 @@ class _MapGroup extends StatelessWidget {
     required this.maps,
     required this.activeId,
     required this.onUse,
+    required this.onPreview,
     required this.onRename,
     required this.onDelete,
     required this.onChooseStyle,
@@ -406,6 +418,7 @@ class _MapGroup extends StatelessWidget {
   final List<OfflineMap> maps;
   final int? activeId;
   final ValueChanged<OfflineMap> onUse;
+  final ValueChanged<OfflineMap> onPreview;
   final ValueChanged<OfflineMap> onRename;
   final ValueChanged<OfflineMap> onDelete;
   final ValueChanged<OfflineMap> onChooseStyle;
@@ -420,6 +433,7 @@ class _MapGroup extends StatelessWidget {
             map: map,
             isActive: map.id == activeId,
             onUse: () => onUse(map),
+            onPreview: () => onPreview(map),
             onRename: () => onRename(map),
             onDelete: () => onDelete(map),
             onChooseStyle: () => onChooseStyle(map),
@@ -434,6 +448,7 @@ class _MapRow extends StatelessWidget {
     required this.map,
     required this.isActive,
     required this.onUse,
+    required this.onPreview,
     required this.onRename,
     required this.onDelete,
     required this.onChooseStyle,
@@ -442,6 +457,7 @@ class _MapRow extends StatelessWidget {
   final OfflineMap map;
   final bool isActive;
   final VoidCallback onUse;
+  final VoidCallback onPreview;
   final VoidCallback onRename;
   final VoidCallback onDelete;
   final VoidCallback onChooseStyle;
@@ -590,6 +606,10 @@ class _MapRow extends StatelessWidget {
         onUse: () {
           Navigator.pop(sheetContext);
           onUse();
+        },
+        onPreview: () {
+          Navigator.pop(sheetContext);
+          onPreview();
         },
         onRename: () {
           Navigator.pop(sheetContext);
@@ -875,6 +895,7 @@ class _ActionSheet extends StatelessWidget {
     required this.map,
     required this.canUse,
     required this.onUse,
+    required this.onPreview,
     required this.onRename,
     required this.onDelete,
     this.onChooseStyle,
@@ -883,6 +904,7 @@ class _ActionSheet extends StatelessWidget {
   final OfflineMap map;
   final bool canUse;
   final VoidCallback onUse;
+  final VoidCallback onPreview;
   final VoidCallback onRename;
   final VoidCallback onDelete;
 
@@ -964,6 +986,13 @@ class _ActionSheet extends StatelessWidget {
                     fullWidth: true,
                     hapticType: HapticType.mediumImpact,
                   ),
+                const SizedBox(height: AppSpacing.tight),
+                SpringButton(
+                  onPressed: onPreview,
+                  label: 'Offline Preview',
+                  variant: SpringButtonVariant.secondary,
+                  fullWidth: true,
+                ),
                 if (onChooseStyle != null) ...[
                   const SizedBox(height: AppSpacing.tight),
                   SpringButton(

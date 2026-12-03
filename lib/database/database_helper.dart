@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:car_tracker/database/database_constants.dart';
 import 'package:path/path.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'migrations.dart';
@@ -20,33 +23,76 @@ class DatabaseHelper {
   /// Singleton instance
   static final DatabaseHelper instance = DatabaseHelper._();
 
-  static Database? _database;
+  Database? _database;
+  Future<Database>? _opening;
 
   /// Returns the database instance.
   /// If it doesn't exist yet, it will be created.
   Future<Database> get database async {
-    if (_database != null) {
-      return _database!;
-    }
-
-    _database = await _initializeDatabase();
-    return _database!;
+    if (_database case final db?) return db;
+    return _opening ??= _open();
   }
 
-  /// Creates or opens the SQLite database.
+  Future<Database> _open() async {
+    try {
+      return _database = await _initializeDatabase();
+    } finally {
+      _opening = null;
+    }
+  }
+
+  Future<String> databaseFilePath() async => join(
+    Platform.isIOS
+        ? (await getApplicationSupportDirectory()).path
+        : await getDatabasesPath(),
+    DatabaseConstants.databaseName,
+  );
 
   Future<Database> _initializeDatabase() async {
-    final databasePath = await getDatabasesPath();
-
-    final path = join(databasePath, DatabaseConstants.databaseName);
-
-    return await openDatabase(
+    final path = await databaseFilePath();
+    // sqflite's iOS default is Documents, which Arclo exposes in Files for
+    // intentional exports. Move the live database outside that directory.
+    final legacy = Platform.isIOS
+        ? join(await getDatabasesPath(), DatabaseConstants.databaseName)
+        : null;
+    final hasLegacy =
+        legacy != null && legacy != path && await File(legacy).exists();
+    if (hasLegacy && !await File(path).exists()) {
+      await _copyLegacyDatabase(legacy, path);
+    }
+    final db = await openDatabase(
       path,
       version: DatabaseConstants.databaseVersion,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
+    if (hasLegacy) await deleteDatabase(legacy);
+    return db;
+  }
+
+  Future<void> _copyLegacyDatabase(String source, String destination) async {
+    await File(destination).parent.create(recursive: true);
+    final snapshot = await File(destination).parent.createTemp('.database-');
+    final copy = File(join(snapshot.path, DatabaseConstants.databaseName));
+    try {
+      final old = await openReadOnlyDatabase(source);
+      try {
+        // Snapshot committed data, including records still in the WAL.
+        await old.execute('VACUUM INTO ?', [copy.path]);
+      } finally {
+        await old.close();
+      }
+      final file = await copy.open(mode: FileMode.append);
+      try {
+        await file.flush();
+      } finally {
+        await file.close();
+      }
+      await copy.rename(destination);
+    } finally {
+      await snapshot.delete(recursive: true);
+    }
   }
 
   /// Runs before database creation.
@@ -90,11 +136,8 @@ class DatabaseHelper {
   /// Deletes the entire database.
   /// Useful only during development/testing.
   Future<void> deleteDatabaseFile() async {
-    final databasePath = await getDatabasesPath();
-
-    final path = join(databasePath, DatabaseConstants.databaseName);
-
-    await deleteDatabase(path);
+    await _opening;
+    await deleteDatabase(await databaseFilePath());
 
     _database = null;
   }

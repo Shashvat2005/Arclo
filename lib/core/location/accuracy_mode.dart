@@ -122,6 +122,7 @@ enum LocationAccuracyMode {
         // Core Location will otherwise pause updates when it decides the
         // device has stopped, which is precisely when a stop is forming.
         pauseLocationUpdatesAutomatically: false,
+        showBackgroundLocationIndicator: true,
         activityType: activityType,
       );
     }
@@ -166,6 +167,7 @@ enum LocationAccuracyMode {
         accuracy: accuracy,
         distanceFilter: distanceFilter,
         pauseLocationUpdatesAutomatically: true,
+        allowBackgroundLocationUpdates: false,
         activityType: activityType,
       );
     }
